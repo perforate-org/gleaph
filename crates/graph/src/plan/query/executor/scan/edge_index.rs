@@ -1,6 +1,6 @@
 //! Leading-edge equality/range index scan and endpoint binding.
 
-use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
+use crate::index::edge_lookup::LocalEdgePosting;
 use std::collections::BTreeMap;
 
 use gleaph_graph_kernel::entry::{Edge, EdgeLabelId};
@@ -36,15 +36,10 @@ fn property_id_for_scan(
 
 fn edge_binding_from_posting(
     store: &GraphStore,
-    owner_vertex_id: gleaph_graph_kernel::entry::VertexId,
-    label_id: u16,
-    slot_index: u32,
+    posting: LocalEdgePosting,
 ) -> Result<Option<EdgeBinding>, PlanQueryError> {
-    let handle = EdgeHandle {
-        owner_vertex_id,
-        label_id: TaggedEdgeLabelId::from_raw(label_id),
-        slot_index: slot_index.into(),
-    };
+    let handle = posting.handle();
+    let owner_vertex_id = posting.owner_vertex_id;
     let Some(edge) = store.find_outgoing_edge_record(handle)? else {
         return Ok(None);
     };
@@ -160,13 +155,7 @@ pub(crate) fn execute_edge_index_scan(
     let mut out = Vec::new();
     for row in rows {
         for posting in &postings {
-            let Some(edge_binding) = edge_binding_from_posting(
-                store,
-                posting.owner_vertex_id,
-                posting.label_id,
-                posting.slot_index,
-            )?
-            else {
+            let Some(edge_binding) = edge_binding_from_posting(store, *posting)? else {
                 continue;
             };
             out.extend(row.bind([(variable.as_ref(), PlanBinding::Edge(edge_binding).into())]));
@@ -185,7 +174,7 @@ fn execute_edge_index_range_candidates(
     scan_value: &ScanValue,
     cmp: CmpOp,
     parameters: &BTreeMap<String, Value>,
-) -> Result<Vec<edge_lookup::LocalEdgePosting>, PlanQueryError> {
+) -> Result<Vec<LocalEdgePosting>, PlanQueryError> {
     let value = super::index::resolve_scan_bound_value(scan_value, parameters)?;
     match leaph_gql::value_index_key::range_bounds(&value, cmp) {
         Ok((low, high)) if low < high => {
@@ -227,7 +216,7 @@ fn execute_edge_text_prefix_candidates(
     property_id: gleaph_graph_kernel::entry::PropertyId,
     pattern: &ScanValue,
     parameters: &BTreeMap<String, Value>,
-) -> Result<Vec<edge_lookup::LocalEdgePosting>, PlanQueryError> {
+) -> Result<Vec<LocalEdgePosting>, PlanQueryError> {
     let pattern_value = super::index::resolve_scan_bound_value(pattern, parameters)?;
     match leaph_gql::value_index_key::text_prefix_range_bounds(&pattern_value) {
         Ok((low, high)) => {

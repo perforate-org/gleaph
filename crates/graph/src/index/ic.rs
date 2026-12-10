@@ -347,17 +347,21 @@ impl PropertyIndexLookup for IcPropertyIndexClient {
         value: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         let (): () = Call::bounded_wait(self.index_principal, "edge_posting_insert")
             .with_args(&(
-                shard_id.raw(),
                 physical_index_id,
                 property_id,
                 value,
-                label_id,
-                owner_vertex_id,
-                slot_index,
+                EdgePostingHit {
+                    shard_id,
+                    owner_vertex_id,
+                    label_id,
+                    target,
+                    slot_index,
+                },
             ))
             .await
             .map_err(|e| ic_wait_err("edge_posting_insert", e))?
@@ -374,17 +378,21 @@ impl PropertyIndexLookup for IcPropertyIndexClient {
         value: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         let (): () = Call::bounded_wait(self.index_principal, "edge_posting_remove")
             .with_args(&(
-                shard_id.raw(),
                 physical_index_id,
                 property_id,
                 value,
-                label_id,
-                owner_vertex_id,
-                slot_index,
+                EdgePostingHit {
+                    shard_id,
+                    owner_vertex_id,
+                    label_id,
+                    target,
+                    slot_index,
+                },
             ))
             .await
             .map_err(|e| ic_wait_err("edge_posting_remove", e))?

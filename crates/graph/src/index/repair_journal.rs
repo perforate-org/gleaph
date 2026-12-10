@@ -373,6 +373,7 @@ fn to_index_mutation(op: &RepairPostingOp) -> Result<IndexPostingMutation, PlanQ
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
             ..
         } if phase.is_active() => Ok(IndexPostingMutation::EdgeProperty {
@@ -382,6 +383,7 @@ fn to_index_mutation(op: &RepairPostingOp) -> Result<IndexPostingMutation, PlanQ
             value: payload_bytes.clone(),
             label_id: (*label_id).into(),
             owner_vertex_id: (*owner_vertex_id).into(),
+            target: *target,
             slot_index: *slot_index,
         }),
         RepairPostingOp::Label {
@@ -450,6 +452,7 @@ async fn apply(
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
             ..
         } => {
@@ -466,6 +469,7 @@ async fn apply(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await?;
@@ -477,6 +481,7 @@ async fn apply(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await?;

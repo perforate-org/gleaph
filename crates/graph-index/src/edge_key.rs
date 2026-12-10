@@ -1,10 +1,10 @@
 //! Edge property equality posting key (ADR 0009).
 //!
 //! Lexicographic order: `(physical_index_id, property_id, value, label_id, shard_id,
-//! owner_vertex_id, slot_index)`.
+//! owner_vertex_id, target, slot_index)`.
 
 use gleaph_graph_kernel::federation::ShardId;
-use gleaph_graph_kernel::index::PhysicalIndexId;
+use gleaph_graph_kernel::index::{EdgePostingHit, PhysicalIndexId};
 use ic_stable_structures::Storable;
 use ic_stable_structures::storable::Bound;
 use std::borrow::Cow;
@@ -27,6 +27,8 @@ pub struct EdgePostingKey {
     pub shard_id: ShardId,
     /// Shard-local id of the vertex whose adjacency stores the edge.
     pub owner_vertex_id: u32,
+    /// The edge's other end as a raw `VertexRef`.
+    pub target: u32,
     /// Slot of the edge in its owner's adjacency; changes when compaction moves the edge.
     pub slot_index: u32,
 }
@@ -46,6 +48,7 @@ impl Ord for EdgePostingKey {
             .then_with(|| self.label_id.cmp(&other.label_id))
             .then_with(|| self.shard_id.cmp(&other.shard_id))
             .then_with(|| self.owner_vertex_id.cmp(&other.owner_vertex_id))
+            .then_with(|| self.target.cmp(&other.target))
             .then_with(|| self.slot_index.cmp(&other.slot_index))
     }
 }
@@ -67,10 +70,30 @@ impl Storable for EdgePostingKey {
 }
 
 impl EdgePostingKey {
+    /// The posting of `edge` under `(physical_index_id, property_id, value)`.
+    #[must_use]
+    pub fn of_hit(
+        physical_index_id: PhysicalIndexId,
+        property_id: u32,
+        value: Vec<u8>,
+        edge: EdgePostingHit,
+    ) -> Self {
+        Self {
+            physical_index_id,
+            property_id,
+            value,
+            label_id: edge.label_id,
+            shard_id: edge.shard_id,
+            owner_vertex_id: edge.owner_vertex_id,
+            target: edge.target,
+            slot_index: edge.slot_index,
+        }
+    }
+
     /// Length of [`Self::encode`]'s output.
     #[must_use]
     pub fn encoded_len(&self) -> usize {
-        1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4
+        1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4 + 4
     }
 
     /// Encodes the key as its magic byte followed by the fields in order, little-endian, with the
@@ -91,6 +114,7 @@ impl EdgePostingKey {
         out.extend_from_slice(&self.label_id.to_le_bytes());
         out.extend_from_slice(&self.shard_id.to_le_bytes());
         out.extend_from_slice(&self.owner_vertex_id.to_le_bytes());
+        out.extend_from_slice(&self.target.to_le_bytes());
         out.extend_from_slice(&self.slot_index.to_le_bytes());
         out
     }
@@ -117,7 +141,9 @@ impl EdgePostingKey {
         let owner_off = shard_off + 4;
         let owner_vertex_id =
             u32::from_le_bytes(bytes.get(owner_off..owner_off + 4)?.try_into().ok()?);
-        let slot_off = owner_off + 4;
+        let target_off = owner_off + 4;
+        let target = u32::from_le_bytes(bytes.get(target_off..target_off + 4)?.try_into().ok()?);
+        let slot_off = target_off + 4;
         let slot_index = u32::from_le_bytes(bytes.get(slot_off..slot_off + 4)?.try_into().ok()?);
         Some(Self {
             physical_index_id,
@@ -126,6 +152,7 @@ impl EdgePostingKey {
             label_id,
             shard_id,
             owner_vertex_id,
+            target,
             slot_index,
         })
     }
@@ -144,6 +171,7 @@ impl EdgePostingKey {
             label_id: 0,
             shard_id: ShardId::new(0),
             owner_vertex_id: 0,
+            target: 0,
             slot_index: 0,
         }
     }
@@ -162,6 +190,7 @@ impl EdgePostingKey {
             label_id: u16::MAX,
             shard_id: ShardId::new(u32::MAX),
             owner_vertex_id: u32::MAX,
+            target: u32::MAX,
             slot_index: u32::MAX,
         }
     }
@@ -182,6 +211,7 @@ impl EdgePostingKey {
             label_id,
             shard_id: ShardId::new(0),
             owner_vertex_id: 0,
+            target: 0,
             slot_index: 0,
         }
     }
@@ -202,6 +232,7 @@ impl EdgePostingKey {
             label_id,
             shard_id: ShardId::new(u32::MAX),
             owner_vertex_id: u32::MAX,
+            target: u32::MAX,
             slot_index: u32::MAX,
         }
     }
@@ -220,6 +251,7 @@ mod tests {
             label_id: 7,
             shard_id: ShardId::new(2),
             owner_vertex_id: 11,
+            target: 12,
             slot_index: 3,
         };
         let bytes = k.encode();
@@ -235,6 +267,7 @@ mod tests {
             label_id: 1,
             shard_id: ShardId::new(99),
             owner_vertex_id: 0,
+            target: 0,
             slot_index: 0,
         };
         let b = EdgePostingKey {
@@ -244,6 +277,7 @@ mod tests {
             label_id: 2,
             shard_id: ShardId::new(0),
             owner_vertex_id: 0,
+            target: 0,
             slot_index: 0,
         };
         assert!(a < b);

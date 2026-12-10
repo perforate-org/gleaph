@@ -295,6 +295,8 @@ pub enum CanonicalIndexableFact {
     Edge {
         owner_vertex_id: u32,
         label_id: u16,
+        /// The edge's other end as a raw `VertexRef`.
+        target: u32,
         slot_index: u32,
         property_id: PropertyId,
         encoded_value: Vec<u8>,
@@ -528,6 +530,7 @@ mod tests {
             .map(|index| CanonicalIndexableFact::Edge {
                 owner_vertex_id: u32::try_from(index).unwrap(),
                 label_id: 1,
+                target: 8,
                 slot_index: u32::try_from(index).unwrap(),
                 property_id: PropertyId::from_raw(1),
                 encoded_value: vec![0; base + usize::from(index < remainder)],

@@ -180,11 +180,7 @@ impl GraphStore {
                 placement,
             )?
         };
-        let canonical = EdgeHandle::at_slot(
-            canonical.owner_vertex_id,
-            canonical.label_id,
-            canonical.slot_index,
-        );
+        let canonical = EdgeHandle::of_canonical(canonical);
         // Commit (infallible): bind the exact canonical subject and reserve+append the envelopes
         // before any derived dispatch or sidecar write.
         if needs_commit {
@@ -195,6 +191,7 @@ impl GraphStore {
                 owner_vertex_id: u32::try_from(u64::from(canonical.owner_vertex_id))
                     .expect("canonical owner vertex id fits u32"),
                 label_id: canonical.label_id.raw(),
+                target: canonical.target.raw(),
                 slot_index: canonical.slot_index.raw(),
             };
             self.commit_index_build_admission(mutation_id, subject, planned);
@@ -288,11 +285,7 @@ impl GraphStore {
             inline_property_bytes,
             placement,
         )?;
-        let canonical = EdgeHandle::at_slot(
-            canonical.owner_vertex_id,
-            canonical.label_id,
-            canonical.slot_index,
-        );
+        let canonical = EdgeHandle::of_canonical(canonical);
         let owner_vertex_id = canonical.owner_vertex_id;
         let target = if owner_vertex_id == endpoint_a {
             endpoint_b
@@ -305,6 +298,7 @@ impl GraphStore {
                 owner_vertex_id: u32::try_from(u64::from(canonical.owner_vertex_id))
                     .expect("canonical owner vertex id fits u32"),
                 label_id: canonical.label_id.raw(),
+                target: canonical.target.raw(),
                 slot_index: canonical.slot_index.raw(),
             };
             self.commit_index_build_admission(mutation_id, subject, planned);

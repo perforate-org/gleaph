@@ -4,7 +4,7 @@
 
 mod body_probe;
 use super::{
-    edge_properties::{EdgePropertyKey, EdgePropertyStore},
+    edge_properties::{EdgePropertyKey, EdgePropertyStore, PropertyEdge},
     vertex_properties::{
         StoredPropertyValue, VertexPropertyKey, VertexPropertyStore, VertexPropertyStoreError,
     },
@@ -14,7 +14,7 @@ use chunks::extents::{self, Arena, BodyAddress};
 #[cfg(test)]
 use chunks::{Chunk, Io};
 use gleaph_graph_kernel::entry::PropertyId;
-use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
 use leaph_gql::Value;
 #[cfg(test)]
@@ -159,12 +159,13 @@ impl FixtureKey for EdgePropertyKey {
             u32::MAX => (u32::MAX, u16::MAX, u32::MAX),
             n => (0, 0, n),
         };
-        Self::new(
+        let edge = PropertyEdge::new(
             VertexId::from(owner),
             label,
+            VertexRef::from_raw(owner / 2),
             slot,
-            PropertyId::from_raw(property),
-        )
+        );
+        Self::new(edge, PropertyId::from_raw(property))
     }
     #[cfg(test)]
     fn invalid_move_targets() -> Vec<Self> {
@@ -178,48 +179,28 @@ impl FixtureKey for EdgePropertyKey {
         self.property_id()
     }
     fn scope(self) -> Self {
-        Self::new(
-            self.owner_vertex_id(),
-            self.label_id(),
-            self.slot_index(),
-            PropertyId::default(),
-        )
+        Self::new(self.edge(), PropertyId::default())
     }
     fn same_move_scope(self, other: Self) -> bool {
         self.property_id() == other.property_id()
-            && self.owner_vertex_id() == other.owner_vertex_id()
-            && self.label_id() == other.label_id()
+            && self.edge().owner_vertex_id() == other.edge().owner_vertex_id()
+            && self.edge().label_id() == other.edge().label_id()
+            && self.edge().target() == other.edge().target()
     }
     fn direct_open(memory: BodyMemory, bodies: BodyMemory) -> Self::Direct {
         EdgePropertyStore::init(memory, bodies)
     }
     fn direct_get(s: &Self::Direct, k: Self) -> Option<Value> {
-        s.get(
-            k.owner_vertex_id(),
-            k.label_id(),
-            k.slot_index(),
-            k.property_id(),
-        )
+        s.get(k.edge(), k.property_id())
     }
     fn direct_set(s: &mut Self::Direct, k: Self, v: Value) -> Result<Option<Value>> {
-        Ok(s.set(
-            k.owner_vertex_id(),
-            k.label_id(),
-            k.slot_index(),
-            k.property_id(),
-            v,
-        )?)
+        Ok(s.set(k.edge(), k.property_id(), v)?)
     }
     fn direct_remove(s: &mut Self::Direct, k: Self) -> Option<Value> {
-        s.remove(
-            k.owner_vertex_id(),
-            k.label_id(),
-            k.slot_index(),
-            k.property_id(),
-        )
+        s.remove(k.edge(), k.property_id())
     }
     fn direct_scope(s: &Self::Direct, k: Self) -> Vec<(PropertyId, Value)> {
-        s.properties_for_edge(k.owner_vertex_id(), k.label_id(), k.slot_index())
+        s.properties_for_edge(k.edge())
     }
     fn direct_all(s: &Self::Direct) -> Vec<(Self, Value)> {
         s.scan_properties_batch(None, 257)

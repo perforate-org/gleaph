@@ -173,6 +173,7 @@ impl GraphStore {
                 GraphStoreError::IndexBuildAdmission(CanonicalExportError::InvalidRequest)
             })?,
             label_id: handle.label_id.raw(),
+            target: handle.target.raw(),
             slot_index: handle.slot_index.raw(),
         })
     }

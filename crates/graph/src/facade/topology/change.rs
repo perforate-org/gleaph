@@ -6,11 +6,11 @@
 //! caller to apply to the sidecars and indexes (ADR 0136). A vertex delete
 //! starts here and finishes in the work list's detach steps.
 
-use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
+use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId, VertexRef};
 use lara_graph::{Direction, Progress, Removal};
 
 use super::{
-    CanonicalEdgeOccurrence, TopologyError, edge_ref, node, occurrence_of, with_graph,
+    CanonicalEdgeOccurrence, TopologyError, canonical_occurrence, edge_ref, node, with_graph,
     with_graph_mut, work,
 };
 
@@ -19,6 +19,8 @@ use super::{
 pub(crate) struct EdgeSlotMove {
     /// The bucket's tagged label.
     pub label_id: TaggedEdgeLabelId,
+    /// The edge's other end.
+    pub target: VertexRef,
     /// The position it left.
     pub old_slot_index: u32,
     /// The position it took.
@@ -55,7 +57,7 @@ pub(crate) struct RemovedEdge {
 impl RemovedEdge {
     pub(super) fn of(removed: &lara_graph::RemovedEdge) -> Self {
         Self {
-            canonical: occurrence_of(removed.halves().canonical()),
+            canonical: canonical_occurrence(removed.halves()),
             value: removed.value().to_vec(),
         }
     }

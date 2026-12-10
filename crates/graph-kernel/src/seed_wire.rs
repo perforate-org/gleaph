@@ -70,6 +70,7 @@ fn put_relation(out: &mut Vec<u8>, seeds: &SeedRelationWire) {
             for posting in &entry.local_edge_postings {
                 put_varint(out, posting.owner_vertex_id.into());
                 put_varint(out, posting.label_id.into());
+                put_varint(out, posting.target.into());
                 put_varint(out, posting.slot_index.into());
             }
         }
@@ -153,6 +154,7 @@ impl Reader<'_> {
                         Ok(LocalEdgePosting {
                             owner_vertex_id: reader.u32()?,
                             label_id: reader.u16()?,
+                            target: reader.u32()?,
                             slot_index: reader.u32()?,
                         })
                     })?,
@@ -282,6 +284,7 @@ mod tests {
                 local_edge_postings: vec![LocalEdgePosting {
                     owner_vertex_id: 9,
                     label_id: u16::MAX,
+                    target: 8,
                     slot_index: 300,
                 }],
             }],

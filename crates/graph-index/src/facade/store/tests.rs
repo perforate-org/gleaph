@@ -351,6 +351,7 @@ fn physical_index_namespaces_are_isolated_idempotent_and_purged_independently() 
                     label_id: 3,
                     shard_id,
                     owner_vertex_id: 7,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -425,6 +426,7 @@ fn namespaced_postings_survive_stable_reopen_in_separate_vertex_and_edge_regions
                 label_id: 3,
                 shard_id,
                 owner_vertex_id: 9,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -444,6 +446,7 @@ fn namespaced_postings_survive_stable_reopen_in_separate_vertex_and_edge_regions
         label_id: 3,
         shard_id,
         owner_vertex_id: 9,
+        target: 0,
         slot_index: 0,
     };
 
@@ -875,6 +878,7 @@ fn admin_detach_shard_canister_purges_shard_postings() {
                 label_id: 3,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 10,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -1256,6 +1260,7 @@ fn bounded_edge_purge_removes_only_target_label() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -1270,6 +1275,7 @@ fn bounded_edge_purge_removes_only_target_label() {
                     label_id: 7,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -1284,6 +1290,7 @@ fn bounded_edge_purge_removes_only_target_label() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -1958,6 +1965,7 @@ fn lookup_intersection_mixed_vertex_and_edge_projects_owners() {
                 label_id: 7,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 100,
+                target: 0,
                 slot_index: 2,
             },
         )
@@ -1972,6 +1980,7 @@ fn lookup_intersection_mixed_vertex_and_edge_projects_owners() {
                 label_id: 7,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 101,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -2011,6 +2020,7 @@ fn lookup_intersection_all_edge_arms_returns_edge_hits() {
                 label_id: 9,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 50,
+                target: 0,
                 slot_index: 1,
             },
         )
@@ -2025,6 +2035,7 @@ fn lookup_intersection_all_edge_arms_returns_edge_hits() {
                 label_id: 9,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 50,
+                target: 0,
                 slot_index: 1,
             },
         )
@@ -2044,6 +2055,7 @@ fn lookup_intersection_all_edge_arms_returns_edge_hits() {
             shard_id: ShardId::new(0),
             owner_vertex_id: 50,
             label_id: 9,
+            target: 0,
             slot_index: 1,
         }])
     );
@@ -2067,6 +2079,7 @@ fn lookup_property_intersection_page_paginates_all_edge_arms() {
                     label_id: 9,
                     shard_id: ShardId::new(0),
                     owner_vertex_id,
+                    target: 0,
                     slot_index: 1,
                 },
             )
@@ -2081,6 +2094,7 @@ fn lookup_property_intersection_page_paginates_all_edge_arms() {
                     label_id: 9,
                     shard_id: ShardId::new(0),
                     owner_vertex_id,
+                    target: 0,
                     slot_index: 1,
                 },
             )
@@ -2145,6 +2159,7 @@ fn lookup_property_intersection_page_paginates_mixed_arms() {
                     label_id: 7,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: vertex_id,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -2676,6 +2691,7 @@ fn lookup_edge_equal_batch_answers_edge_buckets_and_rejects_vertex_subject() {
                 label_id: 3,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 9,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -2804,6 +2820,7 @@ fn lookup_edge_equal_page_paginates_and_resumes() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 10,
+                    target: 0,
                     slot_index: slot,
                 },
             )
@@ -2829,6 +2846,7 @@ fn lookup_edge_equal_page_paginates_and_resumes() {
             label_id: 3,
             shard_id: ShardId::new(0),
             owner_vertex_id: 10,
+            target: 0,
             slot_index: 1,
         })
     );
@@ -2867,6 +2885,7 @@ fn lookup_edge_range_page_walks_values_across_pages() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 100 + n,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -2924,6 +2943,7 @@ fn lookup_edge_range_page_between_is_exact_and_sieves_label_inside_interval() {
                     label_id: label,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -2987,6 +3007,7 @@ fn lookup_edge_range_page_one_sided_bound_excludes_boundary_value() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -3050,6 +3071,7 @@ fn lookup_edge_range_page_between_paginates_across_values_and_resumes() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 30 + n,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -3120,6 +3142,7 @@ fn lookup_edge_range_page_cursor_outside_interval_is_clamped_or_empty() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: owner,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -3144,6 +3167,7 @@ fn lookup_edge_range_page_cursor_outside_interval_is_clamped_or_empty() {
                 label_id: 3,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 0,
+                target: 0,
                 slot_index: 0,
             }),
             limit: 100,
@@ -3170,6 +3194,7 @@ fn lookup_edge_range_page_cursor_outside_interval_is_clamped_or_empty() {
                 label_id: 3,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 99,
+                target: 0,
                 slot_index: 0,
             }),
             limit: 100,
@@ -3239,6 +3264,7 @@ fn lookup_edge_range_page_rejects_inverted_and_oversized_bounds() {
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 50,
+                    target: 0,
                     slot_index: 0,
                 },
             )
@@ -3698,6 +3724,7 @@ fn edge_posting_insert_remove_and_lookup_equal() {
                 label_id: 9,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 100,
+                target: 0,
                 slot_index: 2,
             },
         )
@@ -3712,6 +3739,7 @@ fn edge_posting_insert_remove_and_lookup_equal() {
                 label_id: 9,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 101,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -3740,6 +3768,7 @@ fn edge_posting_insert_remove_and_lookup_equal() {
                 label_id: 9,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 100,
+                target: 0,
                 slot_index: 2,
             },
         )
@@ -3770,6 +3799,7 @@ fn edge_posting_lookup_filters_by_label_prefix() {
                 label_id: 1,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 10,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -3784,6 +3814,7 @@ fn edge_posting_lookup_filters_by_label_prefix() {
                 label_id: 2,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 11,
+                target: 0,
                 slot_index: 0,
             },
         )
@@ -3872,6 +3903,7 @@ fn edge_posting_insert_rejects_over_limit_without_stable_mutation() {
                 label_id: 3,
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 10,
+                target: 0,
                 slot_index: 0,
             }
         ),
@@ -3922,6 +3954,7 @@ fn edge_posting_remove_of_oversized_value_is_a_no_op() {
         label_id: 3,
         shard_id: ShardId::new(0),
         owner_vertex_id: 10,
+        target: 0,
         slot_index: 0,
     };
     store
@@ -4561,6 +4594,7 @@ fn an_edge_posting_move_carries_the_posting_to_its_new_slot() {
         label_id: 3,
         shard_id: ShardId::new(0),
         owner_vertex_id: 10,
+        target: 11,
         slot_index,
     };
     store

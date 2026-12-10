@@ -12474,12 +12474,13 @@ mod tests {
 
         let index = RangeRecordingIndex::default();
         // One distinct hit per wire label proves the sieve fans out; the duplicate proves the
-        // `(shard, owner, label, slot)` dedupe.
+        // `(shard, owner, label, target, slot)` dedupe.
         for (owner, slot) in [(7u32, 1u32), (8, 0), (7, 1)] {
             index.record_edge_hit(EdgePostingHit {
                 shard_id: ShardId::new(0),
                 owner_vertex_id: owner,
                 label_id: if owner == 8 { 0x8002 } else { 0x8001 },
+                target: 0,
                 slot_index: slot,
             });
         }
@@ -12586,6 +12587,7 @@ mod tests {
             shard_id: ShardId::new(0),
             owner_vertex_id: 5,
             label_id: 0x8001,
+            target: 0,
             slot_index: 3,
         });
         let pattern_bytes = leaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))

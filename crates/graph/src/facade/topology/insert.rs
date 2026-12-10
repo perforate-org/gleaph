@@ -9,7 +9,7 @@ use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
 use lara_graph::{Edge, EdgeLabel, Width};
 
 use super::counterpart::CanonicalHalf;
-use super::{Store, TopologyError, node, occurrence_of, with_graph_mut};
+use super::{Store, TopologyError, canonical_occurrence, node, with_graph_mut};
 
 /// Where a label's inserts go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,6 +86,6 @@ pub(crate) fn insert_edge(
         let halves = graph
             .add_edge(edge.value(value).placement(placement.store()))
             .map_err(|error| TopologyError::from_store(graph, error))?;
-        Ok(occurrence_of(halves.canonical()).into())
+        Ok(canonical_occurrence(halves).into())
     })
 }

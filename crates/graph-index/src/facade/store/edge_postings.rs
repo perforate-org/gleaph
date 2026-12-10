@@ -156,6 +156,7 @@ impl IndexStore {
                         shard_id: k.shard_id,
                         owner_vertex_id: k.owner_vertex_id,
                         label_id: k.label_id,
+                        target: k.target,
                         slot_index: k.slot_index,
                     });
                 }
@@ -264,6 +265,7 @@ impl IndexStore {
             label_id: cursor.label_id,
             shard_id: cursor.shard_id,
             owner_vertex_id: cursor.owner_vertex_id,
+            target: cursor.target,
             slot_index: cursor.slot_index,
         });
         let mut hits: Vec<EdgePostingHit> = Vec::with_capacity(limit.min(256));
@@ -309,12 +311,14 @@ impl IndexStore {
                         label_id: key.label_id,
                         shard_id: key.shard_id,
                         owner_vertex_id: key.owner_vertex_id,
+                        target: key.target,
                         slot_index: key.slot_index,
                     });
                     hits.push(EdgePostingHit {
                         shard_id: key.shard_id,
                         owner_vertex_id: key.owner_vertex_id,
                         label_id: key.label_id,
+                        target: key.target,
                         slot_index: key.slot_index,
                     });
                 }

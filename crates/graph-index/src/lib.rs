@@ -214,46 +214,24 @@ fn posting_remove(
 
 #[update]
 fn edge_posting_insert(
-    shard_id: ShardId,
     physical_index_id: PhysicalIndexId,
     property_id: u32,
     value: Vec<u8>,
-    label_id: u16,
-    owner_vertex_id: u32,
-    slot_index: u32,
+    edge: EdgePostingHit,
 ) {
-    guard_shard_canister_or_trap(shard_id);
-    canister::edge_posting_insert(
-        shard_id,
-        physical_index_id,
-        property_id,
-        value,
-        label_id,
-        owner_vertex_id,
-        slot_index,
-    );
+    guard_shard_canister_or_trap(edge.shard_id);
+    canister::edge_posting_insert(physical_index_id, property_id, value, edge);
 }
 
 #[update]
 fn edge_posting_remove(
-    shard_id: ShardId,
     physical_index_id: PhysicalIndexId,
     property_id: u32,
     value: Vec<u8>,
-    label_id: u16,
-    owner_vertex_id: u32,
-    slot_index: u32,
+    edge: EdgePostingHit,
 ) {
-    guard_shard_canister_or_trap(shard_id);
-    canister::edge_posting_remove(
-        shard_id,
-        physical_index_id,
-        property_id,
-        value,
-        label_id,
-        owner_vertex_id,
-        slot_index,
-    );
+    guard_shard_canister_or_trap(edge.shard_id);
+    canister::edge_posting_remove(physical_index_id, property_id, value, edge);
 }
 
 #[update]

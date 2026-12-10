@@ -4,7 +4,7 @@
 use super::helpers::lara_label;
 use super::{EdgeHandle, GraphStore};
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId};
-use gleaph_graph_kernel::entry::{EdgeOrientation, VertexId};
+use gleaph_graph_kernel::entry::{EdgeOrientation, VertexId, VertexRef};
 use leaph_gql::Value;
 use std::{collections::BTreeMap, hint::black_box};
 
@@ -317,7 +317,7 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
     assert_eq!(read_rows(guard).len(), 1);
 
     let note = crate::test_labels::property_id_for_name("reuse_note");
-    let unrelated = EdgeHandle::at_slot(high, label, 0);
+    let unrelated = EdgeHandle::at_slot(high, label, VertexRef::local(high), 0);
     for (edge, text) in [(handle, "target"), (unrelated, "unrelated")] {
         store
             .set_edge_property(
@@ -355,7 +355,7 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
             Some(Value::Text(text.into()))
         );
     }
-    let counterpart = EdgeHandle::at_slot(low, label, 8);
+    let counterpart = EdgeHandle::at_slot(low, label, VertexRef::local(high), 8);
     assert_eq!(
         store
             .edge_property(counterpart.occurrence(EdgeOrientation::Forward), note)

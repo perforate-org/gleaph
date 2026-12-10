@@ -335,7 +335,13 @@ mod tests {
             let _guard = text_catalog_context::enter_indexed(&[spec(10, &[])]);
             let owner = VertexId::from(1u32);
             let value = Value::Text("edge".into());
-            let edge_change = PropertyValueChange::edge(owner, 0, 0, prop(10), None, Some(&value));
+            let edge = crate::facade::stable::edge_properties::PropertyEdge::new(
+                owner,
+                0,
+                gleaph_graph_kernel::entry::VertexRef::local(owner),
+                0,
+            );
+            let edge_change = PropertyValueChange::edge(edge, prop(10), None, Some(&value));
             dispatch_vertex_property_change(edge_change);
             assert!(text_pending::pending_snapshot().is_empty());
         });

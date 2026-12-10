@@ -582,9 +582,12 @@ mod tests {
         let pid = PropertyId::from_raw(12);
         // No catalog installed → property is not indexed → no posting enqueued.
         dispatch_property_index_ops(PropertyValueChange::edge(
-            owner,
-            0,
-            0,
+            crate::facade::stable::edge_properties::PropertyEdge::new(
+                owner,
+                0,
+                gleaph_graph_kernel::entry::VertexRef::local(owner),
+                0,
+            ),
             pid,
             None,
             Some(&Value::Int64(3)),

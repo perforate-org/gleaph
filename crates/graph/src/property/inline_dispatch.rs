@@ -147,23 +147,14 @@ pub(crate) fn inline_index_values(
 }
 
 pub(crate) fn dispatch_inline_index_removals(
-    owner_vertex_id: gleaph_graph_kernel::entry::VertexId,
-    wire_label_id: u16,
-    slot_index: u32,
+    edge: crate::facade::stable::edge_properties::PropertyEdge,
     inline_property_bytes: &[u8],
 ) -> Result<(), String> {
     for (membership, property_id, value) in
-        inline_index_values(wire_label_id, inline_property_bytes)?
+        inline_index_values(edge.label_id(), inline_property_bytes)?
     {
         dispatch_property_index_ops_for_physical(
-            PropertyValueChange::edge(
-                owner_vertex_id,
-                wire_label_id,
-                slot_index,
-                property_id,
-                Some(&value),
-                None,
-            ),
+            PropertyValueChange::edge(edge, property_id, Some(&value), None),
             membership,
         );
     }

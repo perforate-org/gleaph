@@ -37,6 +37,7 @@ pub enum RepairPostingOp {
         payload_bytes: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     },
     Label {
@@ -190,6 +191,7 @@ mod tests {
             payload_bytes: vec![4, 5],
             label_id: 11,
             owner_vertex_id: 42,
+            target: 43,
             slot_index: 5,
         }
     }

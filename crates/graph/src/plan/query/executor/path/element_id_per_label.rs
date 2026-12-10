@@ -3,28 +3,28 @@
 //! These are the host-level regression tests for the bug where
 //! `ELEMENT_ID(e)` / `GraphPathEdgeId` bytes collided between edges from
 //! the same source vertex under different labels with coincident per-bucket
-//! slot indices. The contract is: encoding `(shard, owner, label, slot)`
+//! slot indices. The contract is: encoding `(shard, owner, label, target, slot)`
 //! yields a unique wire id for every distinct edge in the `(owner, label)`
 //! bucket space.
 
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex};
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::federation::{
-    ENCODED_EDGE_ID_BYTES, ElementIdEncodingKey, EncodedEdgeId, ShardId,
+    ENCODED_EDGE_ID_BYTES, ElementIdEncodingKey, EncodedEdgeId, GlobalEdgeId, ShardId,
 };
 use gleaph_graph_kernel::path::GraphPathEdgeId;
 
 const KEY: ElementIdEncodingKey = ElementIdEncodingKey::host_test_fixture();
 
 fn encode(owner: u32, label: u16, slot: u32) -> [u8; ENCODED_EDGE_ID_BYTES] {
-    GraphPathEdgeId::new(
-        &KEY,
+    let id = GlobalEdgeId::new(
         ShardId::new(0),
-        VertexId::from(owner),
+        owner.into(),
         EdgeLabelId::from_raw(label),
+        VertexRef::local(VertexId::from(8)),
         EdgeSlotIndex::from_raw(slot),
-    )
-    .to_bytes()
+    );
+    GraphPathEdgeId::from_global(&KEY, id).to_bytes()
 }
 
 #[test]
@@ -69,13 +69,13 @@ fn edge_element_id_distinguishes_per_owner_same_label_slot() {
 }
 
 #[test]
-fn edge_element_id_encoded_length_is_16_bytes() {
-    // Pins the wire layout bump (12 → 16) recorded in ADR 0090.
+fn edge_element_id_encoded_length_is_20_bytes() {
+    // Pins the wire layout: 16 bytes (ADR 0090) plus the edge's 4-byte target.
     let bytes = encode(7, 1, 0);
     assert_eq!(bytes.len(), ENCODED_EDGE_ID_BYTES);
-    assert_eq!(bytes.len(), 16);
+    assert_eq!(bytes.len(), 20);
     // Round-trip through `EncodedEdgeId` to confirm the wrapper accepts the new
-    // 16-byte width.
+    // 20-byte width.
     let wrapped = EncodedEdgeId(bytes);
     let back: [u8; ENCODED_EDGE_ID_BYTES] = wrapped.0;
     assert_eq!(back, bytes);
@@ -87,14 +87,15 @@ fn edge_element_id_encoded_differs_from_canonical() {
     // mixes the head half under the per-graph key, so a fresh encoding must
     // not equal the raw little-endian canonical bytes.
     let label = EdgeLabelId::from_raw(0x1234);
-    let id = gleaph_graph_kernel::federation::GlobalEdgeId::new(
+    let id = GlobalEdgeId::new(
         ShardId::new(0),
         7.into(),
         label,
+        VertexRef::local(VertexId::from(8)),
         EdgeSlotIndex::from_raw(9),
     );
     let encoded = GraphPathEdgeId::from_global(&KEY, id);
-    let bytes: [u8; 16] = encoded.to_bytes();
+    let bytes: [u8; ENCODED_EDGE_ID_BYTES] = encoded.to_bytes();
     let canonical = id.to_le_bytes();
     assert_ne!(bytes, canonical);
     // Round trip recovers the canonical form exactly.

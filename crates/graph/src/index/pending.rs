@@ -603,6 +603,7 @@ mod tests {
     use crate::index::catalog_context::IndexMembershipRef;
     use async_trait::async_trait;
     use candid::Principal;
+    use gleaph_graph_kernel::entry::VertexRef;
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{
         IndexIntersectionRequest, PhysicalIndexId, PostingHit, PostingRangeRequest,
@@ -1054,6 +1055,7 @@ mod tests {
         crate::index::edge_pending::push_edge_index_op(
             VertexId::from(3u32),
             0x8001,
+            VertexRef::local(VertexId::from(4u32)),
             0,
             active,
             PropertyIndexOp::Insert {
@@ -1064,6 +1066,7 @@ mod tests {
         crate::index::edge_pending::push_edge_index_op(
             VertexId::from(3u32),
             0x8001,
+            VertexRef::local(VertexId::from(4u32)),
             1,
             building,
             PropertyIndexOp::Insert {
@@ -1162,6 +1165,7 @@ mod tests {
         crate::index::edge_pending::push_edge_index_op(
             VertexId::from(6u32),
             0x8001,
+            VertexRef::local(VertexId::from(7u32)),
             0,
             membership,
             PropertyIndexOp::Insert {

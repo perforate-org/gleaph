@@ -3703,8 +3703,13 @@ mod tests {
         assert!(
             matches!(
                 store.edge_properties(
-                    EdgeHandle::at_slot(a, TaggedEdgeLabelId::from_raw(0), 1)
-                        .occurrence(EdgeOrientation::Forward)
+                    EdgeHandle::at_slot(
+                        a,
+                        TaggedEdgeLabelId::from_raw(0),
+                        gleaph_graph_kernel::entry::VertexRef::local(a),
+                        1,
+                    )
+                    .occurrence(EdgeOrientation::Forward)
                 ),
                 Err(GraphStoreError::CounterpartLookup(
                     CounterpartLookupError::SourceNotFound(_)
@@ -3758,8 +3763,13 @@ mod tests {
         assert!(
             matches!(
                 store.edge_properties(
-                    EdgeHandle::at_slot(owner, TaggedEdgeLabelId::from_raw(0), 1)
-                        .occurrence(EdgeOrientation::Forward)
+                    EdgeHandle::at_slot(
+                        owner,
+                        TaggedEdgeLabelId::from_raw(0),
+                        gleaph_graph_kernel::entry::VertexRef::local(owner),
+                        1,
+                    )
+                    .occurrence(EdgeOrientation::Forward)
                 ),
                 Err(GraphStoreError::CounterpartLookup(
                     CounterpartLookupError::SourceNotFound(_)

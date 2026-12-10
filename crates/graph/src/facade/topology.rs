@@ -28,7 +28,9 @@ use gleaph_graph_kernel::entry::{
     Edge, EdgeInlinePropertyBytes, EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId,
     VertexRef,
 };
-use lara_graph::{Adjacency, Direction, EdgeLabel, EdgeRef, Graph, Memories, NodeId, Position};
+use lara_graph::{
+    Adjacency, Direction, EdgeLabel, EdgeRef, Graph, Halves, Memories, NodeId, Position,
+};
 
 use super::stable::memory::{self, Memory};
 
@@ -49,6 +51,8 @@ pub struct CanonicalEdgeOccurrence {
     pub owner_vertex_id: VertexId,
     /// The bucket's tagged label.
     pub label_id: TaggedEdgeLabelId,
+    /// The half's other end, as the owner's bucket holds it.
+    pub target: VertexRef,
     /// The half's position in the bucket.
     pub slot_index: EdgeSlotIndex,
 }
@@ -142,6 +146,11 @@ fn tagged(adjacency: Adjacency) -> (TaggedEdgeLabelId, EdgeOrientation) {
     }
 }
 
+/// The canonical occurrence of an edge with `halves`.
+fn canonical_occurrence(halves: Halves) -> CanonicalEdgeOccurrence {
+    occurrence_of(halves.canonical(), halves.other().node())
+}
+
 fn edge_ref(occurrence: CanonicalEdgeOccurrence) -> EdgeRef {
     EdgeRef::new(
         node(occurrence.owner_vertex_id),
@@ -150,12 +159,14 @@ fn edge_ref(occurrence: CanonicalEdgeOccurrence) -> EdgeRef {
     )
 }
 
-fn occurrence_of(half: EdgeRef) -> CanonicalEdgeOccurrence {
+/// The occurrence `half` is, whose other end is `other_end`.
+fn occurrence_of(half: EdgeRef, other_end: NodeId) -> CanonicalEdgeOccurrence {
     let (label_id, orientation) = tagged(half.adjacency());
     CanonicalEdgeOccurrence {
         orientation,
         owner_vertex_id: vertex_of(half.node()),
         label_id,
+        target: VertexRef::local(vertex_of(other_end)),
         slot_index: EdgeSlotIndex::from_raw(half.position().index()),
     }
 }

@@ -1,6 +1,6 @@
 //! Property storage domain: primary stores plus derived index-maintenance events.
 
-use super::super::stable::edge_properties::EdgePropertyKey;
+use super::super::stable::edge_properties::{EdgePropertyKey, PropertyEdge};
 use super::super::stable::vertex_properties::{VertexPropertyKey, validate_property_assignment};
 use super::super::stable::{EDGE_PROPERTIES, VERTEX_PROPERTIES};
 use crate::facade::store::index_build_admission::PlannedBuildEnvelope;
@@ -183,14 +183,7 @@ impl GraphStore {
         });
         let valid = &values[..invalid.unwrap_or(values.len())];
         EDGE_PROPERTIES
-            .with_borrow_mut(|store| {
-                store.set_all(
-                    handle.owner_vertex_id,
-                    handle.label_id.raw(),
-                    handle.slot_index.raw(),
-                    valid,
-                )
-            })
+            .with_borrow_mut(|store| store.set_all(handle.property_edge(), valid))
             .map_err(GraphStoreError::PropertyValue)?;
         if let Some(at) = invalid {
             let (property_id, value) = &values[at];
@@ -399,16 +392,11 @@ impl GraphStore {
     ) -> Result<Option<Value>, GraphStoreError> {
         validate_property_assignment(property_id, &value)
             .map_err(GraphStoreError::PropertyValue)?;
-        let key = EdgePropertyKey::new(
-            handle.owner_vertex_id,
-            handle.label_id.raw(),
-            handle.slot_index.raw(),
-            property_id,
-        );
+        let key = EdgePropertyKey::new(handle.property_edge(), property_id);
         // Edge memberships depend only on (label, property), and text sync ignores edges, so
         // an unindexed property needs neither the previous value before the write nor any
         // dispatch after it: the B-tree insert returns the replaced value on its own.
-        if edge_index_memberships(key.label_id(), property_id).is_empty() {
+        if edge_index_memberships(key.edge().label_id(), property_id).is_empty() {
             return Ok(EDGE_PROPERTIES
                 .with_borrow_mut(|properties| properties.insert_validated(key, value)));
         }
@@ -417,9 +405,7 @@ impl GraphStore {
                 .prepare_change(key, Some(&value))
                 .map_err(GraphStoreError::PropertyValue)?;
             let change = PropertyValueChange::edge(
-                key.owner_vertex_id(),
-                key.label_id(),
-                key.slot_index(),
+                key.edge(),
                 key.property_id(),
                 prepared.previous(),
                 Some(&value),
@@ -435,9 +421,7 @@ impl GraphStore {
             Ok::<_, GraphStoreError>(prepared.commit())
         })?;
         dispatch_property_index_ops(PropertyValueChange::edge(
-            key.owner_vertex_id(),
-            key.label_id(),
-            key.slot_index(),
+            key.edge(),
             key.property_id(),
             previous.as_ref(),
             Some(&value),
@@ -457,19 +441,12 @@ impl GraphStore {
     ) {
         let previous = EDGE_PROPERTIES.with_borrow_mut(|store| {
             store
-                .set_all(
-                    handle.owner_vertex_id,
-                    handle.label_id.raw(),
-                    handle.slot_index.raw(),
-                    properties,
-                )
+                .set_all(handle.property_edge(), properties)
                 .expect("validated batch sidecar must be writable")
         });
         for ((property_id, value), previous) in properties.iter().zip(previous) {
             dispatch_property_index_ops(PropertyValueChange::edge(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
+                handle.property_edge(),
                 *property_id,
                 previous.as_ref(),
                 Some(value),
@@ -485,13 +462,8 @@ impl GraphStore {
         mutation_id: MutationId,
     ) -> Result<Option<Value>, GraphStoreError> {
         let handle = self.canonical_edge_handle_from_occurrence(occurrence)?;
-        let key = EdgePropertyKey::new(
-            handle.owner_vertex_id,
-            handle.label_id.raw(),
-            handle.slot_index.raw(),
-            property_id,
-        );
-        if edge_index_memberships(key.label_id(), property_id).is_empty() {
+        let key = EdgePropertyKey::new(handle.property_edge(), property_id);
+        if edge_index_memberships(key.edge().label_id(), property_id).is_empty() {
             return Ok(EDGE_PROPERTIES.with_borrow_mut(|properties| properties.remove_key(key)));
         }
         let previous = EDGE_PROPERTIES.with_borrow_mut(|properties| {
@@ -499,14 +471,8 @@ impl GraphStore {
                 .prepare_change(key, None)
                 .map_err(GraphStoreError::PropertyValue)?;
             if let Some(old) = prepared.previous() {
-                let change = PropertyValueChange::edge(
-                    key.owner_vertex_id(),
-                    key.label_id(),
-                    key.slot_index(),
-                    key.property_id(),
-                    Some(old),
-                    None,
-                );
+                let change =
+                    PropertyValueChange::edge(key.edge(), key.property_id(), Some(old), None);
                 let planned = preflight_property_index_ops(change)?;
                 if !planned.is_empty() {
                     commit_property_index_ops(
@@ -520,9 +486,7 @@ impl GraphStore {
         })?;
         if let Some(old) = previous.as_ref() {
             dispatch_property_index_ops(PropertyValueChange::edge(
-                key.owner_vertex_id(),
-                key.label_id(),
-                key.slot_index(),
+                key.edge(),
                 key.property_id(),
                 Some(old),
                 None,
@@ -549,11 +513,7 @@ impl GraphStore {
         handle: super::handle::EdgeHandle,
     ) {
         EDGE_PROPERTIES.with_borrow_mut(|store| {
-            store.remove_all_for_edge(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-            );
+            store.remove_all_for_edge(handle.property_edge());
         });
     }
 
@@ -561,15 +521,15 @@ impl GraphStore {
         owner_vertex_id: VertexId,
         moved: crate::facade::topology::change::EdgeSlotMove,
     ) -> Vec<(PropertyId, Value)> {
-        let label_id = moved.label_id.raw();
+        let edge = PropertyEdge::new(
+            owner_vertex_id,
+            moved.label_id.raw(),
+            moved.target,
+            moved.old_slot_index,
+        );
         EDGE_PROPERTIES.with_borrow_mut(|store| {
             store
-                .move_all_for_edge(
-                    owner_vertex_id,
-                    label_id,
-                    moved.old_slot_index,
-                    moved.new_slot_index,
-                )
+                .move_all_for_edge(edge, moved.new_slot_index)
                 .expect("stored edge property values remain encodable")
         })
     }
@@ -663,11 +623,7 @@ mod tests {
             Placement::ReuseHoles,
         )
         .unwrap();
-        let edge = super::super::handle::EdgeHandle::at_slot(
-            canonical.owner_vertex_id,
-            canonical.label_id,
-            canonical.slot_index,
-        );
+        let edge = super::super::handle::EdgeHandle::of_canonical(canonical);
         let property_pages = || {
             super::super::super::stable::memory::stable_memory_stats()
                 .regions

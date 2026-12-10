@@ -6,14 +6,14 @@
 use super::catalog_context;
 use crate::facade::stable::CANONICAL_EXPORT_SCOPES;
 use crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp;
-use crate::facade::stable::edge_properties::EdgePropertyKey;
+use crate::facade::stable::edge_properties::{EdgePropertyKey, PropertyEdge};
 use crate::facade::stable::vertex_properties::VertexPropertyKey;
 use crate::{
     edge_inline_property_scalar_codec::decode_edge_inline_property_scalar, facade::GraphStore,
     index::lookup::PropertyIndexLookup, property::sortable_index_key,
 };
 use candid::Principal;
-use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::{
     canonical_export::{
         CanonicalExportAdmission, CanonicalExportError, CanonicalExportPage, CanonicalExportPhase,
@@ -1025,7 +1025,7 @@ fn export_edge_sidecar_page(
     for (key, value) in &rows {
         if key.property_id() != target_property
             || !catalog_context::edge_posting_matches_registration(
-                key.label_id(),
+                key.edge().label_id(),
                 target_label.raw(),
                 direction,
             )
@@ -1042,9 +1042,10 @@ fn export_edge_sidecar_page(
                 });
             }
             facts.push(CanonicalIndexableFact::Edge {
-                owner_vertex_id: u32::from(key.owner_vertex_id()),
-                label_id: key.label_id(),
-                slot_index: key.slot_index(),
+                owner_vertex_id: u32::from(key.edge().owner_vertex_id()),
+                label_id: key.edge().label_id(),
+                target: key.edge().target().raw(),
+                slot_index: key.edge().slot_index(),
                 property_id: target_property,
                 encoded_value,
             });
@@ -1194,6 +1195,7 @@ fn export_edge_inline_page(
                             Ok(true) => facts.push(CanonicalIndexableFact::Edge {
                                 owner_vertex_id: owner_raw,
                                 label_id: edge.label_id,
+                                target: edge.target.raw(),
                                 slot_index: slot,
                                 property_id: target_property,
                                 encoded_value,
@@ -1365,9 +1367,10 @@ fn encode_cursor(request: &CanonicalExportRequest, position: CursorPosition) -> 
         }
         CursorPosition::EdgeSidecar { key } => {
             out.push(CURSOR_POSITION_EDGE_SIDECAR);
-            out.extend_from_slice(&u32::from(key.owner_vertex_id()).to_le_bytes());
-            out.extend_from_slice(&key.label_id().to_le_bytes());
-            out.extend_from_slice(&key.slot_index().to_le_bytes());
+            out.extend_from_slice(&u32::from(key.edge().owner_vertex_id()).to_le_bytes());
+            out.extend_from_slice(&key.edge().label_id().to_le_bytes());
+            out.extend_from_slice(&key.edge().target().raw().to_le_bytes());
+            out.extend_from_slice(&key.edge().slot_index().to_le_bytes());
             out.extend_from_slice(&key.property_id().raw().to_le_bytes());
         }
         CursorPosition::EdgeInline { position } => {
@@ -1472,12 +1475,13 @@ fn decode_cursor(
             }
         }
         CURSOR_POSITION_EDGE_SIDECAR if expected_kind == CursorKind::EdgeSidecar => {
-            let key = EdgePropertyKey::new(
+            let edge = PropertyEdge::new(
                 VertexId::from(reader.u32()?),
                 reader.u16()?,
+                VertexRef::from_raw(reader.u32()?),
                 reader.u32()?,
-                PropertyId::from_raw(reader.u32()?),
             );
+            let key = EdgePropertyKey::new(edge, PropertyId::from_raw(reader.u32()?));
             CursorPosition::EdgeSidecar { key }
         }
         CURSOR_POSITION_EDGE_INLINE if expected_kind == CursorKind::EdgeInline => {
@@ -2160,7 +2164,15 @@ mod tests {
             let mut cursor = encode_cursor(
                 &request,
                 CursorPosition::EdgeSidecar {
-                    key: EdgePropertyKey::new(VertexId::from(5), 1, 0, PropertyId::from_raw(2)),
+                    key: EdgePropertyKey::new(
+                        PropertyEdge::new(
+                            VertexId::from(5),
+                            1,
+                            VertexRef::local(VertexId::from(6)),
+                            0,
+                        ),
+                        PropertyId::from_raw(2),
+                    ),
                 },
             );
             cursor[0] = foreign_version;
@@ -3372,6 +3384,7 @@ mod tests {
                     shard_id: 0.into(),
                     owner_vertex_id: u32::from(owner),
                     label_id: edge.label_id.raw(),
+                    target: edge.target.raw(),
                     slot_index: edge.slot_index.raw(),
                 }
             );

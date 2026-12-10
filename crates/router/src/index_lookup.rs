@@ -1282,12 +1282,14 @@ mod tests {
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 7,
                     label_id: 1,
+                    target: 0,
                     slot_index: 2,
                 },
                 EdgePostingHit {
                     shard_id: ShardId::new(1),
                     owner_vertex_id: 8,
                     label_id: 1,
+                    target: 0,
                     slot_index: 3,
                 },
             ],
@@ -1299,6 +1301,7 @@ mod tests {
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 7,
                 label_id: 1,
+                target: 0,
                 slot_index: 2,
             }]]
         );

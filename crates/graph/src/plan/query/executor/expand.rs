@@ -6,13 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::facade::topology::CanonicalEdgeOccurrence;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId, EdgeSlotIndex, EdgeTarget};
+use gleaph_graph_kernel::entry::{
+    Edge, EdgeDirectedness, EdgeLabelId, EdgeSlotIndex, EdgeTarget, VertexRef,
+};
 use gleaph_graph_kernel::federation::GlobalVertexId;
 use leaph_gql::types::{EdgeDirection, LabelExpr};
 use leaph_gql::{Value, value_to_index_key_bytes};
 use leaph_gql_planner::plan::{EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, PlanOp};
 use leaph_gql_planner::plan::{ScanValue, Str};
 use nohash_hasher::IntSet;
+use rapidhash::RapidHashSet;
 
 use super::super::error::PlanQueryError;
 use super::super::row::{Bound, PlanRow};
@@ -223,15 +226,20 @@ fn canonical_edge_occurrence_for_expand(
     direction: EdgeDirection,
     edge: &Edge,
 ) -> Result<CanonicalEdgeOccurrence, PlanQueryError> {
-    let label_id = TaggedEdgeLabelId::from_raw(edge.label_id);
-    let slot_index = edge.edge_slot_index.raw().into();
-    canonical_edge_occurrence_for_slot(probe_vertex_id, direction, label_id, slot_index)
+    canonical_edge_occurrence_for_slot(
+        probe_vertex_id,
+        direction,
+        TaggedEdgeLabelId::from_raw(edge.label_id),
+        edge.target,
+        edge.edge_slot_index,
+    )
 }
 
 fn canonical_edge_occurrence_for_slot(
     probe_vertex_id: VertexId,
     direction: EdgeDirection,
     label_id: TaggedEdgeLabelId,
+    target: VertexRef,
     slot_index: EdgeSlotIndex,
 ) -> Result<CanonicalEdgeOccurrence, PlanQueryError> {
     Ok(match direction {
@@ -239,13 +247,15 @@ fn canonical_edge_occurrence_for_slot(
             orientation: EdgeOrientation::Forward,
             owner_vertex_id: probe_vertex_id,
             label_id,
-            slot_index: slot_index.raw().into(),
+            target,
+            slot_index,
         },
         EdgeDirection::PointingLeft => CanonicalEdgeOccurrence {
             orientation: EdgeOrientation::Reverse,
             owner_vertex_id: probe_vertex_id,
             label_id,
-            slot_index: slot_index.raw().into(),
+            target,
+            slot_index,
         },
         other => return Err(PlanQueryError::UnsupportedDirection(other)),
     })
@@ -262,11 +272,7 @@ pub(crate) fn edge_binding_for_scanned_expand(
 ) -> Result<EdgeBinding, PlanQueryError> {
     let owner_vertex_id =
         canonical_forward_owner_for_expand(store, probe_vertex_id, direction, &edge)?;
-    let handle = EdgeHandle {
-        owner_vertex_id,
-        label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-        slot_index: edge.edge_slot_index.raw().into(),
-    };
+    let handle = EdgeHandle::seen_from(probe_vertex_id, owner_vertex_id, &edge);
     // The traversal handle identifies the row that was actually scanned. Reverse and
     // undirected rows need a counterpart scan only if a later sidecar read asks for
     // the canonical owner; topology and inline-property paths stay scan-only.
@@ -289,11 +295,7 @@ pub(crate) fn edge_binding_for_expand(
 ) -> Result<EdgeBinding, PlanQueryError> {
     let owner_vertex_id =
         canonical_forward_owner_for_expand(store, probe_vertex_id, direction, &edge)?;
-    let handle = EdgeHandle {
-        owner_vertex_id,
-        label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-        slot_index: edge.edge_slot_index.raw().into(),
-    };
+    let handle = EdgeHandle::seen_from(probe_vertex_id, owner_vertex_id, &edge);
     let record = store
         .find_outgoing_edge_record(handle)
         .map_err(PlanQueryError::from)?
@@ -548,11 +550,7 @@ fn edge_matches_indexed_equality(
     }
     let owner_vertex_id =
         canonical_forward_owner_for_expand(store, probe_vertex_id, direction, edge)?;
-    let handle = EdgeHandle {
-        owner_vertex_id,
-        label_id,
-        slot_index: edge_slot_index.raw().into(),
-    };
+    let handle = EdgeHandle::seen_from(probe_vertex_id, owner_vertex_id, edge);
     let Some(actual) = store.edge_property_at_canonical_handle(handle, property_id) else {
         return Ok(false);
     };
@@ -568,13 +566,13 @@ fn edge_matches_indexed_equality(
 pub(crate) enum EdgeEqualityStreamFilter {
     None,
     NoMatches,
-    /// Fast path when all postings share one label: `(owner, slot)` keys in an [`IntSet`].
+    /// Fast path when all postings share one label: [`equality_index_edge_key`]s.
     IndexedSingleLabel {
         label_id: u16,
-        slots: IntSet<u64>,
+        edges: RapidHashSet<u128>,
     },
-    /// Fallback when postings span multiple labels.
-    IndexedMultiLabel(BTreeSet<(u32, u16, u32)>),
+    /// Fallback when postings span multiple labels: `(owner, label, target, slot)`.
+    IndexedMultiLabel(BTreeSet<(u32, u16, u32, u32)>),
     StoreLookup {
         property_id: gleaph_graph_kernel::entry::PropertyId,
         /// Encoded equality payloads; a stream edge matches when its stored bytes
@@ -584,9 +582,20 @@ pub(crate) enum EdgeEqualityStreamFilter {
     },
 }
 
+/// An edge's owner, target and slot in one key, for a set of postings that share a label.
 #[inline]
-fn equality_index_slot_key(owner: VertexId, slot_index: u32) -> u64 {
-    u64::from(u32::from(owner)) << 32 | u64::from(slot_index)
+fn equality_index_edge_key(owner: VertexId, target: VertexRef, slot_index: u32) -> u128 {
+    u128::from(u32::from(owner)) << 64 | u128::from(target.raw()) << 32 | u128::from(slot_index)
+}
+
+/// The key [`EdgeEqualityStreamFilter::IndexedMultiLabel`] holds for `handle`.
+fn equality_index_multi_key(handle: EdgeHandle) -> (u32, u16, u32, u32) {
+    (
+        u32::from(handle.owner_vertex_id),
+        handle.label_id.raw(),
+        handle.target.raw(),
+        handle.slot_index.raw(),
+    )
 }
 
 pub(crate) fn edge_equality_stream_filter(
@@ -641,113 +650,84 @@ fn stream_filter_from_postings(
     postings: &[LocalEdgePosting],
 ) -> Result<EdgeEqualityStreamFilter, PlanQueryError> {
     let mut labels = IntSet::default();
-    let mut slots = IntSet::default();
+    let mut edges = RapidHashSet::default();
     for posting in postings {
         labels.insert(posting.label_id);
-        slots.insert(equality_index_slot_key(
+        edges.insert(equality_index_edge_key(
             posting.owner_vertex_id,
+            posting.target,
             posting.slot_index,
         ));
     }
     if labels.len() == 1 {
         let label_id = *labels.iter().next().expect("non-empty labels");
-        Ok(EdgeEqualityStreamFilter::IndexedSingleLabel { label_id, slots })
+        Ok(EdgeEqualityStreamFilter::IndexedSingleLabel { label_id, edges })
     } else {
-        let mut heterogeneous = BTreeSet::new();
-        for posting in postings {
-            heterogeneous.insert((
-                u32::from(posting.owner_vertex_id),
-                posting.label_id,
-                posting.slot_index,
-            ));
-        }
+        let heterogeneous = postings
+            .iter()
+            .map(|posting| equality_index_multi_key(posting.handle()))
+            .collect();
         Ok(EdgeEqualityStreamFilter::IndexedMultiLabel(heterogeneous))
     }
 }
 
+/// Whether the edge `handle` names, read from `probe_vertex_id` along `direction`, passes
+/// `filter`.
 pub(crate) fn edge_matches_stream_filter(
     store: &GraphStore,
     filter: &EdgeEqualityStreamFilter,
     direction: EdgeDirection,
     probe_vertex_id: VertexId,
-    owner_vertex_id: VertexId,
-    label_id: TaggedEdgeLabelId,
-    edge_slot_index: EdgeSlotIndex,
+    handle: EdgeHandle,
 ) -> Result<bool, PlanQueryError> {
+    let reverse_side = matches!(
+        direction,
+        EdgeDirection::PointingLeft | EdgeDirection::Undirected
+    );
     match filter {
         EdgeEqualityStreamFilter::None => Ok(true),
         EdgeEqualityStreamFilter::NoMatches => Ok(false),
         EdgeEqualityStreamFilter::IndexedSingleLabel {
             label_id: expected,
-            slots,
+            edges,
         } => {
-            if label_id.raw() != *expected {
+            if handle.label_id.raw() != *expected {
                 return Ok(false);
             }
-            let key = equality_index_slot_key(owner_vertex_id, edge_slot_index.raw());
-            if slots.contains(&key) {
+            let key = |handle: EdgeHandle| {
+                equality_index_edge_key(
+                    handle.owner_vertex_id,
+                    handle.target,
+                    handle.slot_index.raw(),
+                )
+            };
+            if edges.contains(&key(handle)) {
                 return Ok(true);
             }
-            if matches!(
-                direction,
-                EdgeDirection::PointingLeft | EdgeDirection::Undirected
-            ) {
-                let canonical = store.canonical_edge_handle(EdgeHandle {
-                    owner_vertex_id,
-                    label_id,
-                    slot_index: edge_slot_index.raw().into(),
-                });
-                return Ok(slots.contains(&equality_index_slot_key(
-                    canonical.owner_vertex_id,
-                    canonical.slot_index.raw(),
-                )));
-            }
-            Ok(false)
+            Ok(reverse_side && edges.contains(&key(store.canonical_edge_handle(handle))))
         }
-        EdgeEqualityStreamFilter::IndexedMultiLabel(slots) => {
-            if slots.contains(&(
-                u32::from(owner_vertex_id),
-                label_id.raw(),
-                edge_slot_index.raw(),
-            )) {
+        EdgeEqualityStreamFilter::IndexedMultiLabel(edges) => {
+            if edges.contains(&equality_index_multi_key(handle)) {
                 return Ok(true);
             }
-            if matches!(
-                direction,
-                EdgeDirection::PointingLeft | EdgeDirection::Undirected
-            ) {
-                let canonical = store.canonical_edge_handle(EdgeHandle {
-                    owner_vertex_id,
-                    label_id,
-                    slot_index: edge_slot_index.raw().into(),
-                });
-                return Ok(slots.contains(&(
-                    u32::from(canonical.owner_vertex_id),
-                    canonical.label_id.raw(),
-                    canonical.slot_index.raw(),
-                )));
-            }
-            Ok(false)
+            Ok(reverse_side
+                && edges.contains(&equality_index_multi_key(
+                    store.canonical_edge_handle(handle),
+                )))
         }
         EdgeEqualityStreamFilter::StoreLookup {
             property_id,
             expected_any,
         } => {
             let actual = if direction == EdgeDirection::PointingRight {
-                store.edge_property_at_canonical_handle(
-                    EdgeHandle {
-                        owner_vertex_id: probe_vertex_id,
-                        label_id,
-                        slot_index: edge_slot_index.raw().into(),
-                    },
-                    *property_id,
-                )
+                store.edge_property_at_canonical_handle(handle, *property_id)
             } else {
                 let occurrence = canonical_edge_occurrence_for_slot(
                     probe_vertex_id,
                     direction,
-                    label_id,
-                    edge_slot_index,
+                    handle.label_id,
+                    handle.row_target(probe_vertex_id),
+                    handle.slot_index,
                 )?;
                 store.edge_property(occurrence, *property_id)?
             };

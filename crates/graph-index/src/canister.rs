@@ -184,52 +184,30 @@ pub(crate) fn posting_remove(
 }
 
 pub(crate) fn edge_posting_insert(
-    shard_id: ShardId,
     physical_index_id: PhysicalIndexId,
     property_id: u32,
     value: Vec<u8>,
-    label_id: u16,
-    owner_vertex_id: u32,
-    slot_index: u32,
+    edge: EdgePostingHit,
 ) {
     let caller = msg_caller();
     if let Err(e) = IndexStore::new().edge_posting_insert(
         caller,
-        EdgePostingKey {
-            physical_index_id,
-            property_id,
-            value,
-            label_id,
-            shard_id,
-            owner_vertex_id,
-            slot_index,
-        },
+        EdgePostingKey::of_hit(physical_index_id, property_id, value, edge),
     ) {
         trap_err(e);
     }
 }
 
 pub(crate) fn edge_posting_remove(
-    shard_id: ShardId,
     physical_index_id: PhysicalIndexId,
     property_id: u32,
     value: Vec<u8>,
-    label_id: u16,
-    owner_vertex_id: u32,
-    slot_index: u32,
+    edge: EdgePostingHit,
 ) {
     let caller = msg_caller();
     if let Err(e) = IndexStore::new().edge_posting_remove(
         caller,
-        EdgePostingKey {
-            physical_index_id,
-            property_id,
-            value,
-            label_id,
-            shard_id,
-            owner_vertex_id,
-            slot_index,
-        },
+        EdgePostingKey::of_hit(physical_index_id, property_id, value, edge),
     ) {
         trap_err(e);
     }
@@ -308,6 +286,7 @@ pub(crate) fn posting_batch(
                 value,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
             } => {
                 if remove {
@@ -320,6 +299,7 @@ pub(crate) fn posting_batch(
                             label_id: label_id.raw(),
                             shard_id,
                             owner_vertex_id: owner_vertex_id.raw(),
+                            target,
                             slot_index,
                         },
                     )
@@ -333,6 +313,7 @@ pub(crate) fn posting_batch(
                             label_id: label_id.raw(),
                             shard_id,
                             owner_vertex_id: owner_vertex_id.raw(),
+                            target,
                             slot_index,
                         },
                     )
@@ -344,6 +325,7 @@ pub(crate) fn posting_batch(
                 value,
                 label_id,
                 owner_vertex_id,
+                target,
                 from_slot,
                 to_slot,
             } => store.edge_posting_move(
@@ -355,6 +337,7 @@ pub(crate) fn posting_batch(
                     label_id: label_id.raw(),
                     shard_id,
                     owner_vertex_id: owner_vertex_id.raw(),
+                    target,
                     slot_index: from_slot,
                 },
                 to_slot,

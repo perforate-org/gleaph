@@ -3,7 +3,7 @@
 use super::{GlobalEdgeId, GlobalVertexId};
 
 pub const ENCODED_VERTEX_ID_BYTES: usize = 8;
-pub const ENCODED_EDGE_ID_BYTES: usize = 16;
+pub const ENCODED_EDGE_ID_BYTES: usize = 20;
 
 /// Per-graph encoding key (router stable config at graph registration).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ impl ElementIdEncodingKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EncodedVertexId(pub [u8; ENCODED_VERTEX_ID_BYTES]);
 
-/// Opaque 12-byte edge id on the client wire.
+/// Opaque 20-byte edge id on the client wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EncodedEdgeId(pub [u8; ENCODED_EDGE_ID_BYTES]);
 
@@ -95,17 +95,17 @@ pub fn decode_global_vertex_id(
     GlobalVertexId::from_le_bytes(canonical.to_le_bytes())
 }
 
-/// 16-byte edge id encoding (ADR 0090).
+/// 20-byte edge id encoding (ADR 0090).
 ///
-/// The 16-byte canonical form is split into two 8-byte halves:
+/// The 20-byte canonical form is split into an 8-byte head and a 12-byte tail:
 ///   * **head** (`[0..8]`): `feistel64_encrypt(canonical_head, key_u64(key), 4)` —
 ///     bijective 8-byte Feistel, identical in shape to the vertex encoder.
-///   * **tail** (`[8..16]`): `canonical_tail XOR mask(encoded_head, key_u32_tail(key))`
+///   * **tail** (`[8..16]` and `[16..20]`): `canonical_tail XOR mask(encoded_head, key_u32_tail(key))`
 ///     where the mask mixes the encoded head and the key tail. Because the head is
 ///     bijective and the key is fixed per `ElementIdEncodingKey`, the tail transformation
-///     is also bijective on its 8-byte input domain.
+///     is also bijective on its 12-byte input domain.
 ///
-/// The composition is bijective on the 16-byte input domain. Two distinct `GlobalEdgeId`
+/// The composition is bijective on the 20-byte input domain. Two distinct `GlobalEdgeId`
 /// values therefore always produce two distinct `EncodedEdgeId` values; the inverse
 /// recovers the canonical form exactly.
 #[must_use]
@@ -114,9 +114,12 @@ pub fn encode_global_edge_id(key: &ElementIdEncodingKey, id: GlobalEdgeId) -> En
     let head = u64::from_le_bytes(bytes[0..8].try_into().expect("8 bytes"));
     let tail = u64::from_le_bytes(bytes[8..16].try_into().expect("8 bytes"));
     let encoded_head = feistel64_encrypt(head, key_u64(key), 4);
+    let rest = u32::from_le_bytes(bytes[16..20].try_into().expect("4 bytes"));
     let encoded_tail = tail ^ tail_mask(key, encoded_head);
+    let encoded_rest = rest ^ rest_mask(key, encoded_head);
     bytes[0..8].copy_from_slice(&encoded_head.to_le_bytes());
     bytes[8..16].copy_from_slice(&encoded_tail.to_le_bytes());
+    bytes[16..20].copy_from_slice(&encoded_rest.to_le_bytes());
     EncodedEdgeId(bytes)
 }
 
@@ -126,9 +129,12 @@ pub fn decode_global_edge_id(key: &ElementIdEncodingKey, encoded: EncodedEdgeId)
     let head = u64::from_le_bytes(bytes[0..8].try_into().expect("8 bytes"));
     let tail = u64::from_le_bytes(bytes[8..16].try_into().expect("8 bytes"));
     let canonical_head = feistel64_decrypt(head, key_u64(key), 4);
+    let rest = u32::from_le_bytes(bytes[16..20].try_into().expect("4 bytes"));
     let canonical_tail = tail ^ tail_mask(key, head);
+    let canonical_rest = rest ^ rest_mask(key, head);
     bytes[0..8].copy_from_slice(&canonical_head.to_le_bytes());
     bytes[8..16].copy_from_slice(&canonical_tail.to_le_bytes());
+    bytes[16..20].copy_from_slice(&canonical_rest.to_le_bytes());
     GlobalEdgeId::from_le_bytes(bytes)
 }
 
@@ -142,6 +148,17 @@ fn tail_mask(key: &ElementIdEncodingKey, head: u64) -> u64 {
     // already-decoded `head`.
     let key_tail = u64::from(key_u32_tail(key));
     (head ^ key_tail).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+#[inline]
+fn rest_mask(key: &ElementIdEncodingKey, head: u64) -> u32 {
+    // The last four tail bytes get their own mask from a second mix of the same inputs,
+    // so they are not a copy of the first tail mask's low bits.
+    let mixed = tail_mask(key, head)
+        .rotate_left(29)
+        .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let [low, high] = [mixed as u32, (mixed >> 32) as u32];
+    low ^ high
 }
 
 #[cfg(test)]
@@ -165,6 +182,7 @@ mod tests {
             ShardId::new(1),
             9.into(),
             crate::entry::EdgeLabelId::from_raw(0x1234),
+            crate::entry::VertexRef::local(7.into()),
             EdgeSlotIndex::from_raw(3),
         );
         let enc = encode_global_edge_id(&key, id);
@@ -181,6 +199,7 @@ mod tests {
             ShardId::new(0),
             0.into(),
             crate::entry::EdgeLabelId::from_raw(0),
+            crate::entry::VertexRef::local(7.into()),
             EdgeSlotIndex::from_raw(0),
         );
         // A second id with identical head but a different label — exercises the label
@@ -189,6 +208,7 @@ mod tests {
             ShardId::new(0),
             0.into(),
             crate::entry::EdgeLabelId::from_raw(1),
+            crate::entry::VertexRef::local(7.into()),
             EdgeSlotIndex::from_raw(0),
         );
         let enc_a = encode_global_edge_id(&key, a);

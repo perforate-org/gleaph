@@ -1,9 +1,9 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::cell::RefCell;
 
+use gleaph_graph_kernel::entry::EdgeLabelId;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex};
-use gleaph_graph_kernel::federation::{ElementIdEncodingKey, ShardId};
+use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalEdgeId, ShardId};
 use gleaph_graph_kernel::path::{GraphPathEdgeId, GraphPathVertexId};
 use leaph_gql::Value;
 use leaph_gql::types::PathElement;
@@ -124,15 +124,24 @@ pub(crate) fn vertex_element_id_bytes(
     Ok(path_id.to_bytes().to_vec())
 }
 
+/// The shard-global name of the edge `handle` names on `shard_id`.
+fn global_edge_id(shard_id: ShardId, handle: EdgeHandle) -> GlobalEdgeId {
+    GlobalEdgeId::new(
+        shard_id,
+        handle.owner_vertex_id.into(),
+        catalog_label_from_lara(handle.label_id),
+        handle.target,
+        handle.slot_index,
+    )
+}
+
 pub(crate) fn edge_element_id_bytes(
     key: &ElementIdEncodingKey,
     shard_id: ShardId,
-    owner_vertex_id: VertexId,
-    label_id: EdgeLabelId,
-    edge_slot_index: EdgeSlotIndex,
+    handle: EdgeHandle,
 ) -> Result<Vec<u8>, PlanQueryError> {
     Ok(
-        GraphPathEdgeId::new(key, shard_id, owner_vertex_id, label_id, edge_slot_index)
+        GraphPathEdgeId::from_global(key, global_edge_id(shard_id, handle))
             .to_bytes()
             .to_vec(),
     )
@@ -160,14 +169,8 @@ fn edge_path_element(
     handle: EdgeHandle,
 ) -> PathElement {
     PathElement::Edge({
-        GraphPathEdgeId::new(
-            key,
-            shard_id,
-            handle.owner_vertex_id,
-            catalog_label_from_lara(handle.label_id),
-            EdgeSlotIndex::from_raw(handle.slot_index.raw()),
-        )
-        .to_bytes()
-        .into()
+        GraphPathEdgeId::from_global(key, global_edge_id(shard_id, handle))
+            .to_bytes()
+            .into()
     })
 }

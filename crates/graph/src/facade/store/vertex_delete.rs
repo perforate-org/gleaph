@@ -198,19 +198,19 @@ impl GraphStore {
         };
         self.for_each_directed_out_edges(vertex_id, EdgeOrder::Ascending, |edge| {
             push(
-                EdgeHandle::at_slot(
+                EdgeHandle::of_row(
                     vertex_id,
                     gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(edge.label_id),
-                    edge.edge_slot_index.raw(),
+                    &edge,
                 ),
                 edge.edge_inline_property_bytes().to_vec(),
             );
         })?;
         self.for_each_directed_in_edges(vertex_id, EdgeOrder::Ascending, |edge| {
-            let row = EdgeHandle::at_slot(
+            let row = EdgeHandle::of_row(
                 vertex_id,
                 gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(edge.label_id),
-                edge.edge_slot_index.raw(),
+                &edge,
             );
             if let Ok(canonical) =
                 self.scan_only_canonical_edge_handle(row, EdgeOrientation::Reverse)
@@ -219,10 +219,10 @@ impl GraphStore {
             }
         })?;
         self.for_each_undirected_edges(vertex_id, EdgeOrder::Ascending, |edge| {
-            let row = EdgeHandle::at_slot(
+            let row = EdgeHandle::of_row(
                 vertex_id,
                 gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(edge.label_id),
-                edge.edge_slot_index.raw(),
+                &edge,
             );
             if let Ok(canonical) =
                 self.scan_only_canonical_edge_handle(row, EdgeOrientation::Forward)
@@ -255,9 +255,7 @@ impl GraphStore {
             leaph_gql::Value,
         )> = Vec::new();
         GraphStore::for_each_indexed_edge_property_value_on_edge(
-            canonical.owner_vertex_id,
-            canonical.label_id.raw(),
-            canonical.slot_index.raw(),
+            canonical.property_edge(),
             |membership, pid, value| sidecar_values.push((membership, pid, value)),
         );
         for (membership, property_id, value) in &inline_values {
@@ -749,10 +747,10 @@ mod tests {
             .find(|edge| edge.neighbor_vid() == b)
             .expect("v->b row");
         store
-            .delete_edge_by_handle(EdgeHandle::at_slot(
+            .delete_edge_by_handle(EdgeHandle::of_row(
                 v,
                 gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(e2.label_id),
-                e2.edge_slot_index.raw(),
+                &e2,
             ))
             .expect("delete e2");
 
@@ -842,14 +840,8 @@ mod tests {
 
         store.detach_delete_vertex(vertex).expect("detach delete");
 
-        let remaining = super::super::super::stable::EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.get(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-                property,
-            )
-        });
+        let remaining = super::super::super::stable::EDGE_PROPERTIES
+            .with_borrow(|properties| properties.get(handle.property_edge(), property));
         assert!(
             remaining.is_none(),
             "self-loop sidecar must be cleared once"

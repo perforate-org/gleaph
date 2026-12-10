@@ -6,18 +6,21 @@
 //! (`counterpart`), replacing the old rank-based scan (ADR 0136). A hole reads as no edge, so a
 //! stale handle fails closed.
 
-use gleaph_graph_kernel::entry::{EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId};
+use gleaph_graph_kernel::entry::{
+    EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId, VertexRef,
+};
 
 use super::{
     CanonicalEdgeOccurrence, CounterpartLookupError, TopologyError, edge_ref, occurrence_of,
     with_graph,
 };
 
-/// The canonical half of an edge: its owner, label and slot.
+/// The canonical half of an edge: its owner, label, other end and slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CanonicalHalf {
     pub owner_vertex_id: VertexId,
     pub label_id: TaggedEdgeLabelId,
+    pub target: VertexRef,
     pub slot_index: EdgeSlotIndex,
 }
 
@@ -26,6 +29,7 @@ impl From<CanonicalEdgeOccurrence> for CanonicalHalf {
         Self {
             owner_vertex_id: occurrence.owner_vertex_id,
             label_id: occurrence.label_id,
+            target: occurrence.target,
             slot_index: occurrence.slot_index,
         }
     }
@@ -76,7 +80,7 @@ pub(crate) fn canonical_of(
             .counterpart(half)
             .map_err(map)?
             .ok_or(CounterpartLookupError::SourceNotFound(occurrence))?;
-        Ok(occurrence_of(other).into())
+        Ok(occurrence_of(other, half.node()).into())
     })
 }
 
@@ -91,7 +95,7 @@ pub(crate) fn counterpart_of(
             .map_err(|error| {
                 CounterpartLookupError::ReadFailed(TopologyError::from_store(graph, error))
             })?
-            .map(occurrence_of)
+            .map(|other| occurrence_of(other, half.node()))
             .ok_or(CounterpartLookupError::SourceNotFound(occurrence))
     })
 }

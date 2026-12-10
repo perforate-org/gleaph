@@ -850,21 +850,22 @@ impl GraphStore {
         // this vertex's remaining edges.
         let consider = |wire: u16,
                         owner: u32,
-                        slot_index: u32,
-                        bytes: &[u8],
+                        edge: &Edge,
                         canonical: bool,
                         entries: &mut Vec<InlinePropertyBackfillEntry>,
                         decode_error: &mut Option<String>| {
             if decode_error.is_some() {
                 return;
             }
-            let values = match crate::property::inline_index_values(wire, bytes) {
-                Ok(values) => values,
-                Err(detail) => {
-                    *decode_error = Some(detail);
-                    return;
-                }
-            };
+            let values =
+                match crate::property::inline_index_values(wire, edge.edge_inline_property_bytes())
+                {
+                    Ok(values) => values,
+                    Err(detail) => {
+                        *decode_error = Some(detail);
+                        return;
+                    }
+                };
             if values.is_empty() {
                 return;
             }
@@ -878,7 +879,8 @@ impl GraphStore {
             entries.push(InlinePropertyBackfillEntry {
                 wire_label_id: wire,
                 owner_vertex_raw: owner,
-                slot_index,
+                target: edge.target.raw(),
+                slot_index: edge.edge_slot_index_raw(),
                 values,
             });
         };
@@ -896,28 +898,15 @@ impl GraphStore {
                     break 'outer;
                 }
                 if is_directed_wire {
-                    let mut scratch =
-                        crate::facade::topology::InlinePropertyValueBatchScratch::default();
-                    let visit_result = self.visit_out_inline_property_batches_for_label(
-                        VertexId::from(owner),
-                        TaggedEdgeLabelId::from_raw(wire),
-                        EdgeOrder::Ascending,
-                        &mut scratch,
-                        |batch| {
-                            let width = usize::from(batch.byte_width);
-                            for (index, &slot_index) in batch.slot_indices.iter().enumerate() {
-                                consider(
-                                    wire,
-                                    owner,
-                                    slot_index,
-                                    &batch.values[index * width..(index + 1) * width],
-                                    true,
-                                    &mut entries,
-                                    &mut decode_error,
-                                );
-                            }
-                        },
-                    );
+                    let visit_result = self
+                        .for_each_directed_out_edges_for_label_with_inline_property_bytes(
+                            VertexId::from(owner),
+                            EdgeLabelId::from_raw(wire),
+                            EdgeOrder::Ascending,
+                            |edge| {
+                                consider(wire, owner, &edge, true, &mut entries, &mut decode_error);
+                            },
+                        );
                     if let Err(error) = visit_result {
                         return Err(format!("inline backfill traversal failed: {error}"));
                     }
@@ -933,8 +922,7 @@ impl GraphStore {
                             consider(
                                 wire,
                                 owner,
-                                edge.edge_slot_index_raw(),
-                                edge.edge_inline_property_bytes(),
+                                &edge,
                                 canonical_undirected_owner(
                                     VertexId::from(owner),
                                     edge.neighbor_vid(),
@@ -963,6 +951,8 @@ impl GraphStore {
 pub(crate) struct InlinePropertyBackfillEntry {
     pub wire_label_id: u16,
     pub owner_vertex_raw: u32,
+    /// The edge's other end as a raw `VertexRef`.
+    pub target: u32,
     pub slot_index: u32,
     /// Decoded indexed values, one per Active membership resolved from the current catalog.
     pub values: Vec<(gleaph_graph_kernel::entry::PropertyId, leaph_gql::Value)>,

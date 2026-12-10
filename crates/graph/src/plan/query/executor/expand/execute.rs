@@ -1,4 +1,3 @@
-use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use gleaph_graph_kernel::name_index::LabelIndex;
 use std::collections::BTreeMap;
 
@@ -115,8 +114,6 @@ pub(crate) async fn execute_expand(
                         let Some(edge_dst) = ExpandDst::from_edge(&edge)? else {
                             return Ok(false);
                         };
-                        let label_id = edge.label_id;
-                        let slot_index = edge.edge_slot_index;
                         let edge_binding =
                             edge_binding_for_scanned_expand(store, src_id, direction, edge)?;
                         if !edge_matches_stream_filter(
@@ -126,9 +123,7 @@ pub(crate) async fn execute_expand(
                                 .expect("filter exists with fast path"),
                             direction,
                             src_id,
-                            edge_binding.handle.owner_vertex_id,
-                            TaggedEdgeLabelId::from_raw(label_id),
-                            slot_index,
+                            edge_binding.handle,
                         )? {
                             return Ok(false);
                         }

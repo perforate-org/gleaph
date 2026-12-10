@@ -2912,11 +2912,7 @@ pub async fn e2e_delete_directed_edge_with_property(
         .into_iter()
         .find(|edge| edge.neighbor_vid() == target)
         .ok_or("directed edge source -> target not found")?;
-    let handle = EdgeHandle::at_slot(
-        source,
-        TaggedEdgeLabelId::from_raw(edge.label_id),
-        edge.edge_slot_index.raw(),
-    );
+    let handle = EdgeHandle::of_row(source, TaggedEdgeLabelId::from_raw(edge.label_id), &edge);
     let _catalog = e2e_router_catalog_guard(&store).await?;
     store
         .delete_edge_by_handle(handle)
@@ -2956,11 +2952,7 @@ pub async fn e2e_set_edge_property(
         .into_iter()
         .find(|edge| edge.neighbor_vid() == target)
         .ok_or("directed edge source -> target not found")?;
-    let handle = EdgeHandle::at_slot(
-        source,
-        TaggedEdgeLabelId::from_raw(edge.label_id),
-        edge.edge_slot_index.raw(),
-    );
+    let handle = EdgeHandle::of_row(source, TaggedEdgeLabelId::from_raw(edge.label_id), &edge);
     let property_id = PropertyId::from_raw(args.property_id);
     store
         .set_edge_property(
@@ -3130,10 +3122,10 @@ pub fn e2e_reverse_resolved_edge_property(
     else {
         return Ok(None);
     };
-    let reverse_handle = EdgeHandle::at_slot(
+    let reverse_handle = EdgeHandle::of_row(
         target,
         TaggedEdgeLabelId::from_raw(in_edge.label_id),
-        in_edge.edge_slot_index.raw(),
+        &in_edge,
     );
     match store.edge_property(
         reverse_handle.occurrence(gleaph_graph_kernel::entry::EdgeOrientation::Reverse),
@@ -4187,6 +4179,7 @@ mod tests {
                 payload_bytes,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
             },
         ] = edge_pending.as_slice()
@@ -4203,6 +4196,7 @@ mod tests {
         assert_eq!(*payload_bytes, expected_payload_bytes);
         assert_eq!(*label_id, expected_edge_label_id);
         assert_eq!(*owner_vertex_id, expected_owner_vertex_id);
+        assert_eq!(*target, edge.target.raw());
         assert_eq!(*slot_index, edge.edge_slot_index.raw());
         // Replay returns the stored journal result without re-executing, so it must not re-queue.
         pollster::block_on(execute_ordered_mixed_batch(args)).expect("mixed batch replay");

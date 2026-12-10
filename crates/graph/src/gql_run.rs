@@ -11,8 +11,8 @@ use crate::plan::{
     plan_contains_gleaph_finalize_call, read_prefix_len, seed_anchor::SeededPlan,
 };
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{ConstraintNameId, VertexLabelId};
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::federation::{
     ClaimId, EffectId, ElementIdEncodingKey, LocalVertexId, UniqueEffectOp, UniqueEffectReceipt,
 };
@@ -1076,6 +1076,7 @@ fn seed_initial_rows(
             let handle = EdgeHandle {
                 owner_vertex_id: VertexId::from(posting.owner_vertex_id),
                 label_id: TaggedEdgeLabelId::from_raw(posting.label_id),
+                target: VertexRef::from_raw(posting.target),
                 slot_index: posting.slot_index.into(),
             };
             let Some(edge) = store
