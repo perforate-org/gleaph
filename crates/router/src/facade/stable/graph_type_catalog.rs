@@ -67,14 +67,12 @@ pub(crate) fn apply_catalog_statement_block(
             Statement::CreateGraph(create) => {
                 if let Some(GraphTypeSpec::Inline(definition)) = &create.graph_type {
                     validate_inline_graph_type_schemas(definition)?;
-                    refuse_edge_storage_order(definition)?;
                 }
             }
             Statement::CreateGraphType(create) => {
                 // A `LIKE` / `COPY OF` source has no definition to validate; the catalog rejects it.
                 if let Some(definition) = create.nested_definition() {
                     validate_inline_graph_type_schemas(definition)?;
-                    refuse_edge_storage_order(definition)?;
                 }
             }
             _ => {}
@@ -147,7 +145,6 @@ pub(crate) fn preflight_alter_graph_types(
         let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
         validate_inline_graph_type_schemas(&after)?;
-        refuse_edge_storage_order(&after)?;
         for graph_id in &bound {
             RouterStore::preflight_graph_type_vocabulary(*graph_id, &after)?;
             super::graph_type_change::check_graph_allows(
@@ -208,28 +205,6 @@ fn current_definition(
                 elements: Vec::new(),
             })),
     }
-}
-
-/// Refuses an edge declaration's `ORDER BY` clause: a graph keeps an owner's edges by target and
-/// value, with no insertion order to keep, so no storage order can be declared. A query orders
-/// edges by a property instead, such as a timestamp. Runs before any catalog mutation so the
-/// definition fails closed without partial state.
-pub(crate) fn refuse_edge_storage_order(
-    definition: &GraphTypeDefinition,
-) -> Result<(), RouterError> {
-    for element in &definition.elements {
-        let GraphTypeElement::Edge(edge) = element else {
-            continue;
-        };
-        if let Some(clause) = &edge.storage_order {
-            return Err(RouterError::InvalidArgument(format!(
-                "edge ORDER BY {} is not supported: edges keep no insertion order; order them by \
-                 a property such as a timestamp instead",
-                clause.key
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// ADR 0034: rejects a conflicting inline-schema re-declaration — a

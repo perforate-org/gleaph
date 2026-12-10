@@ -9,9 +9,8 @@ byte.
 ## Why the data looks the way it does
 
 - **Feed edges are derived, not authored.** `IN_PUBLIC_FEED` and `IN_HOME_FEED` are materialized
-  from `POSTED`, `FOLLOWS` and `is_public` in an author-mixed order. Edges keep no insertion order
-  ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)), so the feed
-  queries sort by `p.created_at DESC`.
+  from `POSTED`, `FOLLOWS` and `is_public` in an author-mixed order, and the feed queries sort by
+  `p.created_at DESC`.
 - **The home-feed queries keep `WHERE p.is_public = TRUE`** although the derivation already
   excludes private posts, so the visible read contract fails closed if the derivation changes.
 - **The loader never resolves edge endpoints through `demo_id`, a property index or element-id

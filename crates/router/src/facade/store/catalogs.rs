@@ -327,7 +327,6 @@ impl RouterStore {
         graph_id: GraphId,
         def: &GraphTypeDefinition,
     ) -> Result<(), RouterError> {
-        crate::facade::stable::graph_type_catalog::refuse_edge_storage_order(def)?;
         let vocabulary = collect_graph_type_vocabulary(def);
         for name in &vocabulary.vertex_labels {
             validate_metadata_name(name)?;

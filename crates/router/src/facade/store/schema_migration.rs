@@ -607,7 +607,6 @@ fn validate_simple_name(name: &leaph_gql::ast::ObjectName, what: &str) -> Result
 }
 
 fn validate_graph_type_definition(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
-    graph_type_catalog::refuse_edge_storage_order(definition)?;
     let _ = GraphTypePropertySchema::try_from_definition(definition)
         .map_err(RouterError::InvalidArgument)?;
     let vocabulary = collect_graph_type_vocabulary(definition);

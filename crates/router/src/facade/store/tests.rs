@@ -7341,42 +7341,6 @@ pub(crate) mod graph_type_catalog_vocabulary {
     }
 
     #[test]
-    fn graph_type_order_by_insertion_rejected_at_ddl() {
-        let store = RouterStore::new();
-        store.init_from_args(&test_init_args());
-        let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
-        register_test_graph(&store, admin, "g");
-
-        for ddl in [
-            "CREATE GRAPH g { NODE Person, DIRECTED EDGE FeedMembership LABEL IN_FEED ORDER BY INSERTION CONNECTING (Person -> Person) }",
-            "CREATE GRAPH TYPE gt { NODE Person, DIRECTED EDGE FeedMembership LABEL IN_FEED ORDER BY INSERTION CONNECTING (Person -> Person) } NEXT CREATE GRAPH g TYPED gt",
-        ] {
-            let err = apply_catalog_statement_block(&catalog_block_from(ddl), ddl)
-                .expect_err("edges keep no insertion order");
-            let msg = err.to_string();
-            assert!(msg.contains("ORDER BY"), "expected ORDER BY mention: {msg}");
-            assert!(msg.contains("INSERTION"), "expected key mention: {msg}");
-        }
-    }
-
-    #[test]
-    fn graph_type_unknown_order_by_key_rejected_at_ddl() {
-        let store = RouterStore::new();
-        store.init_from_args(&test_init_args());
-        let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
-        register_test_graph(&store, admin, "g");
-
-        let ddl = "CREATE GRAPH g { NODE Person, DIRECTED EDGE FeedMembership LABEL IN_FEED ORDER BY SOMETHING CONNECTING (Person -> Person) }";
-        let err = apply_catalog_statement_block(&catalog_block_from(ddl), ddl)
-            .expect_err("unsupported ORDER BY key must fail at DDL");
-        let msg = err.to_string();
-        assert!(msg.contains("ORDER BY"), "expected ORDER BY mention: {msg}");
-        assert!(msg.contains("SOMETHING"), "expected key mention: {msg}");
-    }
-
-    #[test]
     fn create_graph_typed_ddl_auto_interns_vocabulary() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());

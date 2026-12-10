@@ -73,13 +73,6 @@ RETURN b, e.distance
 `GLEAPH.VECTOR.DOT(e, $q) >= t` score an edge's inline bytes as a vector. They are accepted only where
 the planner can fuse them into a fixed-label expansion; they are not vertex embedding search.
 
-## Edge order
-
-Edges keep no insertion order
-([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)): a graph type
-that declares `ORDER BY` on an edge is refused. Order edges by a property instead
-(`ORDER BY e.created_at DESC`).
-
 ## Changing a graph type
 
 ```gql
