@@ -151,6 +151,7 @@ mod seed_wire_benches {
                         .map(|i| LocalEdgePosting {
                             owner_vertex_id: i * 7,
                             label_id: 2,
+                            target: i * 7 + 1,
                             slot_index: i,
                         })
                         .collect(),

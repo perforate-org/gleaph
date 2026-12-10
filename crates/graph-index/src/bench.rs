@@ -1574,6 +1574,7 @@ fn edge_posting(
         label_id,
         shard_id: ShardId::new(0),
         owner_vertex_id,
+        target: owner_vertex_id.wrapping_add(1),
         slot_index: 0,
     }
 }
