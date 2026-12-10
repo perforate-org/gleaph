@@ -689,6 +689,71 @@ fn updating_parallel_directed_edge_uses_pair_ordinal() {
     assert_eq!(reverse_values, vec![vec![1, 0], vec![9, 0]]);
 }
 
+/// Parallel edges between two hubs rank by value like any others, and the reverse side
+/// agrees.
+#[test]
+fn parallel_edges_between_two_hubs_rank_by_value() {
+    let store = GraphStore::new();
+    let source = store.insert_vertex().expect("source");
+    let target = store.insert_vertex().expect("target");
+    let label_id = crate::test_labels::edge_label_id_for_name("ParallelBetweenHubs");
+    install_w2_inline_property_profile(label_id);
+    for _ in 0..300 {
+        let other = store.insert_vertex().expect("other");
+        store
+            .insert_directed_edge_with_inline_property_bytes(source, other, Some(label_id), &[0, 1])
+            .expect("source fan-out");
+        store
+            .insert_directed_edge_with_inline_property_bytes(other, target, Some(label_id), &[0, 1])
+            .expect("target fan-in");
+    }
+    let mut last = None;
+    for value in (1..=40u8).rev() {
+        last = Some(
+            store
+                .insert_directed_edge_with_inline_property_bytes(
+                    source,
+                    target,
+                    Some(label_id),
+                    &[value, 0],
+                )
+                .expect("parallel edge"),
+        );
+    }
+    let last = last.expect("an edge");
+    assert_eq!(
+        store
+            .find_outgoing_edge_record(last)
+            .expect("lookup")
+            .expect("edge")
+            .edge_inline_property_bytes(),
+        &[1, 0]
+    );
+    store
+        .update_edge_inline_property_at_handle(last, &[99, 0])
+        .expect("update");
+    let between = |edges: Vec<_>, end: VertexId| -> Vec<Vec<u8>> {
+        let mut values: Vec<Vec<u8>> = edges
+            .into_iter()
+            .filter(|edge: &gleaph_graph_kernel::entry::Edge| edge.neighbor_vid() == end)
+            .map(|edge| edge.edge_inline_property_bytes().to_vec())
+            .collect();
+        values.sort();
+        values
+    };
+    let mut want: Vec<Vec<u8>> = (2..=40u8).map(|value| vec![value, 0]).collect();
+    want.push(vec![99, 0]);
+    want.sort();
+    assert_eq!(
+        between(store.directed_out_edges(source).expect("out edges"), target),
+        want
+    );
+    assert_eq!(
+        between(store.directed_in_edges(target).expect("in edges"), source),
+        want
+    );
+}
+
 #[test]
 fn inline_property_update_fails_closed_on_missing_occurrence() {
     let store = GraphStore::new();
