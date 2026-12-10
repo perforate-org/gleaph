@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use candid::Principal;
-use gleaph_graph_kernel::entry::Edge;
 use gleaph_graph_kernel::entry::VertexId;
 use leaph_gql::Value;
 use leaph_gql::ast::Expr;
@@ -12,18 +11,14 @@ use crate::gql_execution_context::{GqlExecutionContext, ScanPosition};
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::QueryExprEvaluator;
 use crate::plan::query::executor::distinct_edges::binds_distinct_edges;
-use crate::plan::query::executor::expand::{
-    EdgeEqualityStreamFilter, ExpandDst, build_expanded_row, collect_var_len_expand_rows,
-    csr_offset_fast_path_for_expand, edge_binding_for_scanned_expand,
-    edge_binding_matches_label_expr, edge_equality_stream_filter, edge_matches_label_expr,
-    edge_matches_stream_filter, expand_accepts_remote_dst, expand_candidates_for_expand_op_into,
-    visit_csr_expand_fast_path,
-};
 use crate::plan::query::executor::expand::{ExpandCommon, expand_common};
+use crate::plan::query::executor::expand::{
+    ExpandDst, build_expanded_row, collect_var_len_expand_rows, edge_binding_matches_label_expr,
+    expand_accepts_remote_dst, expand_candidates_for_expand_op_into,
+};
 use crate::plan::query::executor::{
-    EdgeSequenceOrder, PlanBinding, dst_filter_is_dst_vertex_only, ensure_simple_expand,
-    ensure_var_len_expand, limit_value, project_row, row_matches_all,
-    vertex_row_matches_dst_filters,
+    PlanBinding, dst_filter_is_dst_vertex_only, ensure_simple_expand, ensure_var_len_expand,
+    limit_value, project_row, row_matches_all, vertex_row_matches_dst_filters,
 };
 use crate::plan::query::row::PlanRow;
 
@@ -654,7 +649,6 @@ fn stream_expand(
         emit_edge_binding,
         ..
     } = expand_common(op);
-    let sequence_order = EdgeSequenceOrder::Ascending;
     let store = evaluator.store;
     let parameters = evaluator.parameters;
     let caller = evaluator.caller;
@@ -678,154 +672,6 @@ fn stream_expand(
     let edge_key = emit_edge_binding.then(|| edge.to_string());
     let hop_aux_key = hop_aux_binding.map(AsRef::as_ref);
     let dst_key = dst.to_string();
-    let csr_expand_fast_path = (edge_inline_property_predicate.is_none()
-        && edge_inline_vector_predicate.is_none())
-    .then(|| csr_offset_fast_path_for_expand(direction, label_id, sequence_order))
-    .flatten();
-
-    let csr_offset_fast_path = (indexed_edge_equality.is_none()
-        && edge_inline_property_predicate.is_none()
-        && edge_inline_vector_predicate.is_none()
-        && dst_filter.is_empty()
-        && !matches!(
-            row.get(dst.as_ref()),
-            Some(PlanBinding::Vertex(_) | PlanBinding::RemoteVertex(_))
-        )
-        && streaming_ops_preserve_row_cardinality_after(at.ops, at.op_idx + 1))
-    .then_some(csr_expand_fast_path)
-    .flatten();
-
-    if let Some(fast_path) = csr_offset_fast_path {
-        let mut offset_slot = out.sink.offset_remaining;
-        let mut visit = |edge: Edge| {
-            #[cfg(test)]
-            super::EDGE_STREAM_VISITS.with(|visits| visits.set(visits.get() + 1));
-            // `skip_then_visit_each_*` applies the global OFFSET inside the CSR iterator; clear
-            // the sink-side skip before downstream `LimitedRows::push`.
-            out.sink.offset_remaining = 0;
-            if let Some(expr) = label_expr
-                && !edge_matches_label_expr(execution, expr, &edge)
-            {
-                return Ok(false);
-            }
-            let Some(edge_dst) = ExpandDst::from_edge(&edge)? else {
-                return Ok(false);
-            };
-            if !expand_accepts_remote_dst(dst_only_prefilter, dst_property_projection)
-                && !edge_dst.requires_local_vertex_data()
-            {
-                return Ok(false);
-            }
-            let edge_binding = edge_binding_for_scanned_expand(store, src_id, direction, edge)?;
-            let expanded = build_expanded_row(
-                None,
-                crate::plan::query::executor::expand::RowBuildContext {
-                    store,
-                    execution,
-                    row: &row,
-                    edge_key: edge_key.as_deref(),
-                    hop_aux_key,
-                    dst_key: dst_key.as_str(),
-                    edge_property_projection,
-                    dst_property_projection,
-                },
-                edge_dst,
-                edge_binding,
-            )?;
-            let Some(expanded) = expanded else {
-                return Ok(false);
-            };
-            stream_row_through_ops(at.next(), out, expanded, execution, evaluator)
-        };
-        let res =
-            visit_csr_expand_fast_path(store, src_id, fast_path, &mut offset_slot, &mut visit);
-        out.sink.offset_remaining = offset_slot;
-        return match res {
-            Ok(Ok(done)) => Ok(done),
-            Ok(Err(e)) => Err(e),
-            Err(e) => Err(e.into()),
-        };
-    }
-
-    if let Some(fast_path) = csr_expand_fast_path {
-        let edge_equality_filter = edge_equality_stream_filter(
-            None,
-            execution,
-            indexed_edge_equality,
-            parameters,
-            label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
-        )?;
-        if matches!(edge_equality_filter, EdgeEqualityStreamFilter::NoMatches) {
-            return Ok(false);
-        }
-        let mut offset_slot = 0;
-        let mut visit = |edge: Edge| {
-            #[cfg(test)]
-            super::EDGE_STREAM_VISITS.with(|visits| visits.set(visits.get() + 1));
-            if let Some(expr) = label_expr
-                && !edge_matches_label_expr(execution, expr, &edge)
-            {
-                return Ok(false);
-            }
-            let Some(edge_dst) = ExpandDst::from_edge(&edge)? else {
-                return Ok(false);
-            };
-            let edge_binding = edge_binding_for_scanned_expand(store, src_id, direction, edge)?;
-            if !edge_matches_stream_filter(
-                store,
-                &edge_equality_filter,
-                direction,
-                src_id,
-                edge_binding.handle,
-            )? {
-                return Ok(false);
-            }
-            if !row.admits_vertex(dst.as_ref(), edge_dst) {
-                return Ok(false);
-            }
-            if let ExpandDst::Local(dst_id) = edge_dst {
-                if dst_only_prefilter
-                    && !vertex_row_matches_dst_filters(
-                        store, parameters, dst, dst_id, dst_filter, caller, execution,
-                    )?
-                {
-                    return Ok(false);
-                }
-            } else if !expand_accepts_remote_dst(dst_only_prefilter, dst_property_projection) {
-                return Ok(false);
-            }
-            let expanded = build_expanded_row(
-                None,
-                crate::plan::query::executor::expand::RowBuildContext {
-                    store,
-                    execution,
-                    row: &row,
-                    edge_key: edge_key.as_deref(),
-                    hop_aux_key,
-                    dst_key: dst_key.as_str(),
-                    edge_property_projection,
-                    dst_property_projection,
-                },
-                edge_dst,
-                edge_binding,
-            )?;
-            let Some(expanded) = expanded else {
-                return Ok(false);
-            };
-            if !dst_only_prefilter && !row_matches_all(evaluator, &expanded, dst_filter)? {
-                return Ok(false);
-            }
-            stream_row_through_ops(at.next(), out, expanded, execution, evaluator)
-        };
-        let res =
-            visit_csr_expand_fast_path(store, src_id, fast_path, &mut offset_slot, &mut visit);
-        return match res {
-            Ok(Ok(done)) => Ok(done),
-            Ok(Err(e)) => Err(e),
-            Err(e) => Err(e.into()),
-        };
-    }
-
     let mut candidates = Vec::new();
     expand_candidates_for_expand_op_into(
         crate::plan::query::executor::expand::CandidateScan {
@@ -833,7 +679,6 @@ fn stream_expand(
             execution,
             src_id,
             direction,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         crate::plan::query::executor::expand::CandidateFilters {
             indexed_edge_equality,

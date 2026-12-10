@@ -17,7 +17,7 @@ use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
 use super::context::ExecuteCtx;
 use super::distinct_edges::binds_distinct_edges;
-use super::expand::{execute_expand, execute_var_len_expand, expand_common};
+use super::expand::{execute_expand, execute_var_len_expand};
 use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
 use super::path::execute_shortest_path;
@@ -32,8 +32,7 @@ use super::set_operation::execute_set_operation;
 use super::wcoj::execute_wcoj;
 use super::{
     PlanBinding, binding_to_value, dedup_rows, ensure_simple_expand, ensure_var_len_expand,
-    insertion_order_after_expand, insertion_order_sort, limit_value, plan_op_name,
-    previous_op_binds_edge, project_row, row_matches_all, sort_rows, topk_ordered_input,
+    limit_value, plan_op_name, project_row, row_matches_all, sort_rows, topk_ordered_input,
 };
 
 /// Validate and build the invocation-local lookup for a Router-resolved non-leading `SEARCH`.
@@ -706,15 +705,7 @@ pub(crate) fn execute_ops_from<'a>(
                         execute_var_len_expand(op, ctx, rows, &[]).await?
                     } else {
                         ensure_simple_expand(var_len)?;
-                        let common = expand_common(op);
-                        let sequence_order = insertion_order_after_expand(
-                            ops,
-                            op_idx,
-                            common.edge.as_ref(),
-                            &ctx.execution,
-                            common.label.filter(|_| common.label_expr.is_none()),
-                        )?;
-                        execute_expand(op, ctx, rows, sequence_order, &[]).await?
+                        execute_expand(op, ctx, rows, &[]).await?
                     }
                 }
                 PlanOp::ExpandFilter {
@@ -727,15 +718,7 @@ pub(crate) fn execute_ops_from<'a>(
                         execute_var_len_expand(op, ctx, rows, dst_filter).await?
                     } else {
                         ensure_simple_expand(var_len)?;
-                        let common = expand_common(op);
-                        let sequence_order = insertion_order_after_expand(
-                            ops,
-                            op_idx,
-                            common.edge.as_ref(),
-                            &ctx.execution,
-                            common.label.filter(|_| common.label_expr.is_none()),
-                        )?;
-                        execute_expand(op, ctx, rows, sequence_order, dst_filter).await?
+                        execute_expand(op, ctx, rows, dst_filter).await?
                     }
                 }
                 PlanOp::ShortestPath { .. } => {
@@ -781,29 +764,7 @@ pub(crate) fn execute_ops_from<'a>(
                         .take(count.unwrap_or(usize::MAX))
                         .collect()
                 }
-                PlanOp::Sort { order_by }
-                    if insertion_order_sort(order_by).is_some_and(|(edge_var, _)| {
-                        previous_op_binds_edge(ops, op_idx, edge_var.as_str())
-                    }) =>
-                {
-                    rows
-                }
                 PlanOp::Sort { order_by } => sort_rows(&evaluator, rows, order_by)?,
-                PlanOp::TopK {
-                    order_by,
-                    k,
-                    offset,
-                } if insertion_order_sort(order_by).is_some_and(|(edge_var, _)| {
-                    previous_op_binds_edge(ops, op_idx, edge_var.as_str())
-                }) =>
-                {
-                    let offset = match offset {
-                        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
-                        None => 0,
-                    };
-                    let k = limit_value(&evaluator.eval_expr(&PlanRow::new(), k)?)?;
-                    rows.into_iter().skip(offset).take(k).collect()
-                }
                 PlanOp::TopK {
                     order_by,
                     k,

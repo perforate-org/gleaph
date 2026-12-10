@@ -272,10 +272,26 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
                 .into_iter()
                 .take(if src == dst { 1 } else { 2 })
         {
-            let rows = expected.entry(owner).or_insert_with(Vec::new);
-            rows.push((rows.len() as u32, neighbor, value.to_le_bytes()));
+            expected
+                .entry(owner)
+                .or_insert_with(Vec::new)
+                .push((neighbor, value.to_le_bytes()));
         }
         handle
+    };
+    // An owner's rows as the store ranks them: by other end, then by value within each.
+    let ranked = |rows: &Vec<(VertexId, [u8; 2])>| {
+        let mut rows = rows.clone();
+        rows.sort_unstable();
+        let mut out: Vec<(u32, VertexId, [u8; 2])> = Vec::with_capacity(rows.len());
+        for (neighbor, value) in rows {
+            let rank = out
+                .last()
+                .filter(|row| row.1 == neighbor)
+                .map_or(0, |row| row.0 + 1);
+            out.push((rank, neighbor, value));
+        }
+        out
     };
     for i in 0..canonical_prefix {
         insert(high, high, 1000 + i);
@@ -285,7 +301,7 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
     }
     let handle = insert(high, low, 5000);
     assert_eq!(handle.owner_vertex_id, high);
-    assert_eq!(handle.slot_index.raw(), u32::from(canonical_prefix));
+    assert_eq!(handle.slot_index.raw(), 0, "the only edge between its ends");
     insert(guard, guard, 6000);
     for i in 0..8 {
         insert(high, high, 3000 + i);
@@ -306,11 +322,11 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
                 )
             })
             .collect();
-        rows.sort_unstable_by_key(|row| row.0);
+        rows.sort_unstable_by_key(|row| (row.1, row.0));
         rows
     };
     for (&vertex, rows) in &expected {
-        assert_eq!(&read_rows(vertex), rows);
+        assert_eq!(read_rows(vertex), ranked(rows));
     }
     assert_eq!(read_rows(high).len(), usize::from(canonical_prefix) + 9);
     assert_eq!(read_rows(low).len(), 17);
@@ -341,11 +357,17 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
     let (measurement, outcome) = ((), update());
     outcome.expect("paired update");
 
-    // The update rewrites both halves' values in place: every row keeps its slot.
-    expected.get_mut(&high).unwrap()[canonical_prefix as usize].2 = [8, 0];
-    expected.get_mut(&low).unwrap()[8].2 = [8, 0];
+    // The update rewrites both halves' values; the edge is the only one between its ends, so
+    // every row keeps its rank.
+    for (owner, neighbor) in [(high, low), (low, high)] {
+        for row in expected.get_mut(&owner).unwrap() {
+            if row.0 == neighbor {
+                row.1 = [8, 0];
+            }
+        }
+    }
     for (&vertex, rows) in &expected {
-        assert_eq!(&read_rows(vertex), rows, "all rows at {vertex:?}");
+        assert_eq!(read_rows(vertex), ranked(rows), "all rows at {vertex:?}");
     }
     for (edge, text) in [(handle, "target"), (unrelated, "unrelated")] {
         assert_eq!(
@@ -355,7 +377,7 @@ pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Mea
             Some(Value::Text(text.into()))
         );
     }
-    let counterpart = EdgeHandle::at_slot(low, label, VertexRef::local(high), 8);
+    let counterpart = EdgeHandle::at_slot(low, label, VertexRef::local(high), 0);
     assert_eq!(
         store
             .edge_property(counterpart.occurrence(EdgeOrientation::Forward), note)

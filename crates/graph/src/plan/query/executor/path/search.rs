@@ -17,7 +17,6 @@ use super::{
 use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::error::PlanQueryError;
-use crate::plan::query::executor::EdgeSequenceOrder;
 use crate::plan::query::executor::expand::{
     ExpandDst, edge_binding_matches_label_expr, expand_candidates_into,
 };
@@ -188,7 +187,6 @@ pub(crate) fn shortest_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
@@ -339,7 +337,6 @@ fn shortest_k_hop_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,

@@ -109,11 +109,6 @@ pub enum PlanQueryError {
         /// User-facing error text.
         message: String,
     },
-    /// `ORDER BY INSERTION(e)` order preparation failed (message is user-facing).
-    InsertionOrder {
-        /// User-facing error text.
-        message: String,
-    },
 }
 
 impl fmt::Display for PlanQueryError {
@@ -180,7 +175,6 @@ impl fmt::Display for PlanQueryError {
             }
             Self::RuntimeFunction(err) => write!(f, "{err}"),
             Self::GleaphCost { message } => write!(f, "{message}"),
-            Self::InsertionOrder { message } => write!(f, "{message}"),
         }
     }
 }

@@ -92,15 +92,15 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f43
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 # The GQL front end shared with Oleaph (perforate-org/leaph).
-leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "ba12c6a3533a6c85d774bba72195a316e45661cf" }
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "e621fb21976dde1521863f054bde41c012eb902f" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "ba12c6a3533a6c85d774bba72195a316e45661cf" }
-leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "ba12c6a3533a6c85d774bba72195a316e45661cf" }
-leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "ba12c6a3533a6c85d774bba72195a316e45661cf", default-features = false }
-leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "ba12c6a3533a6c85d774bba72195a316e45661cf" }
+leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "e621fb21976dde1521863f054bde41c012eb902f" }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "e621fb21976dde1521863f054bde41c012eb902f" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "e621fb21976dde1521863f054bde41c012eb902f", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "e621fb21976dde1521863f054bde41c012eb902f" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-ingress-client = { path = "crates/ingress-client" }
@@ -119,7 +119,7 @@ gleaph-prepared-runtime = { path = "crates/prepared-runtime" }
 gleaph-vector-core = { path = "crates/vector-core" }
 gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
-lara-graph = { git = "https://github.com/perforate-org/lara", rev = "d5b51d5a805693f3e811097339b392c5c40e2647", features = ["ic-stable-structures"] }
+lara-next = { git = "https://github.com/perforate-org/lara", rev = "cd83e7eae8e77b78dfbe2a022ca5f54a4e9a4a47", default-features = false, features = ["ic-stable-structures"] }
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "5b640fd3704ae6c14479d3f6d371184c20ede5b8" }
 concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "a461055" }
 concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "a461055" }

@@ -1,10 +1,9 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::facade::topology::{EdgeInlinePropertyBatchScratch, InlinePropertyValueBatchScratch};
+use crate::facade::topology::EdgeInlinePropertyBatchScratch;
 use candid::Principal;
 use gleaph_graph_kernel::entry::EdgeOrder;
-use gleaph_graph_kernel::entry::EdgeSlotIndex;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
 use leaph_gql::Value;
@@ -29,7 +28,7 @@ use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::bindings::EdgeBinding;
 use crate::plan::query::executor::context::QueryExprEvaluator;
 use crate::plan::query::executor::{
-    EdgeSequenceOrder, resolve_edge_equality_probe_payloads, vertex_row_matches_dst_filters,
+    resolve_edge_equality_probe_payloads, vertex_row_matches_dst_filters,
 };
 use crate::plan::query::row::{Bound, PlanRow};
 pub(crate) type ExpandCandidate = (ExpandDst, EdgeBinding);
@@ -39,13 +38,12 @@ pub(crate) fn expand_candidates_matching_edge_inline_property_into(
     src_id: VertexId,
     direction: EdgeDirection,
     edge_label_id: EdgeLabelId,
-    sequence_order: EdgeSequenceOrder,
     predicate: &PreparedEdgeInlinePropertyPredicate,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
     let storage_label =
         TaggedEdgeLabelId::from_raw(edge_label_id.pack(EdgeDirectedness::Directed).raw());
-    let order = sequence_order.into();
+    let order = EdgeOrder::Ascending;
     expand_matching_edge_inline_property_inline_property_bytes_first(
         store,
         src_id,
@@ -57,9 +55,8 @@ pub(crate) fn expand_candidates_matching_edge_inline_property_into(
     )
 }
 
-/// Values first: reads the bucket's inline values alone, runs the predicate on them, then reads
-/// only the matching edges. Every bucket of a label with inline values holds them as fixed-width
-/// pages, so this is the one path (ADR 0136); a label without values yields nothing.
+/// Reads the bucket's edges with their inline values in batches and keeps those whose value
+/// matches the predicate. A label without values yields nothing.
 fn expand_matching_edge_inline_property_inline_property_bytes_first(
     store: &GraphStore,
     src_id: VertexId,
@@ -69,114 +66,62 @@ fn expand_matching_edge_inline_property_inline_property_bytes_first(
     predicate: &PreparedEdgeInlinePropertyPredicate,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
-    let mut pending_slots = Vec::<EdgeSlotIndex>::new();
-    let mut pending_inline_property_bytes = Vec::new();
-    let mut value_scratch = InlinePropertyValueBatchScratch::default();
-    let mut visit_values = |batch: crate::facade::topology::InlinePropertyValueBatch<'_>| {
-        let mut matches = Vec::new();
+    let mut scratch = EdgeInlinePropertyBatchScratch::default();
+    let mut matches = Vec::new();
+    let mut error = None;
+    let mut visit_batch = |batch: crate::facade::topology::EdgeInlinePropertyBatch<'_>| {
+        if error.is_some() {
+            return;
+        }
+        matches.clear();
         predicate.kernel.collect_matching_value_indices(
-            batch.values,
+            batch.inline_property_bytes,
             predicate.op,
             &predicate.expected,
             &mut matches,
         );
-        let batch_width = usize::from(batch.byte_width);
-        for idx in matches {
-            let Some(&slot) = batch.slot_indices.get(idx) else {
+        let width = usize::from(batch.byte_width);
+        for idx in matches.iter().copied() {
+            let Some(edge) = batch.edges.get(idx).cloned() else {
                 continue;
             };
-            let inline_property_bytes_start = idx * batch_width;
-            let inline_property_bytes_end = inline_property_bytes_start + batch_width;
-            pending_slots.push(EdgeSlotIndex::new(slot));
-            pending_inline_property_bytes.extend_from_slice(
-                &batch.values[inline_property_bytes_start..inline_property_bytes_end],
-            );
-        }
-    };
-
-    match direction {
-        EdgeDirection::PointingRight => store
-            .visit_out_inline_property_batches_for_label(
-                src_id,
-                storage_label,
-                order,
-                &mut value_scratch,
-                &mut visit_values,
-            )
-            .map_err(GraphStoreError::from)?,
-        EdgeDirection::PointingLeft => store
-            .visit_in_inline_property_batches_for_label(
-                src_id,
-                storage_label,
-                order,
-                &mut value_scratch,
-                &mut visit_values,
-            )
-            .map_err(GraphStoreError::from)?,
-        other => return Err(PlanQueryError::UnsupportedDirection(other)),
-    }
-
-    if pending_slots.is_empty() {
-        value_scratch.clear();
-        return Ok(());
-    }
-
-    let width = usize::from(predicate.kernel.byte_width());
-    let inline_property_bytes_by_slot: BTreeMap<u32, &[u8]> = pending_slots
-        .iter()
-        .enumerate()
-        .map(|(idx, &slot)| {
             let start = idx * width;
-            (
-                slot.raw(),
-                &pending_inline_property_bytes[start..start + width],
-            )
-        })
-        .collect();
-    let mut error = None;
-    let mut visit_edge = |edge: Edge| {
-        if error.is_some() {
-            return;
-        }
-        let Some(inline_property_bytes) =
-            inline_property_bytes_by_slot.get(&edge.edge_slot_index.raw())
-        else {
-            return;
-        };
-        let edge = edge.with_stored_inline_property_bytes(inline_property_bytes);
-        match ExpandDst::from_edge(&edge).and_then(|edge_dst| match edge_dst {
-            Some(edge_dst) => {
-                push_scanned_value_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+            let edge = edge.with_stored_inline_property_bytes(
+                &batch.inline_property_bytes[start..start + width],
+            );
+            if let Err(err) = ExpandDst::from_edge(&edge).and_then(|edge_dst| match edge_dst {
+                Some(edge_dst) => push_scanned_value_expand_candidate(
+                    out, store, src_id, direction, edge_dst, edge,
+                ),
+                None => Ok(()),
+            }) {
+                error = Some(err);
+                return;
             }
-            None => Ok(()),
-        }) {
-            Ok(()) => {}
-            Err(err) => error = Some(err),
         }
     };
 
     match direction {
         EdgeDirection::PointingRight => store
-            .read_out_edge_slots_for_label(
+            .visit_out_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
-                &pending_slots,
                 order,
-                &mut visit_edge,
+                &mut scratch,
+                &mut visit_batch,
             )
             .map_err(GraphStoreError::from)?,
         EdgeDirection::PointingLeft => store
-            .read_in_edge_slots_for_label(
+            .visit_in_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
-                &pending_slots,
                 order,
-                &mut visit_edge,
+                &mut scratch,
+                &mut visit_batch,
             )
             .map_err(GraphStoreError::from)?,
         other => return Err(PlanQueryError::UnsupportedDirection(other)),
     }
-    value_scratch.clear();
     if let Some(err) = error {
         return Err(err);
     }
@@ -188,13 +133,12 @@ pub(crate) fn expand_candidates_matching_edge_vector_threshold_into(
     src_id: VertexId,
     direction: EdgeDirection,
     edge_label_id: EdgeLabelId,
-    sequence_order: EdgeSequenceOrder,
     predicate: &PreparedEdgeInlineVectorThreshold,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
     let storage_label =
         TaggedEdgeLabelId::from_raw(edge_label_id.pack(EdgeDirectedness::Directed).raw());
-    let order = sequence_order.into();
+    let order = EdgeOrder::Ascending;
     expand_matching_edge_vector_threshold_combined_batch(
         store,
         src_id,
@@ -322,13 +266,12 @@ pub(super) fn expand_vector_dst_only_rows_into(
     src_id: VertexId,
     direction: EdgeDirection,
     edge_label_id: EdgeLabelId,
-    sequence_order: EdgeSequenceOrder,
     predicate: &PreparedEdgeInlineVectorThreshold,
     sink: &mut DstOnlySink<'_>,
 ) -> Result<(), PlanQueryError> {
     let storage_label =
         TaggedEdgeLabelId::from_raw(edge_label_id.pack(EdgeDirectedness::Directed).raw());
-    let order = sequence_order.into();
+    let order = EdgeOrder::Ascending;
     expand_vector_dst_only_rows_combined_batch(
         ctx,
         src_id,
@@ -466,7 +409,6 @@ pub(crate) struct CandidateScan<'a> {
     pub(crate) execution: &'a GqlExecutionContext,
     pub(crate) src_id: VertexId,
     pub(crate) direction: EdgeDirection,
-    pub(crate) sequence_order: EdgeSequenceOrder,
 }
 
 /// The narrowing a candidate scan applies: an indexed equality probe, the two inline predicates and the parameter map they read.
@@ -496,7 +438,6 @@ pub(crate) fn expand_candidates_with_label_expr_fusion_into(
         execution,
         src_id,
         direction,
-        sequence_order,
     } = scan;
     let CandidateFilters {
         indexed_edge_equality,
@@ -522,7 +463,6 @@ pub(crate) fn expand_candidates_with_label_expr_fusion_into(
                 execution,
                 src_id,
                 direction,
-                sequence_order,
             },
             CandidateFilters {
                 indexed_edge_equality,
@@ -549,7 +489,6 @@ pub(crate) fn expand_candidates_for_expand_op_into(
         execution,
         src_id,
         direction,
-        sequence_order,
     } = scan;
     let CandidateFilters {
         indexed_edge_equality,
@@ -584,7 +523,6 @@ pub(crate) fn expand_candidates_for_expand_op_into(
                     execution,
                     src_id,
                     direction: *direction,
-                    sequence_order,
                 },
                 CandidateFilters {
                     indexed_edge_equality,
@@ -607,7 +545,6 @@ pub(crate) fn expand_candidates_for_expand_op_into(
                 execution,
                 src_id,
                 direction,
-                sequence_order,
             },
             CandidateFilters {
                 indexed_edge_equality,
@@ -627,7 +564,6 @@ pub(crate) fn expand_candidates_for_expand_op_into(
             execution,
             src_id,
             direction,
-            sequence_order,
         },
         CandidateFilters {
             indexed_edge_equality,
@@ -651,7 +587,6 @@ pub(crate) fn expand_candidates_into(
         execution,
         src_id,
         direction,
-        sequence_order,
     } = scan;
     let CandidateFilters {
         indexed_edge_equality,
@@ -667,7 +602,6 @@ pub(crate) fn expand_candidates_into(
                 execution,
                 src_id,
                 direction,
-                sequence_order,
             },
             edge_label_id,
             property,
@@ -696,7 +630,6 @@ pub(crate) fn expand_candidates_into(
             src_id,
             direction,
             edge_label_id,
-            sequence_order,
             &predicate,
             out,
         )?;
@@ -720,7 +653,6 @@ pub(crate) fn expand_candidates_into(
             src_id,
             direction,
             edge_label_id,
-            sequence_order,
             &predicate,
             out,
         )?;
@@ -730,141 +662,120 @@ pub(crate) fn expand_candidates_into(
     match direction {
         EdgeDirection::PointingRight => {
             let mut error = None;
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    if let Some((property, scan_value)) = indexed {
-                        match edge_matches_indexed_equality(
-                            store,
-                            execution,
-                            parameters,
-                            crate::plan::query::executor::expand::IndexedEqualityProbe {
-                                probe_vertex_id: src_id,
-                                direction,
-                                label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-                                edge_slot_index: edge.edge_slot_index,
-                                edge: &edge,
-                                property,
-                                scan_value,
-                            },
-                        ) {
-                            Ok(false) => return,
-                            Ok(true) => {}
-                            Err(err) => {
-                                error = Some(err);
-                                return;
-                            }
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                if let Some((property, scan_value)) = indexed {
+                    match edge_matches_indexed_equality(
+                        store,
+                        execution,
+                        parameters,
+                        crate::plan::query::executor::expand::IndexedEqualityProbe {
+                            probe_vertex_id: src_id,
+                            direction,
+                            label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
+                            edge_slot_index: edge.edge_slot_index,
+                            edge: &edge,
+                            property,
+                            scan_value,
+                        },
+                    ) {
+                        Ok(false) => return,
+                        Ok(true) => {}
+                        Err(err) => {
+                            error = Some(err);
+                            return;
                         }
                     }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
             if let Some(err) = error {
                 return Err(err);
             }
         }
         EdgeDirection::PointingLeft => {
             let mut error = None;
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    if let Some((property, scan_value)) = indexed {
-                        match edge_matches_indexed_equality(
-                            store,
-                            execution,
-                            parameters,
-                            crate::plan::query::executor::expand::IndexedEqualityProbe {
-                                probe_vertex_id: src_id,
-                                direction,
-                                label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-                                edge_slot_index: edge.edge_slot_index,
-                                edge: &edge,
-                                property,
-                                scan_value,
-                            },
-                        ) {
-                            Ok(false) => return,
-                            Ok(true) => {}
-                            Err(err) => {
-                                error = Some(err);
-                                return;
-                            }
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                if let Some((property, scan_value)) = indexed {
+                    match edge_matches_indexed_equality(
+                        store,
+                        execution,
+                        parameters,
+                        crate::plan::query::executor::expand::IndexedEqualityProbe {
+                            probe_vertex_id: src_id,
+                            direction,
+                            label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
+                            edge_slot_index: edge.edge_slot_index,
+                            edge: &edge,
+                            property,
+                            scan_value,
+                        },
+                    ) {
+                        Ok(false) => return,
+                        Ok(true) => {}
+                        Err(err) => {
+                            error = Some(err);
+                            return;
                         }
                     }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
             if let Some(err) = error {
                 return Err(err);
             }
         }
         EdgeDirection::Undirected => {
             let mut error = None;
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    if let Some((property, scan_value)) = indexed {
-                        match edge_matches_indexed_equality(
-                            store,
-                            execution,
-                            parameters,
-                            crate::plan::query::executor::expand::IndexedEqualityProbe {
-                                probe_vertex_id: src_id,
-                                direction,
-                                label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-                                edge_slot_index: edge.edge_slot_index,
-                                edge: &edge,
-                                property,
-                                scan_value,
-                            },
-                        ) {
-                            Ok(false) => return,
-                            Ok(true) => {}
-                            Err(err) => {
-                                error = Some(err);
-                                return;
-                            }
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                if let Some((property, scan_value)) = indexed {
+                    match edge_matches_indexed_equality(
+                        store,
+                        execution,
+                        parameters,
+                        crate::plan::query::executor::expand::IndexedEqualityProbe {
+                            probe_vertex_id: src_id,
+                            direction,
+                            label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
+                            edge_slot_index: edge.edge_slot_index,
+                            edge: &edge,
+                            property,
+                            scan_value,
+                        },
+                    ) {
+                        Ok(false) => return,
+                        Ok(true) => {}
+                        Err(err) => {
+                            error = Some(err);
+                            return;
                         }
                     }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
             if let Some(err) = error {
                 return Err(err);
             }
@@ -879,13 +790,12 @@ fn for_each_csr_expand_edge<F>(
     src_id: VertexId,
     direction: EdgeDirection,
     edge_label_id: Option<EdgeLabelId>,
-    sequence_order: EdgeSequenceOrder,
     visit: F,
 ) -> Result<(), PlanQueryError>
 where
     F: FnMut(Edge),
 {
-    let order = sequence_order.into();
+    let order = EdgeOrder::Ascending;
     match direction {
         EdgeDirection::PointingRight => {
             if let Some(lid) = edge_label_id {
@@ -934,7 +844,6 @@ fn expand_candidates_via_equality_index(
         execution,
         src_id,
         direction,
-        sequence_order,
     } = scan;
     let Some(property_id) = execution.resolved_property_id(property) else {
         return Ok(false);
@@ -991,89 +900,65 @@ fn expand_candidates_via_equality_index(
                     })
                 })
                 .collect();
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    if !posted.contains(&(
-                        edge.label_id,
-                        edge.target.raw(),
-                        edge.edge_slot_index.raw(),
-                    )) {
-                        return;
-                    }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                if !posted.contains(&(edge.label_id, edge.target.raw(), edge.edge_slot_index.raw()))
+                {
+                    return;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
         }
         // Postings record forward-owner slots; reverse/undirected expand still needs a full
         // adjacency scan plus canonical handle matching to locate incoming edges at `src_id`.
         EdgeDirection::PointingLeft => {
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
-                        src_id,
-                        TaggedEdgeLabelId::from_raw(edge.label_id),
-                        &edge,
-                    ));
-                    if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
-                        return;
-                    }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
+                    src_id,
+                    TaggedEdgeLabelId::from_raw(edge.label_id),
+                    &edge,
+                ));
+                if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
+                    return;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
         }
         EdgeDirection::Undirected => {
-            for_each_csr_expand_edge(
-                store,
-                src_id,
-                direction,
-                edge_label_id,
-                sequence_order,
-                |edge| {
-                    if error.is_some() {
-                        return;
-                    }
-                    let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
-                        src_id,
-                        TaggedEdgeLabelId::from_raw(edge.label_id),
-                        &edge,
-                    ));
-                    if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
-                        return;
-                    }
-                    if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
-                        && let Err(err) =
-                            push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
-                    {
-                        error = Some(err);
-                    }
-                },
-            )?;
+            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+                if error.is_some() {
+                    return;
+                }
+                let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
+                    src_id,
+                    TaggedEdgeLabelId::from_raw(edge.label_id),
+                    &edge,
+                ));
+                if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
+                    return;
+                }
+                if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
+                    && let Err(err) =
+                        push_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+                {
+                    error = Some(err);
+                }
+            })?;
         }
         other => return Err(PlanQueryError::UnsupportedDirection(other)),
     }

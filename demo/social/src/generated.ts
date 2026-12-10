@@ -56,7 +56,7 @@ export interface AliceSemanticFeedRow {
 const ALICE_SEMANTIC_FEED_COLUMNS: PreparedManifestColumn[] = [{ name: "post_id", semantic_type: "Int64", nullable: false }, { name: "author_name", semantic_type: "Text", nullable: false }, { name: "body", semantic_type: "Text", nullable: false }, { name: "distance", semantic_type: "Float64", nullable: true }];
 
 /**
- * Public timeline: materialized IN_PUBLIC_FEED edges in insertion order.
+ * Public timeline: materialized IN_PUBLIC_FEED edges, newest posts first.
  */
 export interface PublicTimelineParams {
   /**
@@ -184,7 +184,7 @@ export class PreparedGleaphClient extends GleaphClientWrapper implements Prepare
   }
 
   /**
-   * Public timeline: materialized IN_PUBLIC_FEED edges in insertion order.
+   * Public timeline: materialized IN_PUBLIC_FEED edges, newest posts first.
    */
   async publicTimeline(params: PublicTimelineParams): Promise<PreparedResponse<PublicTimelineRow>> {
     const encodedParams: Record<string, ApiValue> = {};

@@ -9,11 +9,8 @@ byte.
 ## Why the data looks the way it does
 
 - **Feed edges are derived, not authored.** `IN_PUBLIC_FEED` and `IN_HOME_FEED` are materialized
-  from `POSTED`, `FOLLOWS` and `is_public` in an author-mixed order, and the graph type declares
-  both labels `ORDER BY INSERTION`; the feed queries ask for `ORDER BY INSERTION(e) DESC`. A plain
-  scan order is not a contract once ordinary labels reuse holes
-  ([ADR 0052](../adr/0052-per-label-adjacency-order-and-tombstone-reuse.md)), so a feed label that
-  is not insertion-ordered must sort by a property instead.
+  from `POSTED`, `FOLLOWS` and `is_public` in an author-mixed order, and the feed queries sort by
+  `p.created_at DESC`.
 - **The home-feed queries keep `WHERE p.is_public = TRUE`** although the derivation already
   excludes private posts, so the visible read contract fails closed if the derivation changes.
 - **The loader never resolves edge endpoints through `demo_id`, a property index or element-id

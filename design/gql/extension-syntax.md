@@ -56,7 +56,10 @@ RETURN b, e.distance
   `stats { score FLOAT32, confidence FLOAT32, updated_at UINT64 } INLINE`, read as
   `e.stats.score`.
 - Only fixed-width scalars are inline: the signed and unsigned integers up to 128 bits, `FLOAT16`,
-  `FLOAT32`, `FLOAT64`, `FIXED32`, `FIXED64`. Strings, blobs, arrays and embeddings are not.
+  `FLOAT32`, `FLOAT64`. Strings, blobs, arrays and embeddings are not. An inline value, scalar or
+  struct, is at most 16 bytes: the graph keeps it in the adjacency row and reads it on every
+  traversal, so `FIXED32`, `FIXED64` and wider structs are refused and belong in ordinary
+  properties. A node `INLINE` property is at most 8 bytes.
 - Writing an inline property fails before any write when the value is missing, duplicated, `NULL`,
   out of range or non-finite. `REMOVE e.prop` on an inline property is rejected, because an inline
   slot has no absent state.
@@ -69,26 +72,6 @@ RETURN b, e.distance
 `GLEAPH.VECTOR.L2_SQUARED(e, $q) <= t`, `GLEAPH.VECTOR.COSINE_DISTANCE(e, $q) <= t` and
 `GLEAPH.VECTOR.DOT(e, $q) >= t` score an edge's inline bytes as a vector. They are accepted only where
 the planner can fuse them into a fixed-label expansion; they are not vertex embedding search.
-
-## Edge insertion order
-
-```gql
-CREATE GRAPH TYPE Social {
-  DIRECTED EDGE FeedMembership LABEL IN_PUBLIC_FEED ORDER BY INSERTION
-    CONNECTING (User) -> (Post)
-}
-
-MATCH (u)-[e:IN_PUBLIC_FEED]->(p)
-RETURN p
-ORDER BY INSERTION(e) DESC
-```
-
-`ORDER BY INSERTION` in a graph type lets one edge label keep insertion order
-([ADR 0052](../adr/0052-per-label-adjacency-order-and-tombstone-reuse.md)). `ORDER BY INSERTION(e)`
-asks for that order; it is not a stored property. It requires one fixed label declared that way, and
-is rejected for unordered labels, ambiguous label expressions, or an edge binding a subplan
-overwrote, rather than returning physical slot order. Ordering by time stays ordinary property
-ordering (`ORDER BY e.created_at DESC`).
 
 ## Changing a graph type
 

@@ -2491,7 +2491,6 @@ fn ascending_forward_fixed_label_candidates_use_batched_edge_inline_propertys() 
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -2544,7 +2543,6 @@ fn ascending_reverse_fixed_label_candidates_use_batched_edge_inline_propertys() 
             execution: &GqlExecutionContext::default(),
             src_id: c,
             direction: EdgeDirection::PointingLeft,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -2611,7 +2609,6 @@ fn forward_fixed_label_edge_inline_property_predicate_uses_batch_kernel() {
         a,
         EdgeDirection::PointingRight,
         label_id,
-        EdgeSequenceOrder::Ascending,
         &equality,
         &mut out,
     )
@@ -2738,7 +2735,6 @@ fn reverse_fixed_label_edge_inline_property_predicate_uses_batch_kernel() {
         c,
         EdgeDirection::PointingLeft,
         label_id,
-        EdgeSequenceOrder::Ascending,
         &equality,
         &mut out,
     )
@@ -2808,7 +2804,6 @@ fn overflow_hub_edge_inline_property_predicate_skips_dense_inline_property_probe
         hub,
         EdgeDirection::PointingRight,
         label_id,
-        EdgeSequenceOrder::Descending,
         &equality,
         &mut out,
     )
@@ -2884,7 +2879,6 @@ fn incoming_overflow_hub_edge_inline_property_predicate_selects_exact_reverse_ed
         hub,
         EdgeDirection::PointingLeft,
         label_id,
-        EdgeSequenceOrder::Descending,
         &equality,
         &mut out,
     )
@@ -2963,7 +2957,6 @@ fn forward_fixed_label_edge_vector_threshold_uses_batch_kernel() {
         a,
         EdgeDirection::PointingRight,
         label_id,
-        EdgeSequenceOrder::Ascending,
         &predicate,
         &mut out,
     )
@@ -3032,7 +3025,6 @@ fn reverse_fixed_label_edge_vector_threshold_uses_batch_kernel() {
         c,
         EdgeDirection::PointingLeft,
         label_id,
-        EdgeSequenceOrder::Ascending,
         &predicate,
         &mut out,
     )
@@ -3068,7 +3060,6 @@ fn ascending_forward_fixed_label_without_edge_inline_propertys_keeps_scalar_scan
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -3214,7 +3205,6 @@ fn expand_candidates_skip_pending_purge_neighbor() {
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,

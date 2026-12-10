@@ -50,8 +50,7 @@ predicates are not presented as an RLS-equivalent security proof.
 
 The public timeline and home feed read materialized edges written at seed time: `IN_PUBLIC_FEED` from
 each public post to one `public-feed` vertex, and `IN_HOME_FEED` to the author and each follower. Each
-feed is then one fixed-label expansion with `LIMIT`, newest first through labeled-edge insertion order
-with no runtime sort key. The cost: a post with `n` followers writes up to `n + 1` feed edges, the
+feed is then one fixed-label expansion sorted newest first by `p.created_at` with `LIMIT`. The cost: a post with `n` followers writes up to `n + 1` feed edges, the
 `public-feed` vertex is a hot spot as data grows, and any write (post, follow, visibility change)
 must update or re-derive feed edges.
 

@@ -25,9 +25,9 @@ use crate::types::{EdgeLabelId, PropertyId, VertexLabelId};
 use candid::Principal;
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, GraphId};
 use gleaph_graph_kernel::plan_exec::{
-    EdgeOrderingPolicy, EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel,
-    ResolvedInlineSchema, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
-    ResolvedVertexColumn, ResolvedVertexLabel,
+    EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel, ResolvedInlineSchema,
+    ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable, ResolvedVertexColumn,
+    ResolvedVertexLabel,
 };
 use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
 use leaph_gql::type_check::{
@@ -164,8 +164,9 @@ fn inline_scalar_type(value_type: &ValueType) -> Result<InlineScalarType, Router
 ///
 /// # Errors
 ///
-/// [`RouterError::InvalidArgument`] when such a property is not a fixed-width scalar, or when
-/// two node types declare it `INLINE` with different types: a property has one column.
+/// [`RouterError::InvalidArgument`] when such a property is not a fixed-width scalar of at most
+/// [`MAX_VERTEX_COLUMN_BYTES`](gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES), or when two
+/// node types declare it `INLINE` with different types: a property has one column.
 pub(crate) fn vertex_column_types(
     definition: &GraphTypeDefinition,
 ) -> Result<BTreeMap<String, InlineScalarType>, RouterError> {
@@ -184,6 +185,15 @@ pub(crate) fn vertex_column_types(
                 property.name
             ))
         })?;
+        let width = usize::from(scalar.edge_inline_property_profile().required_byte_width());
+        if width > gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES {
+            return Err(RouterError::InvalidArgument(format!(
+                "node property `{}` is declared INLINE but is {width} bytes wide; a node column \
+                 holds at most {} bytes",
+                property.name,
+                gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES
+            )));
+        }
         match columns.entry(property.name.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(scalar);
@@ -222,11 +232,12 @@ impl RouterStore {
             let id = self.lookup_edge_label_id(graph_id, &name)?;
             let (profile, inline_schema) =
                 self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
-            let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
-            labels.edge.push(
-                ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
-                    .with_ordering(ordering),
-            );
+            labels.edge.push(ResolvedEdgeLabel::with_inline_schema(
+                name,
+                id,
+                profile,
+                inline_schema,
+            ));
         }
         self.resolve_edge_endpoints(graph_id, &mut labels, false)?;
 
@@ -312,38 +323,10 @@ impl RouterStore {
         Ok((labels, properties))
     }
 
-    /// Resolves the per-label ordering policy (ADR 0052) from the graph's
-    /// canonical Graph Type definition. Labels declared with `ORDER BY INSERTION`
-    /// resolve to `Insertion`; undeclared or clause-less labels resolve to
-    /// `Unordered`. An unsupported `ORDER BY` key or conflicting per-label
-    /// declarations fail closed here and at DDL commit, so a resolved policy is
-    /// never invented from partial declarations.
-    pub(crate) fn lookup_edge_ordering_policy(
-        &self,
-        graph_id: GraphId,
-        edge_label_name: &str,
-    ) -> Result<EdgeOrderingPolicy, RouterError> {
-        let Some(definition) =
-            crate::facade::stable::graph_type_catalog::parsed_graph_type_definition_for_graph_id(
-                graph_id,
-            )?
-        else {
-            return Ok(EdgeOrderingPolicy::Unordered);
-        };
-        Ok(
-            crate::facade::stable::graph_type_catalog::edge_ordering_policy_in_definition(
-                &definition,
-                edge_label_name,
-            )?
-            .unwrap_or(EdgeOrderingPolicy::Unordered),
-        )
-    }
-
     pub(crate) fn commit_intern_graph_type_vocabulary(
         graph_id: GraphId,
         def: &GraphTypeDefinition,
     ) -> Result<(), RouterError> {
-        crate::facade::stable::graph_type_catalog::validate_edge_ordering_policies(def)?;
         let vocabulary = collect_graph_type_vocabulary(def);
         for name in &vocabulary.vertex_labels {
             validate_metadata_name(name)?;
@@ -1142,15 +1125,14 @@ impl RouterStore {
 
     /// Resolves every vertex and edge label `plans` use into ids for graph `graph_id`: labels a
     /// plan only reads must already exist, labels it may create are interned. Edge entries carry
-    /// their inline property profile and ordering policy, and the table also lists every edge label
+    /// their inline property profile, and the table also lists every edge label
     /// with inline property bytes so predicates on them can be fused.
     ///
     /// # Errors
     ///
     /// Returns [`RouterError::InvalidArgument`] when a label name is empty or too long,
     /// [`RouterError::NotFound`] when a read-only label is not interned,
-    /// [`RouterError::IdExhausted`] or [`RouterError::Conflict`] when interning fails, and the
-    /// error of reading the graph type when an edge label's ordering policy cannot be resolved.
+    /// and [`RouterError::IdExhausted`] or [`RouterError::Conflict`] when interning fails.
     pub fn resolve_plan_labels(
         &self,
         graph_id: GraphId,
@@ -1185,16 +1167,12 @@ impl RouterStore {
                 if !out.edge.iter().any(|entry| entry.name == name.as_ref()) {
                     let (profile, inline_schema) =
                         self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
-                    let ordering = self.lookup_edge_ordering_policy(graph_id, name.as_ref())?;
-                    out.edge.push(
-                        ResolvedEdgeLabel::with_inline_schema(
-                            name.to_string(),
-                            id,
-                            profile,
-                            inline_schema,
-                        )
-                        .with_ordering(ordering),
-                    );
+                    out.edge.push(ResolvedEdgeLabel::with_inline_schema(
+                        name.to_string(),
+                        id,
+                        profile,
+                        inline_schema,
+                    ));
                 }
             }
         }
@@ -1250,11 +1228,12 @@ impl RouterStore {
                 let id = self.lookup_edge_label_id(graph_id, &name)?;
                 let (profile, inline_schema) =
                     self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
-                let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
-                table.edge.push(
-                    ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
-                        .with_ordering(ordering),
-                );
+                table.edge.push(ResolvedEdgeLabel::with_inline_schema(
+                    name,
+                    id,
+                    profile,
+                    inline_schema,
+                ));
             }
         }
         for entry in &mut table.edge {
@@ -1300,7 +1279,7 @@ impl RouterStore {
         Ok(())
     }
 
-    /// Adds edge label `id` to `table`, with its inline property profile and ordering policy,
+    /// Adds edge label `id` to `table`, with its inline property profile,
     /// unless the table already lists it.
     fn add_edge_label(
         &self,
@@ -1314,11 +1293,12 @@ impl RouterStore {
         let name = self.reverse_edge_label_name(graph_id, id)?;
         let (profile, inline_schema) =
             self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
-        let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
-        table.edge.push(
-            ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
-                .with_ordering(ordering),
-        );
+        table.edge.push(ResolvedEdgeLabel::with_inline_schema(
+            name,
+            id,
+            profile,
+            inline_schema,
+        ));
         Ok(())
     }
 

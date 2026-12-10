@@ -1,14 +1,12 @@
 //! Graph store helpers.
 
 use crate::facade::topology::change::RemovedEdge;
-use crate::facade::topology::insert::Placement;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{
     Edge, EdgeDirectedness, EdgeInlinePropertyBytes, EdgeInlinePropertyProfile, EdgeLabelId,
     EdgeSlotIndex, EdgeTarget, EdgeWithInlinePropertyBytes, RemoteVertexId, TaggedEdgeLabelId,
     VertexRef,
 };
-use gleaph_graph_kernel::plan_exec::EdgeOrderingPolicy;
 
 use super::GraphStore;
 use super::error::GraphStoreError;
@@ -172,15 +170,5 @@ pub fn catalog_edge_label_from_wire(label: TaggedEdgeLabelId) -> Option<EdgeLabe
         None
     } else {
         Some(EdgeLabelId::from_raw(label.label_index()))
-    }
-}
-
-/// Maps the resolved ordering policy to the store's placement at the mutation boundary (ADR 0052,
-/// ADR 0136): `ORDER BY INSERTION` labels append, others reuse holes. An undeclared/unknown label
-/// resolves to the `Unordered` default (ADR 0052).
-pub(crate) fn lara_edge_placement(ordering: Option<EdgeOrderingPolicy>) -> Placement {
-    match ordering {
-        None | Some(EdgeOrderingPolicy::Unordered) => Placement::ReuseHoles,
-        Some(EdgeOrderingPolicy::Insertion) => Placement::Append,
     }
 }

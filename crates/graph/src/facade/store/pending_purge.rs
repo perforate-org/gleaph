@@ -4,7 +4,7 @@
 //! Until the detach drains, the vertex's surviving back-edges are still at its neighbours. The
 //! read path hides them, preserving the ADR 0017 invariant in its refined form: a deleted vertex
 //! has no *visible* incident edges. Which vertices are detaching is the topology's own state
-//! (`VertexState::Detaching`, ADR 0136), so nothing else records it.
+//! (`VertexState::Detaching`, ADR 0160), so nothing else records it.
 
 use gleaph_graph_kernel::entry::VertexId;
 

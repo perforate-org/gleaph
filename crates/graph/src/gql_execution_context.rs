@@ -11,8 +11,8 @@ use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::gql_dialect::MSG_CALLER;
 use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use gleaph_graph_kernel::plan_exec::{
-    ConstrainedPropertyDispatch, EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedInlineSchema,
-    ResolvedSearchWire, UniqueClaimDispatch,
+    ConstrainedPropertyDispatch, ResolvedEdgeLabel, ResolvedInlineSchema, ResolvedSearchWire,
+    UniqueClaimDispatch,
 };
 use leaph_gql::Value;
 use leaph_gql::ast::ObjectName;
@@ -161,19 +161,6 @@ impl GqlExecutionContext {
         {
             None
         }
-    }
-
-    /// Router-projected ordering policy of edge label `name`; `None` when the label was not
-    /// resolved (there is no test fallback).
-    #[must_use]
-    pub fn resolved_edge_label_ordering(&self, name: &str) -> Option<EdgeOrderingPolicy> {
-        // No host-test fallback: the ordering policy is projected by the Router from the Graph
-        // Type declaration (ADR 0052), so an unknown label must read as `None` (and fail
-        // closed at the INSERTION(e) guard) rather than being invented from a test registry.
-        self.resolved_labels
-            .as_ref()
-            .and_then(|labels| labels.edge_named(name))
-            .map(|label| label.ordering)
     }
 
     /// Whether the Router supplied a label table, so names it lacks must fail closed.

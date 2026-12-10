@@ -1,10 +1,8 @@
-//! The store's vertices: lara-graph nodes, one to one (ADR 0136). Ids are dense in
+//! The store's vertices: lara-next nodes, one to one (ADR 0160). Ids are dense in
 //! creation order and never reused; a vertex keeps no row of its own, only a state.
 
-use core::num::NonZeroU32;
-
 use gleaph_graph_kernel::entry::VertexId;
-use lara_graph::NodeState;
+use lara_next::NodeState;
 
 use super::{Store, TopologyError, VERTEX_LIMIT, node, vertex_of, with_graph, with_graph_mut};
 
@@ -27,15 +25,15 @@ impl VertexState {
 
 /// How many vertices the store holds, deleted ones included: ids below it exist.
 pub(crate) fn count() -> u32 {
-    with_graph(lara_graph::Graph::node_count)
+    with_graph(|graph| u32::try_from(graph.node_count()).unwrap_or(u32::MAX))
 }
 
 /// Fails when `count` more vertices would pass [`VERTEX_LIMIT`].
 fn ensure_room(graph: &Store, count: u32) -> Result<(), TopologyError> {
     if graph
         .node_count()
-        .checked_add(count)
-        .is_none_or(|total| total > VERTEX_LIMIT)
+        .checked_add(u64::from(count))
+        .is_none_or(|total| total > u64::from(VERTEX_LIMIT))
     {
         return Err(TopologyError::AddressSpaceExhausted);
     }
@@ -47,24 +45,25 @@ pub(crate) fn add() -> Result<VertexId, TopologyError> {
     with_graph_mut(|graph| {
         ensure_room(graph, 1)?;
         graph
-            .add_node(&[])
+            .add_node()
             .map(vertex_of)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| TopologyError::from_store(graph, error, VertexId::from(0)))
     })
 }
 
 /// Adds `count` vertices and returns their ids, in order.
 pub(crate) fn add_many(count: u32) -> Result<Vec<VertexId>, TopologyError> {
-    let Some(count) = NonZeroU32::new(count) else {
-        return Ok(Vec::new());
-    };
-    let first = with_graph_mut(|graph| {
-        ensure_room(graph, count.get())?;
-        graph
-            .add_nodes(count, &[])
-            .map_err(|error| TopologyError::from_store(graph, error))
-    })?;
-    Ok(first.into_iter().map(vertex_of).collect())
+    with_graph_mut(|graph| {
+        ensure_room(graph, count)?;
+        (0..count)
+            .map(|_| {
+                graph
+                    .add_node()
+                    .map(vertex_of)
+                    .map_err(|error| TopologyError::from_store(graph, error, VertexId::from(0)))
+            })
+            .collect()
+    })
 }
 
 /// `vertex_id`'s state; `None` when no vertex has that id.

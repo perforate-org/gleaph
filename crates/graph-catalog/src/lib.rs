@@ -534,9 +534,8 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
 
     /// Returns the ids of property graphs whose binding references `type_id`.
     ///
-    /// Used by the Router for DDL-time per-label policy-change validation
-    /// (ADR 0052) before a named `CREATE OR REPLACE GRAPH TYPE` mutates the
-    /// catalog.
+    /// Used by the Router to check every bound graph's vocabulary before a named
+    /// `CREATE OR REPLACE GRAPH TYPE` mutates the catalog.
     pub fn graphs_bound_to_type(&self, type_id: GraphTypeId) -> Vec<GraphId> {
         let mut graph_ids = Vec::new();
         for entry in self.binding_map.iter() {

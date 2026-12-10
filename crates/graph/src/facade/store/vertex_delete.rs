@@ -56,7 +56,7 @@ impl GraphStore {
         Ok(())
     }
 
-    /// Detach-delete: resumable vertex purge (ADR 0021, ADR 0136).
+    /// Detach-delete: resumable vertex purge (ADR 0021, ADR 0160).
     ///
     /// Clears the vertex's own sidecars, marks it pending-purge so the read gate hides its
     /// surviving edges, marks it detaching in the store in O(1) (it takes no new edges and reads
@@ -188,6 +188,7 @@ impl GraphStore {
             if seen.insert((
                 u32::from(canonical.owner_vertex_id),
                 canonical.label_id.raw(),
+                canonical.target.raw(),
                 canonical.slot_index.raw(),
             )) {
                 out.push(IncidentEdgeRef {
@@ -493,9 +494,9 @@ mod tests {
             .map(|edge| edge.edge_slot_index.raw())
             .collect();
         assert_eq!(forward_slots.len(), 1);
-        assert_ne!(
+        assert_eq!(
             forward_slots[0], reverse_slots[0],
-            "precondition: forward and reverse slots must diverge"
+            "both halves of an edge have its rank"
         );
 
         store.detach_delete_vertex(v).expect("detach delete");
@@ -724,11 +725,6 @@ mod tests {
             .expect("set sidecar on e3");
         // Fold the deferred-insert overflow log into the slab so the interior delete tombstones
         // in place (slab deletes do not pack), leaving a slab tombstone for the purge compaction.
-        crate::facade::topology::change::list_compaction_of_holes(
-            v,
-            crate::facade::topology::change::CompactionSide::Forward,
-        )
-        .expect("mark pre-fold");
         store
             .run_maintenance_best_effort(MaintenanceBudget {
                 max_instructions: 0,
@@ -760,7 +756,7 @@ mod tests {
         // postings. Every insertion must be removed by a later envelope at the same subject;
         // the deleted edge must end with no postings under any slot.
         let envelopes = store.derived_index_outbox_peek(usize::MAX);
-        let mut live: std::collections::BTreeMap<(u32, u16, u32), usize> =
+        let mut live: std::collections::BTreeMap<(u32, u16, u32, u32), usize> =
             std::collections::BTreeMap::new();
         let mut saw_build_dml = false;
         for (_, entry) in &envelopes {
@@ -777,13 +773,14 @@ mod tests {
             let IndexBuildSubject::Edge {
                 owner_vertex_id,
                 label_id,
+                target,
                 slot_index,
                 ..
             } = request.subject
             else {
                 continue;
             };
-            let key = (owner_vertex_id, label_id, slot_index);
+            let key = (owner_vertex_id, label_id, target, slot_index);
             for _ in &request.insertions {
                 *live.entry(key).or_default() += 1;
             }

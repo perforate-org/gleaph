@@ -1,11 +1,15 @@
-//! Properties packed sixteen scopes to a stable B-tree entry.
+//! Properties packed many scopes to a stored bucket.
 //!
 //! A property per B-tree entry cost about 210 bytes of stable memory for 15-25 bytes of key and
 //! value: each entry carries a fixed node-slot overhead and nodes stay about half full. Here the
-//! properties of sixteen consecutive scopes (vertices, or slots of one owner and label) share one
-//! entry, a *bucket*, keyed by the scope's id with its low four bits dropped. A bucket holds its
-//! properties ordered by scope and property id, so walking buckets in key order yields every
-//! property in the plain store's key order.
+//! properties of many scopes share one *bucket*. A vertex bucket holds sixteen consecutive
+//! vertices, keyed by the vertex id with its low four bits dropped. An edge bucket holds a run of
+//! one owner's edges of one label, ordered by target and rank, from its first target up to the
+//! next bucket's: it is named by the owner, the label and that first target, and splits in two at
+//! a target once it passes [`SPLIT_BYTES`], so an owner's edges to many targets share a few
+//! buckets however their targets are spread. A bucket holds its properties ordered by scope and
+//! property id, so walking buckets in key order yields every property in the plain store's key
+//! order.
 //!
 //! The tree holds only each bucket's [`Slot`] in a [`PropertyArena`]: a B-tree saves a node by
 //! rewriting every value in it, so bodies in the tree made changing one property rewrite up to
@@ -15,16 +19,16 @@
 //! its id; an owner of more keeps a directory of them there, after [`DIRECTORY_TAG`]: a directory
 //! slot cost an owner of few edges more than their properties. A record or bucket of up to seven
 //! bytes takes no slot: the word naming it holds it ([`Slot`]). The tree keeps only the
-//! out-of-line values. Measured on one small integer property an edge, an edge costs 9, 12, 10 or
-//! 7 bytes when its owner has 1, 2, 3 or 10.
+//! out-of-line values.
 //!
 //! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
 //! found under its full property key, so changing a property never rewrites another one's large
 //! body. Bucket keys start with [`BUCKET_TAG`] and out-of-line keys with [`LARGE_TAG`], so the
 //! buckets come first and a walk over them ends where the out-of-line values start.
 //!
-//! Bucket bytes: per property, its scope's offset in the bucket (one
-//! byte), its property id and a header (varints). The header is `length << 1` followed by that
+//! Bucket bytes: per property, its scope ([`BucketedKey::write_scope`]: a vertex's offset in one
+//! byte; an edge's target as its distance from the previous entry's, then its rank, as varints),
+//! its property id and a header (varints). The header is `length << 1` followed by that
 //! many bytes of the value's binary encoding, `1` for a value kept out of line, or for a small
 //! integer `kind << 2 | 3` followed by the integer as a varint, zigzagged when signed
 //! ([`compact`]): the binary encoding keeps an `Int64` in nine bytes, a year in two here.
@@ -50,17 +54,34 @@ const INLINE_MAX: usize = 64;
 const BUCKET_TAG: u8 = 0;
 const LARGE_TAG: u8 = 1;
 
-/// A property key split into its bucket, its scope's offset in the bucket and its property id.
+/// A property key split into its bucket, its scope in the bucket and its property id.
+///
+/// A key's scope is the element whose properties it names (a vertex, an edge), as a `u64` that
+/// orders as the keys do within a bucket. A dense bucket ([`Self::OWNED`] false) covers a fixed
+/// range of scopes. An owned bucket covers a run of its owner's scopes: it is named by the first
+/// scope's [unit](Self::unit) and holds every scope from there up to the next bucket's, so an
+/// owner's buckets split and grow with what they hold rather than by a fixed stride.
 pub(crate) trait BucketedKey: Copy + Ord + Debug {
-    /// Writes the bucket id to `out`, big-endian so its bytes order as the buckets do, and
-    /// returns its length.
+    /// Writes the id of the bucket the key would start, big-endian so its bytes order as the
+    /// buckets do, and returns its length. A dense key's bucket is always this one.
     fn bucket(self, out: &mut [u8]) -> usize;
-    /// The scope's offset in its bucket: the low [`BUCKET_BITS`] of its id.
-    fn offset(self) -> u8;
+    /// The key's scope.
+    fn scope(self) -> u64;
     fn property_id(self) -> PropertyId;
-    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self;
+    /// The key of `scope`'s property `property_id` in the bucket whose id is `bucket`.
+    fn from_bucket(bucket: &[u8], scope: u64, property_id: PropertyId) -> Self;
     /// Writes the full key to `out`, big-endian, and returns its length.
     fn encode(self, out: &mut [u8]) -> usize;
+
+    /// Writes `scope` to a bucket's bytes after an entry of scope `previous` (the bucket's
+    /// [base](Self::base) for its first entry).
+    fn write_scope(previous: u64, scope: u64, out: &mut Vec<u8>);
+    /// Reads a scope [`Self::write_scope`] wrote after `previous`.
+    fn read_scope(previous: u64, bytes: &[u8], at: &mut usize) -> u64;
+    /// The scope the first entry of the bucket whose id is `bucket` is written after.
+    fn base(_bucket: &[u8]) -> u64 {
+        0
+    }
 
     /// Whether a bucket id is an owner (its first four bytes, a dense `u32`) and the rest: the
     /// arena's table finds the owner's directory of its buckets, sorted by the rest. Otherwise the
@@ -68,6 +89,20 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
     const OWNED: bool = false;
     /// Bytes of a bucket id, as [`Self::bucket`] writes it.
     const BUCKET_LEN: usize;
+    /// Bytes at the start of an owned bucket id's rest that a key and its bucket share (the edge
+    /// label); the rest after them is the bucket's first unit.
+    const RUN_PREFIX: usize = 0;
+
+    /// An owned scope's unit: the part of it a bucket never splits (an edge's target, so that all
+    /// edges to one target stay in one bucket).
+    fn unit(_scope: u64) -> u64 {
+        unreachable!("only owned bucket ids have units")
+    }
+
+    /// Writes to `out` the rest of an owned bucket id `rest` whose first unit is `unit`.
+    fn rest_at_unit(_rest: &[u8], _unit: u64, _out: &mut [u8]) {
+        unreachable!("only owned bucket ids have units")
+    }
 
     /// Appends an owned bucket id's rest (after the owner), as its owner's record keeps it when
     /// the record holds that one bucket: packed, since the rest's fields are mostly small, and
@@ -82,6 +117,9 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
         unreachable!("only owned bucket ids have a rest")
     }
 }
+
+/// Bucket bytes past which an owned bucket splits in two at a unit boundary.
+const SPLIT_BYTES: usize = 256;
 
 /// An unpacked bucket id rest, in its first `BUCKET_LEN - 4` bytes.
 type RestBytes = [u8; TREE_KEY_MAX];
@@ -197,7 +235,7 @@ pub(crate) fn read_varint(bytes: &[u8], at: &mut usize) -> u64 {
 /// is kept out of line.
 #[derive(Clone, Debug)]
 struct Entry {
-    offset: u8,
+    scope: u64,
     property_id: u32,
     /// How the value is kept: see the module's bucket bytes.
     header: u64,
@@ -205,22 +243,37 @@ struct Entry {
 }
 
 impl Entry {
-    fn order(&self) -> (u8, u32) {
-        (self.offset, self.property_id)
+    fn order(&self) -> (u64, u32) {
+        (self.scope, self.property_id)
+    }
+
+    /// The entry's value as its bucket `bytes` keep it.
+    fn body<'a>(&self, bytes: &'a [u8]) -> Body<'a> {
+        match &self.inline {
+            Some(range) => Body::Inline(self.header, &bytes[range.clone()]),
+            None => Body::Large,
+        }
     }
 }
 
-/// The properties of a bucket's bytes, in order.
-fn entries(bytes: &[u8]) -> Entries<'_> {
-    Entries { bytes, at: 0 }
+/// The properties of the bytes of the bucket whose id is `bucket`, in order.
+fn entries<'a, K: BucketedKey>(bucket: &[u8], bytes: &'a [u8]) -> Entries<'a, K> {
+    Entries {
+        bytes,
+        at: 0,
+        previous: K::base(bucket),
+        key: std::marker::PhantomData,
+    }
 }
 
-struct Entries<'a> {
+struct Entries<'a, K> {
     bytes: &'a [u8],
     at: usize,
+    previous: u64,
+    key: std::marker::PhantomData<K>,
 }
 
-impl Iterator for Entries<'_> {
+impl<K: BucketedKey> Iterator for Entries<'_, K> {
     type Item = Entry;
 
     fn next(&mut self) -> Option<Entry> {
@@ -228,8 +281,8 @@ impl Iterator for Entries<'_> {
         if self.at >= bytes.len() {
             return None;
         }
-        let offset = bytes[self.at];
-        self.at += 1;
+        let scope = K::read_scope(self.previous, bytes, &mut self.at);
+        self.previous = scope;
         let property_id = read_varint(bytes, &mut self.at) as u32;
         let header = read_varint(bytes, &mut self.at);
         let inline = if header & 1 == 0 {
@@ -244,11 +297,46 @@ impl Iterator for Entries<'_> {
             Some(start..self.at)
         };
         Some(Entry {
-            offset,
+            scope,
             property_id,
             header,
             inline,
         })
+    }
+}
+
+/// A bucket's bytes being written, entry by entry in order.
+struct Writer<K> {
+    out: Vec<u8>,
+    previous: u64,
+    key: std::marker::PhantomData<K>,
+}
+
+impl<K: BucketedKey> Writer<K> {
+    /// A writer of the bucket whose id is `bucket`.
+    fn new(bucket: &[u8], capacity: usize) -> Self {
+        Self {
+            out: Vec::with_capacity(capacity),
+            previous: K::base(bucket),
+            key: std::marker::PhantomData,
+        }
+    }
+
+    fn push(&mut self, scope: u64, property_id: u32, body: Body<'_>) {
+        K::write_scope(self.previous, scope, &mut self.out);
+        self.previous = scope;
+        write_varint(&mut self.out, u64::from(property_id));
+        match body {
+            Body::Inline(header, bytes) => {
+                write_varint(&mut self.out, header);
+                self.out.extend_from_slice(bytes);
+            }
+            Body::Large => write_varint(&mut self.out, LARGE_HEADER),
+        }
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.out
     }
 }
 
@@ -261,18 +349,6 @@ enum Body<'a> {
 
 /// The header of a value kept out of line.
 const LARGE_HEADER: u64 = 1;
-
-fn push_entry(out: &mut Vec<u8>, offset: u8, property_id: u32, body: Body<'_>) {
-    out.push(offset);
-    write_varint(out, u64::from(property_id));
-    match body {
-        Body::Inline(header, bytes) => {
-            write_varint(out, header);
-            out.extend_from_slice(bytes);
-        }
-        Body::Large => write_varint(out, LARGE_HEADER),
-    }
-}
 
 /// Small integers kept as varints rather than in their binary encoding, by kind.
 mod compact {
@@ -749,10 +825,189 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         }
     }
 
+    /// Where an owned key whose bucket id's rest would be `rest` lies among the buckets of its
+    /// owner's `record`: the rest of the bucket holding its scope (`Ok`), else of the next bucket
+    /// of its run, which starts past it (`Err(Some)`), else none.
+    fn find_run(record: &[u8], rest: &[u8]) -> Result<RestBytes, Option<RestBytes>> {
+        let run = &rest[..K::RUN_PREFIX];
+        let owned = |found: &[u8]| {
+            let mut out = [0; TREE_KEY_MAX];
+            out[..found.len()].copy_from_slice(found);
+            out
+        };
+        if record[0] != DIRECTORY_TAG {
+            let (stored, _) = Self::direct_parts(record);
+            let stored = &stored[..rest.len()];
+            return if stored[..K::RUN_PREFIX] != *run {
+                Err(None)
+            } else if stored <= rest {
+                Ok(owned(stored))
+            } else {
+                Err(Some(owned(stored)))
+            };
+        }
+        let directory = &record[1..];
+        let width = rest.len() + WORD;
+        let entry = |at: usize| &directory[at * width..at * width + rest.len()];
+        let at = match directory_find(directory, rest) {
+            Ok(at) => return Ok(owned(entry(at))),
+            Err(at) => at,
+        };
+        if at > 0 && entry(at - 1)[..K::RUN_PREFIX] == *run {
+            return Ok(owned(entry(at - 1)));
+        }
+        if at < directory.len() / width && entry(at)[..K::RUN_PREFIX] == *run {
+            return Err(Some(owned(entry(at))));
+        }
+        Err(None)
+    }
+
+    /// The bucket id of `owner` and `rest`.
+    fn owned_bucket(owner: u32, rest: &[u8]) -> TreeKey {
+        let mut payload = [0; TREE_KEY_MAX - 1];
+        payload[..4].copy_from_slice(&owner.to_be_bytes());
+        payload[4..4 + rest.len()].copy_from_slice(rest);
+        TreeKey::new(BUCKET_TAG, &payload[..4 + rest.len()])
+    }
+
+    /// The bucket that holds `key`'s scope, when one can.
+    fn locate(&self, key: K) -> Option<TreeKey> {
+        let own = bucket_key(key);
+        if !K::OWNED {
+            return Some(own);
+        }
+        if self.no_buckets() {
+            return None;
+        }
+        let (owner, rest) = Self::owner_and_rest(&own);
+        let (_, record) = self.load_directory(owner)?;
+        let found = Self::find_run(&record, rest).ok()?;
+        Some(Self::owned_bucket(owner, &found[..rest.len()]))
+    }
+
+    /// The bucket `key`'s scope is to be written in: the one holding it, else the next of its run
+    /// started from `key`'s unit instead, else a new one.
+    fn locate_for_write(&mut self, key: K) -> TreeKey {
+        let own = bucket_key(key);
+        if !K::OWNED || self.no_buckets() {
+            return own;
+        }
+        let (owner, rest) = Self::owner_and_rest(&own);
+        let rest = rest.to_vec();
+        let Some((_, record)) = self.load_directory(owner) else {
+            return own;
+        };
+        match Self::find_run(&record, &rest) {
+            Ok(found) => Self::owned_bucket(owner, &found[..rest.len()]),
+            Err(Some(next)) => {
+                self.rebase(owner, &next[..rest.len()], &rest);
+                own
+            }
+            Err(None) => own,
+        }
+    }
+
+    /// Renames `owner`'s bucket `from` to `to`, an earlier first unit of the same run with no
+    /// bucket between them.
+    fn rebase(&mut self, owner: u32, from: &[u8], to: &[u8]) {
+        let old = Self::owned_bucket(owner, from);
+        let new = Self::owned_bucket(owner, to);
+        let (place, bytes) = self.load(&old).expect("a directory names a bucket");
+        let mut writer = Writer::<K>::new(new.payload(), bytes.len() + 8);
+        for entry in entries::<K>(old.payload(), &bytes) {
+            writer.push(entry.scope, entry.property_id, entry.body(&bytes));
+        }
+        let bytes = writer.into_bytes();
+        self.forget_owner(owner);
+        let place = match place {
+            Place::Direct(record_slot) => {
+                let record = Self::direct_record(to, &bytes);
+                let slot = self.write_record(owner, Some(record_slot), Some(record));
+                Place::Direct(slot.expect("a written record"))
+            }
+            Place::Own(slot) => {
+                let moved = self.arena.replace(slot, &bytes);
+                self.rename_directory_entry(owner, from, to, moved);
+                Place::Own(moved)
+            }
+        };
+        *self.last.get_mut() = Some((new, Some((place, Rc::new(bytes)))));
+    }
+
+    /// Renames `owner`'s directory entry `from` to `to`, which sorts in its place, and points it
+    /// at `slot`.
+    fn rename_directory_entry(&mut self, owner: u32, from: &[u8], to: &[u8], slot: Slot) {
+        let (record_slot, record) = self
+            .load_directory(owner)
+            .expect("an owned bucket in a slot has a directory");
+        let mut directory = record[1..].to_vec();
+        let width = from.len() + WORD;
+        let at = directory_find(&directory, from).expect("the renamed bucket's entry");
+        directory[at * width..at * width + to.len()].copy_from_slice(to);
+        directory[at * width + to.len()..(at + 1) * width]
+            .copy_from_slice(&slot.to_word().to_le_bytes());
+        let mut record = Vec::with_capacity(1 + directory.len());
+        record.push(DIRECTORY_TAG);
+        record.extend_from_slice(&directory);
+        self.write_record(owner, Some(record_slot), Some(record));
+    }
+
+    /// Splits the owned bucket `bucket` in two at the unit boundary nearest its middle once its
+    /// bytes pass [`SPLIT_BYTES`], and each half again while it does.
+    fn split_if_full(&mut self, bucket: TreeKey) {
+        if !K::OWNED {
+            return;
+        }
+        let Some((place, bytes)) = self.load(&bucket) else {
+            return;
+        };
+        if bytes.len() <= SPLIT_BYTES {
+            return;
+        }
+        let mut starts = Vec::new();
+        let mut walk = entries::<K>(bucket.payload(), &bytes);
+        loop {
+            let start = walk.at;
+            let Some(entry) = walk.next() else { break };
+            starts.push((start, entry));
+        }
+        let middle = bytes.len() / 2;
+        let Some(cut) = (1..starts.len())
+            .filter(|&at| K::unit(starts[at].1.scope) != K::unit(starts[at - 1].1.scope))
+            .min_by_key(|&at| starts[at].0.abs_diff(middle))
+        else {
+            return;
+        };
+        let (owner, rest) = Self::owner_and_rest(&bucket);
+        let mut second_rest = [0; TREE_KEY_MAX];
+        K::rest_at_unit(
+            rest,
+            K::unit(starts[cut].1.scope),
+            &mut second_rest[..rest.len()],
+        );
+        let second = Self::owned_bucket(owner, &second_rest[..rest.len()]);
+        let write = |bucket: &TreeKey, part: &[(usize, Entry)]| {
+            let mut writer = Writer::<K>::new(bucket.payload(), bytes.len());
+            for (_, entry) in part {
+                writer.push(entry.scope, entry.property_id, entry.body(&bytes));
+            }
+            writer.into_bytes()
+        };
+        let (first_bytes, second_bytes) = (
+            write(&bucket, &starts[..cut]),
+            write(&second, &starts[cut..]),
+        );
+        self.store(bucket, Some(place), first_bytes);
+        self.store(second, None, second_bytes);
+        self.split_if_full(bucket);
+        self.split_if_full(second);
+    }
+
     pub(crate) fn get(&self, key: K) -> Option<Value> {
-        let (_, bytes) = self.load(&bucket_key(key))?;
-        let wanted = (key.offset(), key.property_id().raw());
-        let entry = entries(&bytes)
+        let bucket = self.locate(key)?;
+        let (_, bytes) = self.load(&bucket)?;
+        let wanted = (key.scope(), key.property_id().raw());
+        let entry = entries::<K>(bucket.payload(), &bytes)
             .take_while(|e| e.order() <= wanted)
             .find(|e| e.order() == wanted)?;
         Some(self.value_of(key, &bytes, &entry))
@@ -760,33 +1015,36 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 
     /// Writes `value` (already validated) under `key` and returns the value it replaced.
     pub(crate) fn insert(&mut self, key: K, value: Value) -> Option<Value> {
-        let (header, encoded) = compact::encode(&value).unwrap_or_else(|| {
-            let encoded = value
-                .to_binary_bytes()
-                .expect("validated property value encodes");
-            ((encoded.len() as u64) << 1, encoded)
-        });
+        let bucket = self.locate_for_write(key);
+        let replaced = self.insert_in(bucket, key, value);
+        self.split_if_full(bucket);
+        replaced
+    }
+
+    /// [`Self::insert`] in `bucket`, the bucket `key`'s scope is written in.
+    fn insert_in(&mut self, bucket: TreeKey, key: K, value: Value) -> Option<Value> {
+        let (header, encoded) = encoded(&value);
         let large = encoded.len() > INLINE_MAX;
-        let wanted = (key.offset(), key.property_id().raw());
-        let bucket = bucket_key(key);
+        let wanted = (key.scope(), key.property_id().raw());
         let loaded = self.load(&bucket);
         let old_place = loaded.as_ref().map(|(place, _)| *place);
         let old_bytes = loaded.map(|(_, bytes)| bytes);
-        let mut out = Vec::with_capacity(
+        let mut out = Writer::<K>::new(
+            bucket.payload(),
             old_bytes.as_ref().map_or(0, |bytes| bytes.len()) + encoded.len().min(INLINE_MAX) + 12,
         );
         let mut previous = None;
         let mut placed = false;
-        let new_body = |out: &mut Vec<u8>| {
+        let new_body = |out: &mut Writer<K>| {
             let body = if large {
                 Body::Large
             } else {
                 Body::Inline(header, &encoded)
             };
-            push_entry(out, wanted.0, wanted.1, body);
+            out.push(wanted.0, wanted.1, body);
         };
         if let Some(bytes) = &old_bytes {
-            for entry in entries(bytes) {
+            for entry in entries::<K>(bucket.payload(), bytes) {
                 let order = entry.order();
                 if !placed && order >= wanted {
                     new_body(&mut out);
@@ -796,11 +1054,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
                         continue;
                     }
                 }
-                let body = match &entry.inline {
-                    Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
-                    None => Body::Large,
-                };
-                push_entry(&mut out, entry.offset, entry.property_id, body);
+                out.push(entry.scope, entry.property_id, entry.body(bytes));
             }
         }
         if !placed {
@@ -826,7 +1080,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         } else {
             None
         };
-        self.store(bucket, old_place, out);
+        self.store(bucket, old_place, out.into_bytes());
         previous.or(replaced_large)
     }
 
@@ -835,17 +1089,25 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     /// rewrote its bucket, and moved it to a larger slot, once a property.
     pub(crate) fn insert_all(&mut self, values: &[(K, Value)]) -> Vec<Option<Value>> {
         let mut replaced = Vec::with_capacity(values.len());
-        for run in values.chunk_by(|a, b| bucket_key(a.0) == bucket_key(b.0)) {
-            replaced.extend(self.insert_run(run));
+        let mut at = 0;
+        while at < values.len() {
+            let bucket = self.locate_for_write(values[at].0);
+            let mut end = at + 1;
+            while end < values.len() && self.locate(values[end].0) == Some(bucket) {
+                end += 1;
+            }
+            replaced.extend(self.insert_run(bucket, &values[at..end]));
+            self.split_if_full(bucket);
+            at = end;
         }
         replaced
     }
 
-    /// [`Self::insert_all`] for one run of `values` in one bucket.
-    fn insert_run(&mut self, values: &[(K, Value)]) -> Vec<Option<Value>> {
-        let order = |key: K| (key.offset(), key.property_id().raw());
+    /// [`Self::insert_all`] for one run of `values` in one bucket, `bucket`.
+    fn insert_run(&mut self, bucket: TreeKey, values: &[(K, Value)]) -> Vec<Option<Value>> {
+        let order = |key: K| (key.scope(), key.property_id().raw());
         let distinct = values.len() > 1 && {
-            let mut orders: Vec<(u8, u32)> = values.iter().map(|(key, _)| order(*key)).collect();
+            let mut orders: Vec<(u64, u32)> = values.iter().map(|(key, _)| order(*key)).collect();
             orders.sort_unstable();
             orders.windows(2).all(|pair| pair[0] != pair[1])
         };
@@ -853,21 +1115,15 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             // One property, or one written twice whose later value must win: one at a time.
             return values
                 .iter()
-                .map(|(key, value)| self.insert(*key, value.clone()))
+                .map(|(key, value)| self.insert_in(bucket, *key, value.clone()))
                 .collect();
         }
-        let bucket = bucket_key(values[0].0);
         // The new properties in bucket order, each with its place in `values`.
-        let mut news: Vec<((u8, u32), u64, Vec<u8>, usize)> = values
+        let mut news: Vec<((u64, u32), u64, Vec<u8>, usize)> = values
             .iter()
             .enumerate()
             .map(|(at, (key, value))| {
-                let (header, encoded) = compact::encode(value).unwrap_or_else(|| {
-                    let encoded = value
-                        .to_binary_bytes()
-                        .expect("validated property value encodes");
-                    ((encoded.len() as u64) << 1, encoded)
-                });
+                let (header, encoded) = encoded(value);
                 (order(*key), header, encoded, at)
             })
             .collect();
@@ -879,19 +1135,22 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             .iter()
             .map(|new| new.2.len().min(INLINE_MAX) + 12)
             .sum();
-        let mut out = Vec::with_capacity(old_bytes.as_ref().map_or(0, |bytes| bytes.len()) + extra);
+        let mut out = Writer::<K>::new(
+            bucket.payload(),
+            old_bytes.as_ref().map_or(0, |bytes| bytes.len()) + extra,
+        );
         let mut previous: Vec<Option<Entry>> = vec![None; values.len()];
-        let push_new = |out: &mut Vec<u8>, new: &((u8, u32), u64, Vec<u8>, usize)| {
+        let push_new = |out: &mut Writer<K>, new: &((u64, u32), u64, Vec<u8>, usize)| {
             let body = if new.2.len() > INLINE_MAX {
                 Body::Large
             } else {
                 Body::Inline(new.1, &new.2)
             };
-            push_entry(out, new.0.0, new.0.1, body);
+            out.push(new.0.0, new.0.1, body);
         };
         let mut next = 0;
         if let Some(bytes) = &old_bytes {
-            for entry in entries(bytes) {
+            for entry in entries::<K>(bucket.payload(), bytes) {
                 while next < news.len() && news[next].0 < entry.order() {
                     push_new(&mut out, &news[next]);
                     next += 1;
@@ -902,11 +1161,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
                     next += 1;
                     continue;
                 }
-                let body = match &entry.inline {
-                    Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
-                    None => Body::Large,
-                };
-                push_entry(&mut out, entry.offset, entry.property_id, body);
+                out.push(entry.scope, entry.property_id, entry.body(bytes));
             }
         }
         for new in &news[next..] {
@@ -940,16 +1195,16 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             };
             replaced.push(before.or(replaced_large));
         }
-        self.store(bucket, old_place, out);
+        self.store(bucket, old_place, out.into_bytes());
         replaced
     }
 
     /// Removes `key`'s property and returns its value; writes nothing when it is absent.
     pub(crate) fn remove(&mut self, key: K) -> Option<Value> {
-        let bucket = bucket_key(key);
+        let bucket = self.locate(key)?;
         let (place, bytes) = self.load(&bucket)?;
-        let wanted = (key.offset(), key.property_id().raw());
-        let all: Vec<Entry> = entries(&bytes).collect();
+        let wanted = (key.scope(), key.property_id().raw());
+        let all: Vec<Entry> = entries::<K>(bucket.payload(), &bytes).collect();
         let at = all.iter().position(|e| e.order() == wanted)?;
         let removed = match &all[at].inline {
             Some(range) => decode_inline(all[at].header, &bytes[range.clone()]),
@@ -969,17 +1224,14 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         all: &[Entry],
         drop: impl Fn(usize, &Entry) -> bool,
     ) {
-        let mut out = Vec::with_capacity(bytes.len());
+        let mut out = Writer::<K>::new(bucket.payload(), bytes.len());
         for (i, entry) in all.iter().enumerate() {
             if drop(i, entry) {
                 continue;
             }
-            let body = match &entry.inline {
-                Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
-                None => Body::Large,
-            };
-            push_entry(&mut out, entry.offset, entry.property_id, body);
+            out.push(entry.scope, entry.property_id, entry.body(bytes));
         }
+        let out = out.into_bytes();
         if out.is_empty() {
             self.drop_bucket(*bucket, place);
         } else {
@@ -989,35 +1241,40 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 
     /// Calls `f` with each property of `scope`'s scope (any property id), in property order.
     pub(crate) fn for_each_in_scope(&self, scope: K, mut f: impl FnMut(PropertyId, Value)) {
-        let Some((_, bytes)) = self.load(&bucket_key(scope)) else {
+        let Some(bucket) = self.locate(scope) else {
             return;
         };
-        let offset = scope.offset();
-        for entry in entries(&bytes)
-            .skip_while(|entry| entry.offset < offset)
-            .take_while(|entry| entry.offset == offset)
+        let Some((_, bytes)) = self.load(&bucket) else {
+            return;
+        };
+        let wanted = scope.scope();
+        for entry in entries::<K>(bucket.payload(), &bytes)
+            .skip_while(|entry| entry.scope < wanted)
+            .take_while(|entry| entry.scope == wanted)
         {
             let property_id = PropertyId::from_raw(entry.property_id);
-            let key = K::from_bucket(bucket_key(scope).payload(), offset, property_id);
+            let key = K::from_bucket(bucket.payload(), wanted, property_id);
             f(property_id, self.value_of(key, &bytes, &entry));
         }
     }
 
     /// Removes every property of `scope`'s scope and returns how many there were.
     pub(crate) fn remove_scope(&mut self, scope: K) -> u32 {
-        let bucket = bucket_key(scope);
+        let Some(bucket) = self.locate(scope) else {
+            return 0;
+        };
         let Some((place, bytes)) = self.load(&bucket) else {
             return 0;
         };
-        let offset = scope.offset();
-        let all: Vec<Entry> = entries(&bytes).collect();
+        let wanted = scope.scope();
+        let all: Vec<Entry> = entries::<K>(bucket.payload(), &bytes).collect();
         let mut removed = 0u32;
-        for entry in all.iter().filter(|entry| entry.offset == offset) {
+        for entry in all.iter().filter(|entry| entry.scope == wanted) {
             removed += 1;
             if entry.inline.is_none() {
                 let key = K::from_bucket(
                     bucket.payload(),
-                    offset,
+                    wanted,
                     PropertyId::from_raw(entry.property_id),
                 );
                 self.large_remove(key);
@@ -1025,7 +1282,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         }
         if removed > 0 {
             self.rewrite_without(&bucket, place, &bytes, &all, |_, entry| {
-                entry.offset == offset
+                entry.scope == wanted
             });
         }
         removed
@@ -1045,9 +1302,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         };
         // Visits one bucket's properties; `true` once the walk is to stop.
         let mut visit = |bucket: &[u8], bytes: &[u8]| -> bool {
-            for item in entries(bytes) {
+            for item in entries::<K>(bucket, bytes) {
                 let key =
-                    K::from_bucket(bucket, item.offset, PropertyId::from_raw(item.property_id));
+                    K::from_bucket(bucket, item.scope, PropertyId::from_raw(item.property_id));
                 let after_start = match from {
                     Bound::Included(lower) => key >= lower,
                     Bound::Excluded(lower) => key > lower,
@@ -1087,17 +1344,15 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let mut bucket = owner.to_be_bytes().to_vec();
             if record[0] != DIRECTORY_TAG {
                 let (rest, at) = Self::direct_parts(&record);
-                let rest = &rest[..rest_len];
-                if owner == first_owner && rest < first_rest.as_slice() {
-                    return false;
-                }
-                bucket.extend_from_slice(rest);
+                bucket.extend_from_slice(&rest[..rest_len]);
                 return visit(&bucket, &record[at..]);
             }
             let directory = &record[1..];
             let width = rest_len + WORD;
+            // A bucket holds its run from its first unit on, so the walk starts at the last one
+            // starting at or before `from`.
             let from = if owner == first_owner && !first_rest.is_empty() {
-                directory_find(directory, &first_rest).unwrap_or_else(|at| at)
+                directory_find(directory, &first_rest).unwrap_or_else(|at| at.saturating_sub(1))
             } else {
                 0
             };
@@ -1112,6 +1367,16 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             false
         });
     }
+}
+
+/// `value`'s header and the bytes it heads in a bucket (before the out-of-line cut).
+fn encoded(value: &Value) -> (u64, Vec<u8>) {
+    compact::encode(value).unwrap_or_else(|| {
+        let encoded = value
+            .to_binary_bytes()
+            .expect("validated property value encodes");
+        ((encoded.len() as u64) << 1, encoded)
+    })
 }
 
 #[cfg(test)]
@@ -1162,7 +1427,7 @@ mod tests {
                     let doomed: Vec<K> = model
                         .keys()
                         .copied()
-                        .filter(|k| bucket_key(*k) == bucket_key(key) && k.offset() == key.offset())
+                        .filter(|k| bucket_key(*k) == bucket_key(key) && k.scope() == key.scope())
                         .collect();
                     for k in &doomed {
                         model.remove(k);
@@ -1177,7 +1442,7 @@ mod tests {
                 let want: Vec<_> = model
                     .iter()
                     .filter(|(k, _)| {
-                        bucket_key(**k) == bucket_key(scope) && k.offset() == scope.offset()
+                        bucket_key(**k) == bucket_key(scope) && k.scope() == scope.scope()
                     })
                     .map(|(k, v)| (k.property_id(), v.clone()))
                     .collect();
@@ -1192,7 +1457,7 @@ mod tests {
                     buckets.walk(
                         bound,
                         |k| {
-                            if k.offset() % 3 == 0 {
+                            if k.scope() % 3 == 0 {
                                 Visit::Skip
                             } else {
                                 Visit::Take
@@ -1202,7 +1467,7 @@ mod tests {
                     );
                     let want: Vec<_> = model
                         .range((bound, Bound::Unbounded))
-                        .filter(|(k, _)| k.offset() % 3 != 0)
+                        .filter(|(k, _)| k.scope() % 3 != 0)
                         .map(|(k, v)| (*k, v.clone()))
                         .collect();
                     assert_eq!(got, want, "walk at {step}");
@@ -1214,11 +1479,24 @@ mod tests {
             .values()
             .filter(|v| v.to_binary_bytes().unwrap().len() > INLINE_MAX)
             .count() as u64;
-        let mut buckets_seen = std::collections::BTreeSet::new();
-        for k in model.keys() {
-            buckets_seen.insert(bucket_key(*k));
+        let starts: std::collections::BTreeSet<TreeKey> =
+            model.keys().map(|k| bucket_key(*k)).collect();
+        let held = buckets.entry_count() - large;
+        if K::OWNED {
+            // An owner's run of buckets splits at units, never more often than they change.
+            let runs: std::collections::BTreeSet<Vec<u8>> = starts
+                .iter()
+                .map(|key| key.payload()[..4 + K::RUN_PREFIX].to_vec())
+                .collect();
+            assert!(
+                (runs.len() as u64..=starts.len() as u64).contains(&held),
+                "{held} buckets for {} runs of {} units",
+                runs.len(),
+                starts.len()
+            );
+        } else {
+            assert_eq!(held, starts.len() as u64);
         }
-        assert_eq!(buckets.entry_count(), buckets_seen.len() as u64 + large);
     }
 
     #[test]
@@ -1296,6 +1574,53 @@ mod tests {
     }
 
     #[test]
+    fn an_owners_run_splits_by_target_and_starts_earlier_for_a_lower_target() {
+        let mut buckets = PropertyBuckets::<EdgePropertyKey, _>::init(
+            VectorMemory::default(),
+            VectorMemory::default(),
+        );
+        let key = |target: u32, rank: u32| {
+            EdgePropertyKey::new(
+                PropertyEdge::new(
+                    VertexId::from(7),
+                    3,
+                    VertexRef::local(VertexId::from(target)),
+                    rank,
+                ),
+                PropertyId::from_raw(1),
+            )
+        };
+        // Descending targets: each new lowest target restarts the run's first bucket.
+        let keys: Vec<_> = (0..300u32)
+            .rev()
+            .flat_map(|target| (0..2).map(move |rank| key(target * 3, rank)))
+            .collect();
+        for (at, key) in keys.iter().enumerate() {
+            assert_eq!(buckets.insert(*key, Value::Int64(at as i64)), None);
+        }
+        let held = buckets.entry_count();
+        assert!(held > 4, "600 edges split into {held} buckets");
+        assert!(held < 60, "buckets stay full: {held}");
+        for (at, key) in keys.iter().enumerate() {
+            assert_eq!(buckets.get(*key), Some(Value::Int64(at as i64)));
+        }
+        assert_eq!(buckets.get(key(1, 0)), None, "no edge to target 1");
+        let mut walked = Vec::new();
+        buckets.walk(
+            Bound::Included(key(450, 0)),
+            |_| Visit::Take,
+            |k, _| walked.push(k),
+        );
+        let mut want: Vec<_> = keys.iter().copied().filter(|k| *k >= key(450, 0)).collect();
+        want.sort();
+        assert_eq!(walked, want);
+        for key in &keys {
+            assert!(buckets.remove(*key).is_some());
+        }
+        assert_eq!(buckets.entry_count(), 0);
+    }
+
+    #[test]
     fn compact_integers_keep_their_kind_and_extremes() {
         let values = [
             Value::Int8(i8::MIN),
@@ -1342,7 +1667,7 @@ mod tests {
             let edge = PropertyEdge::new(
                 VertexId::from((next() % 20) as u32),
                 (next() % 3) as u16,
-                VertexRef::from_raw((next() % 4) as u32 * 0x1000_0000),
+                VertexRef::from_raw((next() % 4) as u32 * 0x1000_0000 + (next() % 60) as u32),
                 if next() % 16 == 0 {
                     u32::MAX - (next() % 3) as u32
                 } else {

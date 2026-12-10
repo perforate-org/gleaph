@@ -20,7 +20,7 @@
 ## Open
 
 - Cross-shard traversal: a shard expanding a vertex owned by another shard, through proxy nodes
-  for remote edges ([ADR 0136](../adr/0136-lara-graph-replaces-ic-stable-lara.md)); incoming
+  for remote edges ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)); incoming
   edges of a vertex would need a fan-out to every shard. Needs its own ADR.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.

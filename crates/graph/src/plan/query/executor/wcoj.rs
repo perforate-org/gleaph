@@ -10,7 +10,7 @@ use super::expand::{
     ExpandDst, edge_binding_matches_label_expr, expand_candidates_for_expand_op_into,
     expand_dst_binding,
 };
-use super::{EdgeSequenceOrder, PlanBinding, row_matches_all};
+use super::{PlanBinding, row_matches_all};
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::row::{Bound, PlanRow};
@@ -60,7 +60,6 @@ fn single_hop_candidates(
             execution: &ctx.execution,
             src_id,
             direction: edge.direction,
-            sequence_order: EdgeSequenceOrder::Ascending,
         },
         crate::plan::query::executor::expand::CandidateFilters {
             indexed_edge_equality: edge.indexed_edge_equality.as_ref(),

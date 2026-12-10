@@ -131,6 +131,12 @@ pub(crate) fn ensure_graph_initialized() {
     VERTEX_COLUMNS.with_borrow(|_| ());
 }
 
+/// Writes what the stable graph keeps on the heap back to stable memory. Called from
+/// `pre_upgrade`, so that the store opened after the upgrade need not recount its edges.
+pub(crate) fn persist_graph_before_upgrade() {
+    crate::facade::topology::flush();
+}
+
 #[cfg(test)]
 mod next_fifo_sequence_tests {
     use super::next_fifo_sequence;

@@ -1,19 +1,16 @@
 //! An edge's two halves: which is canonical, and where the other one is.
 //!
 //! A directed edge's canonical half is its forward (source) one; an undirected edge's is the one
-//! at [`canonical_undirected_owner`], the larger vertex id. The rule is lara-graph's
-//! (`EdgeRef::is_canonical`), and the other half is found through the bucket's target index
-//! (`counterpart`), replacing the old rank-based scan (ADR 0136). A hole reads as no edge, so a
-//! stale handle fails closed.
+//! at [`canonical_undirected_owner`], the larger vertex id. The other half is at the other end,
+//! with the same rank. A rank past the edges to that end reads as no edge, so a stale handle fails
+//! closed.
 
 use gleaph_graph_kernel::entry::{
     EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId, VertexRef,
 };
 
-use super::{
-    CanonicalEdgeOccurrence, CounterpartLookupError, TopologyError, edge_ref, occurrence_of,
-    with_graph,
-};
+use super::parallel::Group;
+use super::{CanonicalEdgeOccurrence, CounterpartLookupError, Half, with_graph};
 
 /// The canonical half of an edge: its owner, label, other end and slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,40 +59,29 @@ pub(crate) fn canonical_from_counterpart(
     canonical.into()
 }
 
-/// The canonical half of the live edge `occurrence` names.
+/// Whether an edge is at `half`.
+fn holds(half: Half) -> bool {
+    with_graph(|graph| Group::read(graph, half.owner, half.bucket, half.other).len() > half.rank)
+}
+
+/// The canonical half of the edge `occurrence` names.
 pub(crate) fn canonical_of(
     occurrence: CanonicalEdgeOccurrence,
 ) -> Result<CanonicalHalf, CounterpartLookupError> {
-    let half = edge_ref(occurrence);
-    with_graph(|graph| {
-        let map =
-            |error| CounterpartLookupError::ReadFailed(TopologyError::from_store(graph, error));
-        let Some(target) = graph.other_end(half).map_err(map)? else {
-            return Err(CounterpartLookupError::SourceNotFound(occurrence));
-        };
-        if half.is_canonical(target) {
-            return Ok(occurrence.into());
-        }
-        let other = graph
-            .counterpart(half)
-            .map_err(map)?
-            .ok_or(CounterpartLookupError::SourceNotFound(occurrence))?;
-        Ok(occurrence_of(other, half.node()).into())
-    })
+    let half = Half::of(occurrence);
+    if !holds(half) {
+        return Err(CounterpartLookupError::SourceNotFound(occurrence));
+    }
+    Ok(half.canonical().occurrence().into())
 }
 
-/// The other half of the live edge `occurrence` names (itself for an undirected self-loop).
+/// The other half of the edge `occurrence` names (itself for an undirected self-loop).
 pub(crate) fn counterpart_of(
     occurrence: CanonicalEdgeOccurrence,
 ) -> Result<CanonicalEdgeOccurrence, CounterpartLookupError> {
-    let half = edge_ref(occurrence);
-    with_graph(|graph| {
-        graph
-            .counterpart(half)
-            .map_err(|error| {
-                CounterpartLookupError::ReadFailed(TopologyError::from_store(graph, error))
-            })?
-            .map(|other| occurrence_of(other, half.node()))
-            .ok_or(CounterpartLookupError::SourceNotFound(occurrence))
-    })
+    let half = Half::of(occurrence);
+    if !holds(half) {
+        return Err(CounterpartLookupError::SourceNotFound(occurrence));
+    }
+    Ok(half.counterpart().occurrence())
 }

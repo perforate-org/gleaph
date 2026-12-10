@@ -3,7 +3,7 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::BTreeSet;
 
-use gleaph_graph_kernel::entry::{Edge, EdgeLabelId};
+use gleaph_graph_kernel::entry::EdgeLabelId;
 use leaph_gql::types::{LabelExpr, matches_edge_label};
 
 use super::super::bindings::EdgeBinding;
@@ -26,18 +26,6 @@ pub(crate) fn edge_binding_matches_label_expr(
     binding: &EdgeBinding,
 ) -> bool {
     edge_wire_label_matches_label_expr(execution, label_expr, binding.handle.label_id)
-}
-
-pub(crate) fn edge_matches_label_expr(
-    execution: &GqlExecutionContext,
-    label_expr: &LabelExpr,
-    edge: &Edge,
-) -> bool {
-    edge_wire_label_matches_label_expr(
-        execution,
-        label_expr,
-        TaggedEdgeLabelId::from_raw(edge.label_id),
-    )
 }
 
 /// Distinct catalog edge labels named in `expr` when per-label index/inline-property-bytes/vector fusion applies.

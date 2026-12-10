@@ -18,7 +18,7 @@ pub use edge::{Edge, EdgeMeta, EdgeSlotIndex};
 pub use edge_inline_property::{
     DecodedEdgeInlinePropertyBytes, EdgeInlinePropertyBytes, EdgeInlinePropertyEncoding,
     EdgeInlinePropertyProfile, EdgeInlinePropertyProfileError, MAX_EDGE_INLINE_PROPERTY_BYTES,
-    PreparedEdgeInlinePropertyBytesDecoder, decode_edge_inline_property,
+    MAX_VERTEX_COLUMN_BYTES, PreparedEdgeInlinePropertyBytesDecoder, decode_edge_inline_property,
 };
 pub use edge_order::{EdgeOrder, EdgeOrientation};
 pub use vertex_id::VertexId;

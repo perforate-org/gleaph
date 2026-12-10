@@ -116,17 +116,21 @@ impl GraphStore {
         .map_err(|detail| GraphStoreError::FederatedExpandPayload { detail })
         .unwrap_or_else(trap_post_fence_commit);
         self.commit_clear_edge_sidecars_at_canonical(canonical);
-        // One call removes both halves and moves no other edge; a bucket it leaves as sparse as
-        // it is full is listed for compaction, which the drain below may take (ADR 0136).
-        let removed = crate::facade::topology::change::remove_edge(
+        // One call removes both halves; the edge's later parallel edges take the ranks below
+        // theirs, and their sidecars follow.
+        let moves = crate::facade::topology::change::remove_edge(
             canonical.occurrence(EdgeOrientation::Forward),
         )
         .map_err(GraphStoreError::from)
-        .unwrap_or_else(trap_post_fence_commit);
-        assert!(
-            removed,
-            "edge resolved live at fence plan must remain removable within the same message"
-        );
+        .unwrap_or_else(trap_post_fence_commit)
+        .unwrap_or_else(|| {
+            trap_post_fence_commit(GraphStoreError::EdgeNotFound {
+                owner_vertex_id: canonical.owner_vertex_id,
+                label_id: canonical.label_id,
+                slot_index: canonical.slot_index.raw(),
+            })
+        });
+        Self::apply_slot_moves(moves, mutation_id).unwrap_or_else(trap_post_fence_commit);
         self.drain_deferred_maintenance()
             .unwrap_or_else(trap_post_fence_commit);
         Ok(())

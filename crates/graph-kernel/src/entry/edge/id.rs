@@ -1,7 +1,7 @@
 //! An edge's position within its bucket.
 
 /// The position of an edge half within its `(owner, label, direction)` bucket: stable until the
-/// bucket is compacted, which reports every move (ADR 0136). Orientation is carried
+/// bucket is compacted, which reports every move (ADR 0160). Orientation is carried
 /// by the surrounding occurrence.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]

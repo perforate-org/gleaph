@@ -77,6 +77,10 @@ impl From<EdgeInlinePropertyProfileError> for EdgeInlinePropertyBytesScalarCodec
                 expected: 0,
                 actual: 0,
             },
+            EdgeInlinePropertyProfileError::TooWide { width } => Self::WidthMismatch {
+                expected: gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES,
+                actual: usize::from(width),
+            },
         }
     }
 }
@@ -561,23 +565,14 @@ mod tests {
     }
 
     #[test]
-    fn fixed_requires_exact_byte_length() {
+    fn fixed_wider_than_a_row_is_refused() {
         let p32 = profile(EdgeInlinePropertyEncoding::RawFixed32, 32);
-        let bytes = vec![0u8; 32];
         assert_eq!(
-            encode_edge_inline_property_scalar(&p32, &Value::Bytes(bytes.clone())).expect("encode"),
-            bytes
-        );
-
-        let p64 = profile(EdgeInlinePropertyEncoding::RawFixed64, 64);
-        assert_eq!(
-            encode_edge_inline_property_scalar(&p64, &Value::Bytes(vec![0u8; 31])),
-            Err(
-                EdgeInlinePropertyBytesScalarCodecError::FixedByteLengthMismatch {
-                    expected: 64,
-                    actual: 31,
-                }
-            )
+            encode_edge_inline_property_scalar(&p32, &Value::Bytes(vec![0u8; 32])),
+            Err(EdgeInlinePropertyBytesScalarCodecError::WidthMismatch {
+                expected: gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES,
+                actual: 32,
+            })
         );
     }
 

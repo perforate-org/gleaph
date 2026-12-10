@@ -910,12 +910,12 @@ fn delete_valued_directed_edge_by_handle_removes_reverse_counterpart() {
 }
 
 #[test]
-fn directed_reverse_counterpart_does_not_require_matching_slot_index() {
+fn directed_reverse_counterpart_has_the_forward_rank() {
     let store = GraphStore::new();
     let source = store.insert_vertex().expect("source");
     let target = store.insert_vertex().expect("target");
     let other_source = store.insert_vertex().expect("other source");
-    let label_id = crate::test_labels::edge_label_id_for_name("DirectedCounterpartSlotSkew");
+    let label_id = crate::test_labels::edge_label_id_for_name("DirectedCounterpartRank");
     install_w2_inline_property_profile(label_id);
 
     store
@@ -935,10 +935,10 @@ fn directed_reverse_counterpart_does_not_require_matching_slot_index() {
         .find_first_reverse_handle(target, wire_label, |edge| edge.neighbor_vid() == source)
         .expect("reverse lookup")
         .expect("reverse edge");
-    assert_ne!(
+    assert_eq!(
         reverse.slot_index.raw(),
         canonical.slot_index.raw(),
-        "test setup should force forward/reverse slot skew"
+        "both halves of an edge have its rank"
     );
     assert_eq!(store.canonical_reverse_in_edge_handle(reverse), canonical);
 
@@ -1558,12 +1558,12 @@ fn edge_property_counterpart_scan_fails_closed_on_missing_source() -> Result<(),
         )
         .expect("set");
 
-    // Remove the edge in the store alone, leaving its sidecar row behind: a hole.
-    assert!(
+    // Remove the edge in the store alone, leaving its sidecar row behind.
+    let moves =
         crate::facade::topology::change::remove_edge(forward.occurrence(EdgeOrientation::Forward))
-            .expect("remove edge"),
-        "edge existed"
-    );
+            .expect("remove edge")
+            .expect("edge existed");
+    assert!(moves.into_parts().1.is_empty(), "no parallel edge moved");
 
     let err = store
         .edge_property(forward.occurrence(EdgeOrientation::Forward), property)
@@ -1600,94 +1600,6 @@ fn edge_property_write_fails_before_mutation_on_missing_source() -> Result<(), G
     assert!(repeated.is_err(), "repeated lookup must remain failed");
     assert_eq!(format!("{:?}", repeated.unwrap_err()), format!("{:?}", err));
     Ok(())
-}
-
-#[test]
-fn unordered_default_reuses_tombstoned_slot() {
-    let store = GraphStore::new();
-    let source = store.insert_vertex().expect("source");
-    let targets: Vec<_> = (0..4)
-        .map(|_| store.insert_vertex().expect("target"))
-        .collect();
-    // No execution-resolved labels: undeclared labels resolve to the Unordered default (ADR 0052),
-    // which places an insert in the first hole after the last live edge to the same neighbour (none
-    // here), else after every position (ADR 0136).
-    let handles: Vec<_> = targets[..3]
-        .iter()
-        .map(|&target| {
-            store
-                .insert_directed_edge(source, target, None)
-                .expect("edge")
-        })
-        .collect();
-    assert_eq!(
-        handles
-            .iter()
-            .map(|h| h.slot_index.raw())
-            .collect::<Vec<_>>(),
-        [0, 1, 2]
-    );
-    store
-        .delete_edge_by_handle(handles[1])
-        .expect("delete middle");
-    let reused = store
-        .insert_directed_edge(source, targets[3], None)
-        .expect("reused");
-    assert_eq!(
-        reused.slot_index.raw(),
-        1,
-        "Unordered default must reuse the hole before appending"
-    );
-    assert_eq!(store.directed_out_edges(source).expect("out").len(), 3);
-}
-
-fn resolved_insertion_policy_preserves_append_order() {
-    use gleaph_graph_kernel::plan_exec::{
-        EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedLabelTable,
-    };
-    let store = GraphStore::new();
-    let source = store.insert_vertex().expect("source");
-    let target = store.insert_vertex().expect("target");
-    let label_id = crate::test_labels::edge_label_id_for_name("OrderedInsertionBoundary");
-    let resolved = ResolvedLabelTable {
-        vertex: vec![],
-        edge: vec![
-            ResolvedEdgeLabel::new(
-                "OrderedInsertionBoundary".to_string(),
-                label_id,
-                gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
-            )
-            .with_ordering(EdgeOrderingPolicy::Insertion),
-        ],
-    };
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
-        gleaph_graph_kernel::name_index::LabelIndex::try_from(resolved).expect("labels"),
-    ));
-    let first = store
-        .insert_directed_edge(source, target, Some(label_id))
-        .expect("first");
-    let second = store
-        .insert_directed_edge(source, target, Some(label_id))
-        .expect("second");
-    let third = store
-        .insert_directed_edge(source, target, Some(label_id))
-        .expect("third");
-    assert_eq!(first.slot_index.raw(), 0);
-    assert_eq!(second.slot_index.raw(), 1);
-    assert_eq!(third.slot_index.raw(), 2);
-    store
-        .finalize_bulk_ingest(&BulkIngestFinalizeSpec {
-            forward_vertices: vec![source],
-            reverse_vertices: vec![target],
-        })
-        .expect("fold log to slab");
-    store.delete_edge_by_handle(second).expect("delete middle");
-    // Insertion placement appends past the interior tombstone (ADR 0052).
-    let appended = store
-        .insert_directed_edge(source, target, Some(label_id))
-        .expect("appended");
-    assert_eq!(appended.slot_index.raw(), 3);
-    crate::edge_inline_property_schema::set_execution_resolved_labels(None);
 }
 
 // --- GAP-2026-07-29-004: inline index old-key/new-key posting transitions ---
@@ -1834,7 +1746,7 @@ fn updating_indexed_inline_struct_leaf_replaces_only_that_leaf_posting() {
     let (store, _scalar_label, property, _scalar_edge, _scalar_catalog) =
         inline_scalar_posting_fixture(110, 15, 915, "");
     // The struct projection is another label's profile: two F32 leaves at offsets 0 and 4. A
-    // label keeps its inline width once it has one (ADR 0136).
+    // label keeps its inline width once it has one (ADR 0160).
     let label = EdgeLabelId::from_raw(16);
     use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding as Encoding;
     crate::test_labels::install_test_edge_inline_property_profile(
@@ -2075,167 +1987,219 @@ fn bulk_vertex_insert_derives_text_ops_when_catalog_installed() {
     crate::index::text_pending::clear_pending();
 }
 
-/// The work list's compaction (ADR 0136): a removal that leaves a bucket with as many
-/// holes as live edges lists it, and a drain compacts it, moving each surviving canonical half's
-/// inline value, sidecar properties and index postings with it.
-mod compaction {
-    use super::*;
-    use crate::facade::store::MaintenanceBudget;
-
-    const UNLIMITED: MaintenanceBudget = MaintenanceBudget {
-        max_instructions: 0,
-        reserve_instructions: 0,
-        max_steps: None,
-    };
-
-    fn out_slots(store: &GraphStore, source: VertexId) -> Vec<(u32, VertexId, Vec<u8>)> {
+/// An export window over a bucket reports where it stopped, so the caller resumes there: nothing
+/// for a vertex without the bucket, the next edge while more follow, and exhaustion at its end.
+#[test]
+fn out_edge_window_reports_where_it_stopped() {
+    use crate::facade::topology::read::EdgeCursor;
+    let store = GraphStore::new();
+    let owner = store.insert_vertex().expect("owner");
+    let empty = store.insert_vertex().expect("empty");
+    let label = crate::test_labels::edge_label_id_for_name("ExportWindow");
+    let mut targets = Vec::new();
+    for _ in 0..2 {
+        let target = store.insert_vertex().expect("target");
+        targets.push(u32::from(target));
         store
-            .directed_out_edges(source)
-            .expect("out edges")
-            .into_iter()
-            .map(|edge| {
-                (
-                    edge.edge_slot_index.raw(),
-                    edge.neighbor_vid(),
-                    edge.edge_inline_property_bytes().to_vec(),
-                )
-            })
-            .collect()
+            .insert_directed_edge(owner, target, Some(label))
+            .expect("edge");
     }
-
-    #[test]
-    fn a_sparse_bucket_is_listed_and_a_drain_compacts_it() {
-        let store = GraphStore::new();
-        let source = store.insert_vertex().expect("source");
-        let targets: Vec<_> = (0..3)
-            .map(|_| store.insert_vertex().expect("target"))
-            .collect();
-        let label = crate::test_labels::edge_label_id_for_name("ListedCompaction");
-        install_w2_inline_property_profile(label);
-        let handles: Vec<_> = targets
-            .iter()
-            .enumerate()
-            .map(|(value, &target)| {
-                store
-                    .insert_directed_edge_with_inline_property_bytes(
-                        source,
-                        target,
-                        Some(label),
-                        &(value as u16 + 10).to_le_bytes(),
-                    )
-                    .expect("insert")
-            })
-            .collect();
-        assert_eq!(store.maintenance_queue_len(), 0, "inserts list nothing");
-
-        // One hole beside two live edges does not list the source's out bucket; the first
-        // target's in bucket, emptied, is compacted at once, which drops it.
-        assert!(
-            crate::facade::topology::change::remove_edge(
-                handles[0].occurrence(EdgeOrientation::Forward)
+    // A parallel edge to the second target: rank 1.
+    store
+        .insert_directed_edge(owner, VertexId::from(targets[1]), Some(label))
+        .expect("parallel edge");
+    let window = |vertex, start, limit| {
+        let mut seen = Vec::new();
+        let cursor = store
+            .visit_out_edge_window_from(
+                vertex,
+                label,
+                EdgeDirectedness::Directed,
+                start,
+                limit,
+                |edge| seen.push((u32::from(edge.neighbor_vid()), edge.edge_slot_index.raw())),
             )
-            .expect("remove")
-        );
-        assert_eq!(
-            store.maintenance_queue_len(),
-            0,
-            "an emptied bucket is compacted, not listed"
-        );
-        // Two holes beside one live edge: the source's out bucket is listed; the second
-        // target's emptied in bucket is compacted at once.
-        assert!(
-            crate::facade::topology::change::remove_edge(
-                handles[1].occurrence(EdgeOrientation::Forward)
-            )
-            .expect("remove")
-        );
-        assert_eq!(store.maintenance_queue_len(), 1, "sparse out bucket listed");
-        assert_eq!(
-            out_slots(&store, source),
-            vec![(2, targets[2], 12u16.to_le_bytes().to_vec())],
-            "a removal moves nothing"
-        );
+            .expect("window");
+        (cursor, seen)
+    };
+    let at = |target, rank| EdgeCursor { target, rank };
+    let start = EdgeCursor::default();
+    assert_eq!(
+        window(empty, start, 16),
+        ((start, true), vec![]),
+        "no bucket: nothing read"
+    );
+    assert_eq!(
+        window(owner, start, 2),
+        (
+            (at(targets[1], 1), false),
+            vec![(targets[0], 0), (targets[1], 0)]
+        ),
+        "more follow: the next is the parallel edge"
+    );
+    assert_eq!(
+        window(owner, at(targets[1], 1), 16).1,
+        vec![(targets[1], 1)],
+        "resumes at the parallel edge"
+    );
+    assert!(
+        window(owner, at(targets[1], 1), 16).0.1,
+        "exhausted at its end"
+    );
+}
 
-        let report = store.run_maintenance_best_effort(UNLIMITED).expect("drain");
-        assert_eq!(report.remaining_queue_len, 0);
-        assert!(report.processed_work_items > 0);
-        assert_eq!(
-            out_slots(&store, source),
-            vec![(0, targets[2], 12u16.to_le_bytes().to_vec())],
-            "the survivor moved to the first position with its value"
-        );
-        assert_eq!(
-            store.directed_in_edges(targets[2]).expect("in edges").len(),
-            1,
-            "the survivor's other half is still paired"
-        );
-    }
+/// Rank shifts (A7c): an edge is (owner, label, target, rank), its rank its place among the
+/// parallel edges to the same target by value. A change that moves the ranks of other parallel
+/// edges carries their sidecar properties and index postings to the new ranks.
+mod rank_shifts {
+    use super::*;
 
-    #[test]
-    fn compaction_moves_values_and_property_sidecars_with_their_edges() {
-        let store = GraphStore::new();
+    const W2: u16 = 2;
+
+    fn parallel(
+        store: &GraphStore,
+        name: &str,
+        values: &[u16],
+    ) -> (VertexId, VertexId, Vec<EdgeHandle>, PropertyId) {
         let source = store.insert_vertex().expect("source");
-        let targets: Vec<_> = (0..4)
-            .map(|_| store.insert_vertex().expect("target"))
-            .collect();
-        let label = crate::test_labels::edge_label_id_for_name("CompactionCarriesSidecars");
+        let target = store.insert_vertex().expect("target");
+        let label = crate::test_labels::edge_label_id_for_name(name);
         install_w2_inline_property_profile(label);
         let property = store.get_or_insert_property_id("marker").expect("property");
-        let handles: Vec<_> = targets
+        let handles = values
             .iter()
-            .enumerate()
-            .map(|(index, &target)| {
+            .map(|&value| {
                 let handle = store
                     .insert_directed_edge_with_inline_property_bytes(
                         source,
                         target,
                         Some(label),
-                        &(index as u16 + 1).to_le_bytes(),
+                        &value.to_le_bytes(),
                     )
                     .expect("insert");
                 store
                     .set_edge_property(
                         handle.occurrence(EdgeOrientation::Forward),
                         property,
-                        Value::Int64(index as i64 + 100),
+                        Value::Int64(i64::from(value) + 100),
                     )
                     .expect("set property");
                 handle
             })
             .collect();
+        (source, target, handles, property)
+    }
 
-        // Deleting two of four leaves two holes beside two live edges; the delete message
-        // drains the listed compaction (native builds drain fully).
-        store.delete_edge_by_handle(handles[0]).expect("delete 0");
-        store.delete_edge_by_handle(handles[2]).expect("delete 2");
-        assert_eq!(store.maintenance_queue_len(), 0, "drained in the message");
-
-        assert_eq!(
-            out_slots(&store, source),
-            vec![
-                (0, targets[1], 2u16.to_le_bytes().to_vec()),
-                (1, targets[3], 4u16.to_le_bytes().to_vec()),
-            ],
-            "survivors keep their order and values at the packed positions"
-        );
-        let wire_label = handles[0].label_id;
-        for (slot, target, expected) in [(0u32, targets[1], 101i64), (1, targets[3], 103)] {
-            assert_eq!(
-                store
+    /// Each rank's value and the marker property found at that rank, in rank order.
+    fn ranked(
+        store: &GraphStore,
+        source: VertexId,
+        target: VertexId,
+        label: gleaph_graph_kernel::entry::TaggedEdgeLabelId,
+        property: PropertyId,
+    ) -> Vec<(u32, u16, Option<Value>)> {
+        store
+            .directed_out_edges(source)
+            .expect("out edges")
+            .into_iter()
+            .filter(|edge| edge.neighbor_vid() == target)
+            .map(|edge| {
+                let rank = edge.edge_slot_index.raw();
+                let bytes = edge.edge_inline_property_bytes();
+                assert_eq!(bytes.len(), usize::from(W2));
+                let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+                let marker = store
                     .edge_property(
-                        EdgeHandle::at_slot(source, wire_label, VertexRef::local(target), slot)
+                        EdgeHandle::at_slot(source, label, VertexRef::local(target), rank)
                             .occurrence(EdgeOrientation::Forward),
                         property,
                     )
-                    .expect("read property"),
-                Some(Value::Int64(expected)),
-                "the sidecar property moved with its edge to slot {slot}"
-            );
-        }
+                    .expect("read property");
+                (rank, value, marker)
+            })
+            .collect()
+    }
+
+    fn marked(rank: u32, value: u16) -> (u32, u16, Option<Value>) {
+        (rank, value, Some(Value::Int64(i64::from(value) + 100)))
     }
 
     #[test]
-    fn compaction_rekeys_inline_scalar_index_postings_to_the_new_slot() {
+    fn parallel_edges_rank_by_value() {
+        let store = GraphStore::new();
+        let (source, target, handles, property) = parallel(&store, "RankByValue", &[30, 10, 20]);
+        assert_eq!(
+            handles
+                .iter()
+                .map(|h| h.slot_index.raw())
+                .collect::<Vec<_>>(),
+            [0, 0, 1],
+            "each insert's rank among the edges then present"
+        );
+        assert_eq!(
+            ranked(&store, source, target, handles[0].label_id, property),
+            [marked(0, 10), marked(1, 20), marked(2, 30)],
+            "earlier edges moved up with their properties"
+        );
+    }
+
+    #[test]
+    fn a_removal_moves_the_later_ranks_down_with_their_properties() {
+        let store = GraphStore::new();
+        let (source, target, handles, property) = parallel(&store, "RankRemoval", &[1, 2, 3, 4]);
+        let label = handles[0].label_id;
+        store.delete_edge_by_handle(handles[0]).expect("delete 1");
+        // The edge of value 3 is at rank 1 now.
+        store
+            .delete_edge_by_handle(EdgeHandle::at_slot(
+                source,
+                label,
+                VertexRef::local(target),
+                1,
+            ))
+            .expect("delete 3");
+        assert_eq!(
+            ranked(&store, source, target, label, property),
+            [marked(0, 2), marked(1, 4)]
+        );
+        assert_eq!(
+            store.directed_in_edges(target).expect("in edges").len(),
+            2,
+            "both halves went"
+        );
+    }
+
+    #[test]
+    fn a_new_value_moves_its_edge_to_its_rank_with_its_properties() {
+        let store = GraphStore::new();
+        let (source, target, handles, property) = parallel(&store, "RankRewrite", &[1, 2, 3]);
+        let label = handles[0].label_id;
+        store
+            .update_edge_inline_property_at_handle(handles[0], &9u16.to_le_bytes())
+            .expect("rewrite 1 to 9");
+        let after = ranked(&store, source, target, label, property);
+        assert_eq!(after[0], marked(0, 2));
+        assert_eq!(after[1], marked(1, 3));
+        assert_eq!(
+            after[2],
+            (2, 9, Some(Value::Int64(101))),
+            "the rewritten edge kept its own property"
+        );
+        // Back down to the front.
+        store
+            .update_edge_inline_property_at_handle(
+                EdgeHandle::at_slot(source, label, VertexRef::local(target), 2),
+                &0u16.to_le_bytes(),
+            )
+            .expect("rewrite 9 to 0");
+        assert_eq!(
+            ranked(&store, source, target, label, property),
+            [(0, 0, Some(Value::Int64(101))), marked(1, 2), marked(2, 3)]
+        );
+    }
+
+    #[test]
+    fn a_rank_shift_rekeys_inline_scalar_index_postings() {
         use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
         use gleaph_graph_kernel::federation::ShardId;
         use gleaph_graph_kernel::index::{IndexedEdgeMembership, IndexedPropertyCatalog};
@@ -2252,8 +2216,8 @@ mod compaction {
             .expect("configure index routing");
         crate::index::edge_pending::clear_pending();
 
-        let label = EdgeLabelId::from_raw(11);
-        let property = PropertyId::from_raw(911);
+        let label = EdgeLabelId::from_raw(12);
+        let property = PropertyId::from_raw(912);
         crate::test_labels::install_test_edge_inline_property_profile(
             label,
             EdgeInlinePropertyProfile {
@@ -2264,7 +2228,7 @@ mod compaction {
         crate::test_labels::install_test_edge_inline_property(label, property);
         let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
             edge_indexes: vec![IndexedEdgeMembership {
-                physical_index_id: gleaph_graph_kernel::index::PhysicalIndexId::new(106)
+                physical_index_id: gleaph_graph_kernel::index::PhysicalIndexId::new(107)
                     .expect("test physical id"),
                 catalog_epoch: 1,
                 phase: gleaph_graph_kernel::index::IndexMaintenancePhase::Active,
@@ -2277,12 +2241,11 @@ mod compaction {
         });
 
         let source = store.insert_vertex().expect("source");
-        let first = store.insert_vertex().expect("first");
-        let second = store.insert_vertex().expect("second");
-        let first_edge = store
+        let target = store.insert_vertex().expect("target");
+        let first = store
             .insert_directed_edge_with_inline_property_bytes(
                 source,
-                first,
+                target,
                 Some(label),
                 &1.5f32.to_le_bytes(),
             )
@@ -2290,230 +2253,51 @@ mod compaction {
         store
             .insert_directed_edge_with_inline_property_bytes(
                 source,
-                second,
+                target,
                 Some(label),
                 &2.5f32.to_le_bytes(),
             )
             .expect("second edge");
         crate::index::edge_pending::take_pending(); // swallow insert postings
 
-        // One hole beside one live edge: the delete lists the bucket and its drain moves the
-        // 2.5 edge from slot 1 to slot 0.
-        store
-            .delete_edge_by_handle(first_edge)
-            .expect("delete first");
+        // Removing the 1.5 edge moves the 2.5 edge from rank 1 to rank 0.
+        store.delete_edge_by_handle(first).expect("delete first");
         let wire = label.pack(EdgeDirectedness::Directed).raw();
         let pending = crate::index::edge_pending::take_pending();
-        let removed_at_1 = pending.iter().any(|op| {
-            matches!(op, crate::index::edge_pending::PendingEdgePostingOp::Remove {
-                property_id, slot_index, label_id, ..
-            } if *property_id == property.raw() && *slot_index == 1 && *label_id == wire)
-        });
-        let inserted_at_0 = pending.iter().any(|op| {
-            matches!(op, crate::index::edge_pending::PendingEdgePostingOp::Insert {
-                property_id, slot_index, label_id, ..
-            } if *property_id == property.raw() && *slot_index == 0 && *label_id == wire)
-        });
+        let at = |insert: bool, rank: u32| {
+            pending.iter().any(|op| match op {
+                crate::index::edge_pending::PendingEdgePostingOp::Insert {
+                    property_id,
+                    slot_index,
+                    label_id,
+                    ..
+                } => {
+                    insert
+                        && *property_id == property.raw()
+                        && *slot_index == rank
+                        && *label_id == wire
+                }
+                crate::index::edge_pending::PendingEdgePostingOp::Remove {
+                    property_id,
+                    slot_index,
+                    label_id,
+                    ..
+                } => {
+                    !insert
+                        && *property_id == property.raw()
+                        && *slot_index == rank
+                        && *label_id == wire
+                }
+            })
+        };
         assert!(
-            removed_at_1,
-            "rekey must remove the inline-scalar posting at the old slot: {pending:?}"
+            at(false, 1),
+            "the posting at the old rank goes: {pending:?}"
         );
         assert!(
-            inserted_at_0,
-            "rekey must insert the inline-scalar posting at the new slot: {pending:?}"
+            at(true, 0),
+            "the posting at the new rank comes: {pending:?}"
         );
         store.set_federation_routing(None).expect("clear routing");
     }
-
-    #[test]
-    fn incoming_side_compaction_leaves_canonical_sidecars_in_place() {
-        let store = GraphStore::new();
-        let first = store.insert_vertex().expect("first");
-        let second = store.insert_vertex().expect("second");
-        let target = store.insert_vertex().expect("target");
-        let label = crate::test_labels::edge_label_id_for_name("IncomingCompaction");
-        let property = store.get_or_insert_property_id("marker").expect("property");
-        let doomed = store
-            .insert_directed_edge(first, target, Some(label))
-            .expect("first edge");
-        let kept = store
-            .insert_directed_edge(second, target, Some(label))
-            .expect("second edge");
-        store
-            .set_edge_property(
-                kept.occurrence(EdgeOrientation::Forward),
-                property,
-                Value::Int64(7),
-            )
-            .expect("set property");
-
-        // The target's in bucket is left with one hole and one live half and is compacted; the
-        // half that moves there is not canonical, so no sidecar is re-keyed.
-        store.delete_edge_by_handle(doomed).expect("delete");
-        assert_eq!(store.maintenance_queue_len(), 0);
-        let in_edges = store.directed_in_edges(target).expect("in edges");
-        assert_eq!(in_edges.len(), 1);
-        assert_eq!(in_edges[0].neighbor_vid(), second);
-        assert_eq!(
-            in_edges[0].edge_slot_index.raw(),
-            0,
-            "in half packed to slot 0"
-        );
-        assert_eq!(
-            store
-                .edge_property(kept.occurrence(EdgeOrientation::Forward), property)
-                .expect("read"),
-            Some(Value::Int64(7)),
-            "the canonical half did not move"
-        );
-        assert_eq!(
-            store
-                .counterpart_edge_occurrence(kept.occurrence(EdgeOrientation::Forward))
-                .expect("counterpart")
-                .slot_index
-                .raw(),
-            0,
-            "the counterpart is found at its new position"
-        );
-    }
-
-    /// A compaction step of an indexed label reaches the index as one move per moved posting:
-    /// its value read once at the new slot, sent once.
-    #[test]
-    fn compacting_an_indexed_label_sends_one_move_per_moved_posting() {
-        use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
-        use gleaph_graph_kernel::index::IndexPostingMutation;
-        let store = GraphStore::new();
-        store
-            .set_federation_routing(Some(crate::facade::FederationRouting {
-                router_canister: candid::Principal::management_canister(),
-                index_canister: candid::Principal::management_canister(),
-                shard_id: gleaph_graph_kernel::federation::ShardId::new(0),
-                vector_canister: None,
-                text_targets: Default::default(),
-            }))
-            .expect("configure index routing");
-        let label = EdgeLabelId::from_raw(41);
-        let property = PropertyId::from_raw(941);
-        crate::test_labels::install_test_edge_inline_property_profile(
-            label,
-            EdgeInlinePropertyProfile {
-                byte_width: 8,
-                encoding: EdgeInlinePropertyEncoding::RawU64,
-            },
-        );
-        crate::test_labels::install_test_edge_inline_property(label, property);
-        let _catalog = inline_posting_test_catalog(141, label.raw(), property.raw(), "");
-        let source = store.insert_vertex().expect("source");
-        let handles: Vec<_> = (0..8u64)
-            .map(|value| {
-                let target = store.insert_vertex().expect("target");
-                store
-                    .insert_directed_edge_with_inline_property_bytes(
-                        source,
-                        target,
-                        Some(label),
-                        &value.to_le_bytes(),
-                    )
-                    .expect("edge")
-            })
-            .collect();
-        // Each edge's posting as its insert sent it, by slot.
-        let inserted: BTreeMap<u32, Vec<u8>> = crate::index::edge_pending::take_pending()
-            .into_iter()
-            .filter_map(|op| match op {
-                crate::index::edge_pending::PendingEdgePostingOp::Insert {
-                    slot_index,
-                    payload_bytes,
-                    ..
-                } => Some((slot_index, payload_bytes)),
-                crate::index::edge_pending::PendingEdgePostingOp::Remove { .. } => None,
-            })
-            .collect();
-        assert_eq!(inserted.len(), 8, "every insert posts its value");
-        // Remove the first half in the store alone: the bucket is listed, nothing moved yet.
-        for handle in &handles[..4] {
-            assert!(
-                crate::facade::topology::change::remove_edge(
-                    handle.occurrence(EdgeOrientation::Forward)
-                )
-                .expect("remove")
-            );
-        }
-        crate::index::edge_pending::clear_pending();
-
-        let report = store.run_maintenance_best_effort(UNLIMITED).expect("drain");
-        assert!(report.processed_work_items > 0);
-        let pending = crate::index::edge_pending::take_pending();
-        let mutations = crate::index::edge_pending::to_index_mutations(&pending).expect("Active");
-        let moves: Vec<(u32, u32, Vec<u8>)> = mutations
-            .into_iter()
-            .map(|(mutation, _)| match mutation {
-                IndexPostingMutation::EdgePropertyMove {
-                    from_slot,
-                    to_slot,
-                    value,
-                    ..
-                } => (from_slot, to_slot, value),
-                other => panic!("a moved posting sent as {other:?}"),
-            })
-            .collect();
-        assert_eq!(
-            moves
-                .iter()
-                .map(|(from, to, _)| (*from, *to))
-                .collect::<Vec<_>>(),
-            [(4, 0), (5, 1), (6, 2), (7, 3)],
-            "each surviving edge's posting moves with it"
-        );
-        for (from, _, value) in &moves {
-            assert_eq!(
-                Some(value),
-                inserted.get(from),
-                "slot {from} keeps its value"
-            );
-        }
-    }
-}
-
-/// An export window over a bucket reports where it stopped, so the caller charges the positions
-/// it read: nothing for a vertex without the bucket, the bucket's positions once it is
-/// exhausted, and the window when more positions follow.
-#[test]
-fn out_edge_window_reports_the_positions_it_read() {
-    let store = GraphStore::new();
-    let owner = store.insert_vertex().expect("owner");
-    let empty = store.insert_vertex().expect("empty");
-    let label = crate::test_labels::edge_label_id_for_name("ExportWindow");
-    for _ in 0..3 {
-        let target = store.insert_vertex().expect("target");
-        store
-            .insert_directed_edge(owner, target, Some(label))
-            .expect("edge");
-    }
-    let window = |vertex, start, limit| {
-        let mut seen = Vec::new();
-        let cursor = store
-            .visit_out_edge_window_from_slot(
-                vertex,
-                label,
-                EdgeDirectedness::Directed,
-                start,
-                limit,
-                |edge| seen.push(edge.edge_slot_index.raw()),
-            )
-            .expect("window");
-        (cursor, seen)
-    };
-    assert_eq!(
-        window(empty, 0, 16),
-        ((0, true), vec![]),
-        "no bucket: nothing read"
-    );
-    assert_eq!(window(owner, 0, 2), ((2, false), vec![0, 1]), "more follow");
-    assert_eq!(
-        window(owner, 2, 16),
-        ((3, true), vec![2]),
-        "exhausted at its end"
-    );
 }

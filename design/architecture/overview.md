@@ -23,7 +23,7 @@ flowchart TB
 - **Graph shards** hold graph state and execute plans. They never accept arbitrary GQL from end users,
   only encoded plans from the Router (or from sibling shards for federation helpers). Vertex existence
   is decided here ([ADR 0017](../adr/0017-graph-vertex-existence-ssot.md)); the topology store is
-  `lara-graph` ([ADR 0136](../adr/0136-lara-graph-replaces-ic-stable-lara.md)).
+  `lara-next` ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)).
 - **Graph index**, **Vector** and **Text** canisters hold derived, optional state. A graph starts
   without them and they are activated on demand
   ([ADR 0054](../adr/0054-provisioned-logical-graph-topology-and-resource-activation.md)).

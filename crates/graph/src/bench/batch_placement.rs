@@ -503,10 +503,8 @@ fn bench_scalar_fan_in_128_width_0_message_drain() -> canbench_rs::BenchResult {
 /// One bucket's worth of edges from a single source, each carrying a fixed-width inline value.
 ///
 /// The regression shape for the per-delete cost (GAP-LARA-INLINE-DELETE-COST: 454 K instructions per edge at width 8,
-/// 128 rows, before values were slot-addressed), which should be flat in the bucket size. A delete leaves a hole and moves nothing; once a
-/// bucket holds as many holes as live edges, the delete's message compacts it (ADR 0136), which moves the
-/// edges after the holes. The edges are deleted from the back so that every handle stays valid: compaction then finds
-/// the live edges already packed at the front and only drops the trailing holes.
+/// 128 rows, before values were slot-addressed), which should be flat in the bucket size. Each edge goes to its own
+/// target, so it is rank 0 among its parallel edges and a delete moves no other edge's rank.
 fn setup_single_bucket_inline_deletes(count: u32, width: u16) -> (GraphStore, Vec<EdgeHandle>) {
     let store = GraphStore::new();
     let label = label_id("BenchDeleteInline");

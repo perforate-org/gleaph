@@ -33,9 +33,7 @@ pub(crate) use super::bindings::EdgeBinding;
 pub(crate) use super::context::ExecuteCtx;
 pub(crate) use super::expand::{ExpandDst, execute_expand};
 pub(crate) use super::join::merge_rows;
-pub(crate) use super::{
-    EdgeSequenceOrder, edge_binding_for_expand, execute_plan_query, execute_plan_query_bindings,
-};
+pub(crate) use super::{edge_binding_for_expand, execute_plan_query, execute_plan_query_bindings};
 pub use crate::facade::EdgeHandle;
 pub use crate::facade::GraphStore;
 pub use crate::gql_execution_context::GqlExecutionContext;

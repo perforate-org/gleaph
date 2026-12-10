@@ -21,7 +21,7 @@ use super::{
 use crate::federation::{TraversalExpandSource, resolve_traversal_expand_source};
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::expand::{ExpandCommon, expand_common};
-use crate::plan::query::executor::{EdgeSequenceOrder, PlanBinding, edge_to_projected_record};
+use crate::plan::query::executor::{PlanBinding, edge_to_projected_record};
 use crate::plan::query::row::{Bound, PlanRow};
 
 fn var_len_path_contains_vertex(
@@ -216,7 +216,6 @@ pub(crate) fn collect_var_len_expand_rows(
                 execution,
                 src_id: current,
                 direction,
-                sequence_order: EdgeSequenceOrder::Ascending,
             },
             super::candidates::CandidateFilters {
                 indexed_edge_equality,

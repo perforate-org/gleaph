@@ -13,7 +13,7 @@ pub const EDGE_LABEL_CATALOG_MAX: u16 = 0x7FFF;
 /// A catalog edge label with its directedness: bit 15 set for a directed edge, the low 15 bits the
 /// catalog [`EdgeLabelId`]. It keys `EDGE_PROPERTIES`, postings, fences, wire formats and
 /// `GlobalEdgeId`; the store keeps label and direction apart, and `facade::topology` translates
-/// (ADR 0136). [`Ord`] follows the raw `u16`, so undirected keys sort first.
+/// (ADR 0160). [`Ord`] follows the raw `u16`, so undirected keys sort first.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TaggedEdgeLabelId(u16);

@@ -1,10 +1,8 @@
 //! Sidecar coordination: derived edge state cleared or moved across domains.
 
 use crate::facade::topology::TopologyError;
-use crate::facade::topology::change::EdgeSlotMove;
-use gleaph_graph_kernel::entry::{
-    EdgeOrder, EdgeOrientation, EdgeSlotIndex, PropertyId, TaggedEdgeLabelId, VertexId,
-};
+use crate::facade::topology::change::{EdgeSlotMove, PARKED};
+use gleaph_graph_kernel::entry::{EdgeOrientation, PropertyId, TaggedEdgeLabelId, VertexId};
 use gleaph_graph_kernel::plan_exec::MutationId;
 
 use super::GraphStore;
@@ -145,8 +143,8 @@ impl GraphStore {
         }
     }
 
-    /// Applies the canonical slot moves one compaction step made
-    /// ([`crate::facade::topology::work::WorkStep::Compacted`]), from the lowest old position.
+    /// Applies the rank shifts one change to an edge made among its parallel edges
+    /// ([`crate::facade::topology::change::SlotMoves`]), in their order.
     pub(super) fn apply_slot_moves(
         moves: crate::facade::topology::change::SlotMoves,
         mutation_id: MutationId,
@@ -218,8 +216,9 @@ impl GraphStore {
     }
 }
 
-/// The indexed inline values at each move's new slot, in the moves' order; `None` when no index
-/// takes `label`'s inline values.
+/// The indexed inline values of each moved edge, read at the rank it ends at, in the moves' order;
+/// `None` when no index takes `label`'s inline values. A move to the parked rank is the edge that
+/// takes the rank of the move from it.
 fn moved_inline_values(
     owner_vertex_id: VertexId,
     label: TaggedEdgeLabelId,
@@ -228,45 +227,31 @@ fn moved_inline_values(
     let Some(indexing) = InlineIndexing::of(label.raw()) else {
         return Ok(None);
     };
-    let slots: Vec<EdgeSlotIndex> = moves
+    let unparked = moves
         .iter()
-        .map(|moved| EdgeSlotIndex::from_raw(moved.new_slot_index))
-        .collect();
-    // Compaction moves edges toward the start in order, so the new slots ascend as the moves do,
-    // and the edges read at them come in the moves' order.
+        .find(|moved| moved.old_slot_index == PARKED)
+        .map(|moved| moved.new_slot_index);
     let mut values = Vec::with_capacity(moves.len());
-    let mut failed = None;
-    let mut next = moves.iter();
-    crate::facade::topology::read::read_slots(
-        owner_vertex_id,
-        EdgeOrientation::Forward,
-        label,
-        &slots,
-        EdgeOrder::Ascending,
-        |edge| {
-            // A move whose new slot holds no live edge has no inline values.
-            for moved in next.by_ref() {
-                if moved.new_slot_index == edge.edge_slot_index.raw() {
-                    match indexing.values(edge.edge_inline_property_bytes()) {
-                        Ok(found) => values.push(found),
-                        Err(detail) => {
-                            failed.get_or_insert(detail);
-                        }
-                    }
-                    break;
-                }
-                values.push(Vec::new());
-            }
-        },
-    )?;
-    if let Some(detail) = failed {
-        return Err(GraphStoreError::FederatedExpandPayload { detail });
+    for moved in moves {
+        let rank = if moved.new_slot_index == PARKED {
+            unparked.unwrap_or(PARKED)
+        } else {
+            moved.new_slot_index
+        };
+        let occurrence = EdgeHandle::at_slot(owner_vertex_id, label, moved.target, rank)
+            .occurrence(EdgeOrientation::Forward);
+        let found = match crate::facade::topology::read::edge_at(occurrence)? {
+            Some(edge) => indexing
+                .values(edge.edge_inline_property_bytes())
+                .map_err(|detail| GraphStoreError::FederatedExpandPayload { detail })?,
+            None => Vec::new(),
+        };
+        values.push(found);
     }
-    values.resize_with(moves.len(), Vec::new);
     Ok(Some(values))
 }
 
-/// What a compaction step's moves share: the memberships looked up so far, whether the
+/// What one change's moves share: the memberships looked up so far, whether the
 /// index-build fence has work, and the posting moves to queue together.
 struct MoveStep {
     memberships: EdgeMemberships,
@@ -335,12 +320,9 @@ mod tests {
     fn ordered_delete_move_batch_shifts_sidecars_without_overwrite() {
         let store = GraphStore::new();
         let owner = store.insert_vertex().expect("owner");
-        let targets = [
-            store.insert_vertex().expect("target 0"),
-            store.insert_vertex().expect("target 1"),
-            store.insert_vertex().expect("target 2"),
-        ];
-        let handles = targets.map(|target| {
+        // Three parallel edges: ranks 0, 1 and 2 of one group.
+        let target = store.insert_vertex().expect("target");
+        let handles = [target; 3].map(|target| {
             store
                 .insert_directed_edge(owner, target, None)
                 .expect("edge")

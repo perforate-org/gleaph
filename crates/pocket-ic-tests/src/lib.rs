@@ -479,13 +479,6 @@ pub struct E2eInsertDirectedEdgeWithPropertyArgs {
     pub value: i64,
 }
 
-/// Arguments of the graph canister's `e2e_enqueue_forward_compaction` hook.
-#[derive(CandidType, Clone, Debug)]
-pub struct E2eEnqueueForwardCompactionArgs {
-    /// Shard-local id of the vertex whose forward edge span is compacted.
-    pub local_vertex_id: u32,
-}
-
 /// Arguments of the graph canister's `e2e_set_edge_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eSetEdgePropertyArgs {
@@ -2497,22 +2490,8 @@ pub fn e2e_insert_undirected_edge_with_property(
     );
 }
 
-/// Enqueue forward-span compaction on `graph` and arm its maintenance timer
-/// without an inline drain (PocketIC E2E hook; see the graph canister handler).
-///
-/// Leaves a `CompactVertexEdgeSpan` work item in the shard's stable deferred
-/// queue so [`drain_maintenance_via_timer`] can drive the wasm async timer tick.
-pub fn e2e_enqueue_forward_compaction(env: &FederationEnv, graph: Principal, local_vertex_id: u32) {
-    let _: () = update_as_router(
-        env,
-        graph,
-        "e2e_enqueue_forward_compaction",
-        E2eEnqueueForwardCompactionArgs { local_vertex_id },
-    );
-}
-
-/// Delete the directed edge `source -> target` on `graph`, flushing the index
-/// posting removal, and leave a tombstone at its slot (PocketIC E2E hook).
+/// Delete the first (rank 0) directed edge `source -> target` on `graph`, flushing
+/// the index postings it removed and re-keyed (PocketIC E2E hook).
 pub fn e2e_delete_directed_edge_with_property(
     env: &FederationEnv,
     graph: Principal,

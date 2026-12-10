@@ -7,15 +7,14 @@
 //! delay from the just-finished pass via [`next_delay`], while a concurrent arm
 //! request forces a prompt successor when the pass's own report is empty.
 //!
-//! The queued work is physical reclamation, but `CompactVertexEdgeSpan`
-//! re-keys live edges (their `slot_index` changes), so a tick that touches an
-//! indexed edge must also re-key the corresponding index postings. The tick is
-//! therefore asynchronous (ADR 0023): it fetches the router-sourced indexed
-//! catalog, installs it ephemerally for the pass, runs the compaction, and
-//! flushes the postings the compaction observers enqueued — all in one tick. If
-//! the router catalog is unavailable the pass is deferred (retried at the floor
-//! delay) rather than run blind, which would re-key the store without re-keying
-//! the index and silently diverge the two.
+//! The queued work is a vertex's detach: each step removes a run of its edges,
+//! and a removed indexed edge's postings must go with it. The tick is therefore
+//! asynchronous (ADR 0023): it fetches the router-sourced indexed catalog,
+//! installs it ephemerally for the pass, runs the steps, and flushes the
+//! postings their observers enqueued — all in one tick. If the router catalog is
+//! unavailable the pass is deferred (retried at the floor delay) rather than run
+//! blind, which would change the store without the index and silently diverge
+//! the two.
 
 #[cfg(any(test, target_family = "wasm"))]
 use super::GraphStore;
@@ -195,18 +194,18 @@ async fn on_tick() {
     }
 }
 
-/// Fetches the catalog, runs one compaction pass under it, and flushes the
-/// postings it re-keyed. Returns the pass-derived reschedule delay; a concurrent
+/// Fetches the catalog, runs one maintenance pass under it, and flushes the
+/// postings it changed. Returns the pass-derived reschedule delay; a concurrent
 /// arm request may cause [`on_tick`] to schedule a successor even when this is
 /// `None`.
 #[cfg(target_family = "wasm")]
 async fn run_maintenance_pass() -> Option<core::time::Duration> {
     let store = GraphStore::new();
 
-    // Hold the router-sourced catalog for the whole pass: the compaction
-    // observers consult it while enqueuing posting re-keys, and the flush below
+    // Hold the router-sourced catalog for the whole pass: the maintenance
+    // observers consult it while enqueuing posting changes, and the flush below
     // must run under the same view. Deferring on an unavailable router avoids a
-    // blind pass that re-keys the store but not the index (ADR 0023).
+    // blind pass that changes the store but not the index (ADR 0023).
     let _catalog_guard = match acquire_catalog_guard(&store).await {
         Ok(guard) => guard,
         Err(()) => return Some(MAINTENANCE_TIMER_FLOOR_DELAY),
@@ -255,9 +254,9 @@ async fn acquire_catalog_guard(
     }
 }
 
-/// Flushes the postings the compaction observers enqueued during this pass and
+/// Flushes the postings the maintenance observers enqueued during this pass and
 /// re-applies any durable repair-journal entries, in the same tick, so the index
-/// converges with the re-keyed store. A no-op on a non-federated shard.
+/// converges with the store. A no-op on a non-federated shard.
 #[cfg(target_family = "wasm")]
 async fn flush_and_repair(store: &GraphStore) {
     let Some(routing) = store.federation_routing() else {

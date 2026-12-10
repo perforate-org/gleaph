@@ -108,15 +108,19 @@ impl GraphStore {
         // message back instead of exposing canonical state without its build-DML.
         // The store writes the value into both halves in one call, so no path here can leave one
         // half updated and the other stale.
-        assert!(
-            crate::facade::topology::change::write_value(
-                canonical_occurrence,
-                inline_property_bytes
-            )
-            .map_err(GraphStoreError::from)
-            .unwrap_or_else(trap_post_fence_commit),
-            "edge resolved live at fence plan must remain updatable within the same message"
-        );
+        let moves = crate::facade::topology::change::write_value(
+            canonical_occurrence,
+            inline_property_bytes,
+        )
+        .map_err(GraphStoreError::from)
+        .unwrap_or_else(trap_post_fence_commit)
+        .unwrap_or_else(|| {
+            trap_post_fence_commit(GraphStoreError::EdgeNotFound {
+                owner_vertex_id: canonical.owner_vertex_id,
+                label_id: canonical.label_id,
+                slot_index: canonical.slot_index.raw(),
+            })
+        });
 
         for (membership, property_id, previous) in previous_index_values {
             let next = new_index_values
@@ -135,6 +139,9 @@ impl GraphStore {
                 membership,
             );
         }
+        // The new value may give the edge another rank among its parallel edges: its postings
+        // and sidecars, now at the old rank, follow it.
+        Self::apply_slot_moves(moves, mutation_id).unwrap_or_else(trap_post_fence_commit);
 
         Ok(())
     }

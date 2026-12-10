@@ -28,13 +28,13 @@ use super::{
 use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::error::PlanQueryError;
+use crate::plan::query::executor::PlanBinding;
 use crate::plan::query::executor::bindings::EdgeBinding;
 use crate::plan::query::executor::context::QueryExprEvaluator;
 use crate::plan::query::executor::eval::try_read_inline_edge_property;
 use crate::plan::query::executor::expand::{
     ExpandDst, edge_binding_matches_label_expr, expand_candidates_into,
 };
-use crate::plan::query::executor::{EdgeSequenceOrder, PlanBinding};
 use crate::plan::query::row::PlanRow;
 
 /// Pre-validates `COST BY e.property` for a concrete edge label.
@@ -368,8 +368,12 @@ type WeightedHopCostCache = IntMap<u64, IntMap<u64, WeightedCost>>;
 
 #[inline]
 fn weighted_hop_cache_outer_key(edge: &EdgeBinding) -> u64 {
-    u64::from(u32::from(edge.handle.owner_vertex_id)) << 32
-        | u64::from(edge.handle.slot_index.raw())
+    let mut hasher = RapidHasher::default();
+    hasher.write_u32(u32::from(edge.handle.owner_vertex_id));
+    hasher.write_u16(edge.handle.label_id.raw());
+    hasher.write_u32(edge.handle.target.raw());
+    hasher.write_u32(edge.handle.slot_index.raw());
+    hasher.finish()
 }
 
 fn weighted_hop_cache_value_key(edge: &EdgeBinding) -> u64 {
@@ -591,7 +595,6 @@ pub(crate) fn weighted_shortest_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
@@ -774,7 +777,6 @@ fn weighted_shortest_k_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
