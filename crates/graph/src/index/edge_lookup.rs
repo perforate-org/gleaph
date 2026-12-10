@@ -147,13 +147,14 @@ pub(crate) fn lookup_edge_equal_union_local(
     catalog_label_id: Option<u16>,
 ) -> Result<Vec<LocalEdgePosting>, PlanQueryError> {
     let mut merged: Vec<LocalEdgePosting> = Vec::new();
-    let mut seen = std::collections::BTreeSet::<(u32, u16, u32)>::new();
+    let mut seen = std::collections::BTreeSet::<(u32, u16, u32, u32)>::new();
     for expected in expected_payloads {
         for posting in lookup_edge_equal_local_sync(index, property_id, expected, catalog_label_id)?
         {
             if seen.insert((
                 u32::from(posting.owner_vertex_id),
                 posting.label_id,
+                posting.target.raw(),
                 posting.slot_index,
             )) {
                 merged.push(posting);

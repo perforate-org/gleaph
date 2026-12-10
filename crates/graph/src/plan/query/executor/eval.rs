@@ -4987,19 +4987,17 @@ mod tests {
 
     #[test]
     fn inline_struct_edge_property_read_decodes_mixed_scalar_types() {
-        let mut inline_property = Vec::with_capacity(40);
+        let mut inline_property = Vec::with_capacity(16);
         inline_property.extend_from_slice(&f16::from_f32(1.5).to_le_bytes()); // 0
         inline_property.extend_from_slice(&2.5f32.to_le_bytes()); // 2
         inline_property.extend_from_slice(&3.5f64.to_le_bytes()); // 6
-        inline_property.extend_from_slice(&u128::MAX.to_le_bytes()); // 14
-        inline_property.extend_from_slice(&i128::MIN.to_le_bytes()); // 30
-        inline_property.extend_from_slice(&[0xef; 32]); // 46..78 FIXED32 (placeholder; we will use 32 bytes)
-        assert_eq!(inline_property.len(), 78);
+        inline_property.extend_from_slice(&(-7i16).to_le_bytes()); // 14
+        assert_eq!(inline_property.len(), 16);
         let binding = inline_edge_binding(&inline_property);
         let table = resolved_label_table_with_inline_struct(
             7,
             42,
-            78,
+            16,
             vec![
                 (
                     "f16_col".to_string(),
@@ -5026,27 +5024,11 @@ mod tests {
                     },
                 ),
                 (
-                    "u128_col".to_string(),
+                    "i16_col".to_string(),
                     14,
                     EdgeInlinePropertyProfile {
-                        byte_width: 16,
-                        encoding: EdgeInlinePropertyEncoding::RawU128,
-                    },
-                ),
-                (
-                    "i128_col".to_string(),
-                    30,
-                    EdgeInlinePropertyProfile {
-                        byte_width: 16,
-                        encoding: EdgeInlinePropertyEncoding::RawI128,
-                    },
-                ),
-                (
-                    "fixed_col".to_string(),
-                    46,
-                    EdgeInlinePropertyProfile {
-                        byte_width: 32,
-                        encoding: EdgeInlinePropertyEncoding::RawFixed32,
+                        byte_width: 2,
+                        encoding: EdgeInlinePropertyEncoding::RawI16,
                     },
                 ),
             ],
@@ -5070,18 +5052,7 @@ mod tests {
         );
         assert_eq!(fields[1], ("f32_col".to_string(), Value::Float32(2.5)));
         assert_eq!(fields[2], ("f64_col".to_string(), Value::Float64(3.5)));
-        assert_eq!(
-            fields[3],
-            ("u128_col".to_string(), Value::Uint128(u128::MAX))
-        );
-        assert_eq!(
-            fields[4],
-            ("i128_col".to_string(), Value::Int128(i128::MIN))
-        );
-        assert_eq!(
-            fields[5],
-            ("fixed_col".to_string(), Value::Bytes(vec![0xef; 32]))
-        );
+        assert_eq!(fields[3], ("i16_col".to_string(), Value::Int16(-7)));
     }
 
     #[test]
@@ -5425,56 +5396,6 @@ mod tests {
             .expect("inline property bytes");
             assert_eq!(value, expected);
         }
-    }
-
-    #[test]
-    fn inline_edge_property_read_decodes_fixed32_inline_property() {
-        let inline_property = [0xabu8; 32];
-        let binding = inline_edge_binding(&inline_property);
-        let table = resolved_label_table_with_inline(
-            7,
-            42,
-            EdgeInlinePropertyProfile {
-                byte_width: 32,
-                encoding: EdgeInlinePropertyEncoding::RawFixed32,
-            },
-        );
-        let value = try_read_inline_edge_property(
-            &binding,
-            PropertyId::from_raw(42),
-            Some(
-                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
-                    .expect("labels"),
-            ),
-        )
-        .expect("decode")
-        .expect("inline property bytes");
-        assert_eq!(value, Value::Bytes(inline_property.to_vec()));
-    }
-
-    #[test]
-    fn inline_edge_property_read_decodes_fixed64_inline_property() {
-        let inline_property = [0xcd; 64];
-        let binding = inline_edge_binding(&inline_property);
-        let table = resolved_label_table_with_inline(
-            7,
-            42,
-            EdgeInlinePropertyProfile {
-                byte_width: 64,
-                encoding: EdgeInlinePropertyEncoding::RawFixed64,
-            },
-        );
-        let value = try_read_inline_edge_property(
-            &binding,
-            PropertyId::from_raw(42),
-            Some(
-                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
-                    .expect("labels"),
-            ),
-        )
-        .expect("decode")
-        .expect("inline property bytes");
-        assert_eq!(value, Value::Bytes(inline_property.to_vec()));
     }
 
     #[test]

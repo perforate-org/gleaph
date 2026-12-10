@@ -1,13 +1,20 @@
 //! Vertex columns: one fixed-width value per vertex for the vertices given one, held in
-//! lara-graph's node columns. The bytes are opaque here; `facade::stable::vertex_columns` says
+//! lara-next's node columns. The bytes are opaque here; `facade::stable::vertex_columns` says
 //! which property a column holds and how its values are encoded.
 
 use core::ops::ControlFlow;
 
+use core::ops::Bound;
 use gleaph_graph_kernel::entry::VertexId;
-use lara_graph::{Column, NodeId, Width};
 
-use super::{TopologyError, node, vertex_of, with_graph, with_graph_mut};
+use lara_next::{Column, Error, MAX_COLUMN_WIDTH};
+
+use super::{Store, TopologyError, node, vertex_of, with_graph, with_graph_mut};
+
+const _: () = assert!(
+    gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES == MAX_COLUMN_WIDTH as usize,
+    "the Router refuses the node columns the store cannot hold"
+);
 
 /// A vertex column of the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,16 +34,43 @@ impl VertexColumn {
     }
 }
 
+/// The store's `error` from an operation on `column` of `vertex`, whose value is `actual`
+/// bytes.
+fn column_error(
+    graph: &Store,
+    error: Error,
+    column: VertexColumn,
+    vertex: VertexId,
+    actual: usize,
+) -> TopologyError {
+    match error {
+        Error::UndeclaredColumn => TopologyError::UndeclaredColumn(column.get()),
+        Error::WrongWidth | Error::ColumnWidthConflict => TopologyError::WrongColumnValueLength {
+            column: column.get(),
+            expected: graph.column_width(column.column()).map_or(0, u16::from),
+            actual,
+        },
+        error => TopologyError::from_store(graph, error, vertex),
+    }
+}
+
 /// Declares `column` with values of `width` bytes; the same width again changes nothing.
 pub(crate) fn declare(column: VertexColumn, width: u16) -> Result<(), TopologyError> {
-    let width = Width::new(width).ok_or(TopologyError::ColumnWidth {
+    let refused = TopologyError::ColumnWidth {
         column: column.get(),
         width,
-    })?;
+    };
+    let bytes = u8::try_from(width)
+        .ok()
+        .filter(|bytes| (1..=MAX_COLUMN_WIDTH).contains(bytes))
+        .ok_or_else(|| refused.clone())?;
     with_graph_mut(|graph| {
         graph
-            .declare_column(column.column(), width)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .declare_column(column.column(), bytes)
+            .map_err(|error| match error {
+                Error::WrongWidth | Error::ColumnWidthConflict => refused,
+                error => TopologyError::from_store(graph, error, VertexId::from(0)),
+            })
     })
 }
 
@@ -49,28 +83,38 @@ pub(crate) fn read(
     with_graph(|graph| {
         graph
             .node_value(node(vertex), column.column(), out)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| column_error(graph, error, column, vertex, out.len()))
     })
 }
 
 /// Calls `f` with each of `vertices` that has a value in `column`, in their order: [`read`] over
-/// many vertices, reading each block of the column's cells and bitmaps once for all of them.
-/// Nothing is visited when any vertex is unknown.
+/// many vertices. Nothing is visited when any vertex is unknown.
 pub(crate) fn read_each(
     column: VertexColumn,
     vertices: &[VertexId],
     mut f: impl FnMut(VertexId, &[u8]),
 ) -> Result<(), TopologyError> {
-    let nodes: Vec<NodeId> = vertices.iter().map(|&vertex| node(vertex)).collect();
     with_graph(|graph| {
-        graph
-            .read_batch()
-            .node_values_each(column.column(), &nodes, |v, bytes| {
-                f(vertex_of(v), bytes);
-                ControlFlow::<()>::Continue(())
-            })
-            .map(|_| ())
-            .map_err(|error| TopologyError::from_store(graph, error))
+        let width = graph
+            .column_width(column.column())
+            .ok_or(TopologyError::UndeclaredColumn(column.get()))?;
+        let mut found = Vec::with_capacity(vertices.len());
+        let mut out = [0; MAX_COLUMN_WIDTH as usize];
+        let out = &mut out[..usize::from(width)];
+        let mut values = Vec::new();
+        for &vertex in vertices {
+            if graph
+                .node_value(node(vertex), column.column(), out)
+                .map_err(|error| column_error(graph, error, column, vertex, out.len()))?
+            {
+                found.push(vertex);
+                values.extend_from_slice(out);
+            }
+        }
+        for (vertex, value) in found.into_iter().zip(values.chunks_exact(out.len())) {
+            f(vertex, value);
+        }
+        Ok(())
     })
 }
 
@@ -83,7 +127,7 @@ pub(crate) fn write(
     with_graph_mut(|graph| {
         graph
             .set_node_value(node(vertex), column.column(), bytes)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| column_error(graph, error, column, vertex, bytes.len()))
     })
 }
 
@@ -92,7 +136,7 @@ pub(crate) fn clear(vertex: VertexId, column: VertexColumn) -> Result<bool, Topo
     with_graph_mut(|graph| {
         graph
             .clear_node_value(node(vertex), column.column())
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| column_error(graph, error, column, vertex, 0))
     })
 }
 
@@ -108,24 +152,49 @@ pub(crate) fn visit<B>(
             .visit_node_values(column.column(), after.map(node), |v, bytes| {
                 f(vertex_of(v), bytes)
             })
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| column_error(graph, error, column, VertexId::from(0), 0))
     })
 }
 
 /// Calls `f` with each vertex whose value in `column` is within `bounds` (each the column's
-/// width), ascending; lara-graph skips the blocks whose smallest and largest value leave them out.
+/// width), ascending, compared byte by byte.
 pub(crate) fn visit_in(
     column: VertexColumn,
-    bounds: (core::ops::Bound<&[u8]>, core::ops::Bound<&[u8]>),
+    bounds: (Bound<&[u8]>, Bound<&[u8]>),
     mut f: impl FnMut(VertexId),
 ) -> Result<(), TopologyError> {
     with_graph(|graph| {
+        let width = usize::from(
+            graph
+                .column_width(column.column())
+                .ok_or(TopologyError::UndeclaredColumn(column.get()))?,
+        );
+        let lowest = vec![0; width];
+        let highest = vec![u8::MAX; width];
+        let (low, high) = bounds;
+        let low_bytes = match low {
+            Bound::Included(bytes) | Bound::Excluded(bytes) => bytes,
+            Bound::Unbounded => lowest.as_slice(),
+        };
+        let high_bytes = match high {
+            Bound::Included(bytes) | Bound::Excluded(bytes) => bytes,
+            Bound::Unbounded => highest.as_slice(),
+        };
         graph
-            .visit_node_values_in(column.column(), None, bounds, |v, _| {
-                f(vertex_of(v));
-                ControlFlow::<()>::Continue(())
-            })
+            .visit_node_values_in(
+                column.column(),
+                None,
+                (low_bytes, high_bytes),
+                |v, bytes| {
+                    let past_low = !matches!(low, Bound::Excluded(edge) if bytes == edge);
+                    let before_high = !matches!(high, Bound::Excluded(edge) if bytes == edge);
+                    if past_low && before_high {
+                        f(vertex_of(v));
+                    }
+                    ControlFlow::<()>::Continue(())
+                },
+            )
             .map(|_| ())
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| column_error(graph, error, column, VertexId::from(0), width))
     })
 }

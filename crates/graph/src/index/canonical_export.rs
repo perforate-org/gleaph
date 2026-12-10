@@ -8,6 +8,7 @@ use crate::facade::stable::CANONICAL_EXPORT_SCOPES;
 use crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp;
 use crate::facade::stable::edge_properties::{EdgePropertyKey, PropertyEdge};
 use crate::facade::stable::vertex_properties::VertexPropertyKey;
+use crate::facade::topology::read::EdgeCursor;
 use crate::{
     edge_inline_property_scalar_codec::decode_edge_inline_property_scalar, facade::GraphStore,
     index::lookup::PropertyIndexLookup, property::sortable_index_key,
@@ -1108,7 +1109,7 @@ fn export_edge_inline_page(
                 Some(next_kind) => InlinePosition {
                     source_kind: next_kind,
                     owner: 0,
-                    slot: 0,
+                    at: EdgeCursor::default(),
                 },
                 None => {
                     return Ok(CanonicalExportPage {
@@ -1121,7 +1122,7 @@ fn export_edge_inline_page(
             continue;
         }
 
-        if position.slot == 0 {
+        if position.at == EdgeCursor::default() {
             // Owners whose bucket holds no edge are skipped a block at a time, each charged one
             // probe as a window read of it would be, within what the page has left.
             let end = position
@@ -1139,20 +1140,22 @@ fn export_edge_inline_page(
             }
         }
 
-        let start_slot = position.slot;
+        let start = position.at;
         let remaining = request.limit - examined;
         let mut callback_error = None;
         let mut byte_boundary = None;
         let owner = VertexId::from(position.owner);
         let owner_raw = position.owner;
-        let (next_slot, exhausted) = store
-            .visit_out_edge_window_from_slot(
+        let mut consumed = 0u32;
+        let (next, exhausted) = store
+            .visit_out_edge_window_from(
                 owner,
                 target_label,
                 directedness,
-                start_slot,
+                start,
                 remaining,
                 |edge| {
+                    consumed += 1;
                     if callback_error.is_some() || byte_boundary.is_some() {
                         return;
                     }
@@ -1204,7 +1207,10 @@ fn export_edge_inline_page(
                                 byte_boundary = Some(InlinePosition {
                                     source_kind,
                                     owner: owner_raw,
-                                    slot,
+                                    at: EdgeCursor {
+                                        target: u32::from(edge.neighbor_vid()),
+                                        rank: slot,
+                                    },
                                 });
                             }
                             Err(error) => callback_error = Some(error),
@@ -1228,7 +1234,6 @@ fn export_edge_inline_page(
                 done: false,
             });
         }
-        let consumed = next_slot.saturating_sub(start_slot);
         // A missing bucket (or an empty/exhausted bucket) still costs one bounded owner probe.
         // Charging that probe prevents a sparse graph from consuming an entire message while
         // advancing across vertices that have no matching label.
@@ -1237,13 +1242,13 @@ fn export_edge_inline_page(
         } else {
             consumed
         });
-        position.slot = next_slot;
+        position.at = next;
         if exhausted {
             position = match next_inline_owner_or_source(direction, source_kind, position.owner) {
                 Some((next_kind, owner)) => InlinePosition {
                     source_kind: next_kind,
                     owner,
-                    slot: 0,
+                    at: EdgeCursor::default(),
                 },
                 None => {
                     return Ok(CanonicalExportPage {
@@ -1280,7 +1285,8 @@ enum CursorKind {
 struct InlinePosition {
     source_kind: u8,
     owner: u32,
-    slot: u32,
+    /// The owner's next edge: its other end and rank.
+    at: EdgeCursor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1333,7 +1339,7 @@ impl CursorPosition {
             _ => InlinePosition {
                 source_kind: CURSOR_SOURCE_DIRECTED,
                 owner: 0,
-                slot: 0,
+                at: EdgeCursor::default(),
             },
         }
     }
@@ -1377,7 +1383,8 @@ fn encode_cursor(request: &CanonicalExportRequest, position: CursorPosition) -> 
             out.push(CURSOR_POSITION_EDGE_INLINE);
             out.push(position.source_kind);
             out.extend_from_slice(&position.owner.to_le_bytes());
-            out.extend_from_slice(&position.slot.to_le_bytes());
+            out.extend_from_slice(&position.at.target.to_le_bytes());
+            out.extend_from_slice(&position.at.rank.to_le_bytes());
         }
     }
     out
@@ -1496,7 +1503,10 @@ fn decode_cursor(
                 position: InlinePosition {
                     source_kind,
                     owner: reader.u32()?,
-                    slot: reader.u32()?,
+                    at: EdgeCursor {
+                        target: reader.u32()?,
+                        rank: reader.u32()?,
+                    },
                 },
             }
         }

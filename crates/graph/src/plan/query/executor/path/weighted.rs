@@ -368,8 +368,12 @@ type WeightedHopCostCache = IntMap<u64, IntMap<u64, WeightedCost>>;
 
 #[inline]
 fn weighted_hop_cache_outer_key(edge: &EdgeBinding) -> u64 {
-    u64::from(u32::from(edge.handle.owner_vertex_id)) << 32
-        | u64::from(edge.handle.slot_index.raw())
+    let mut hasher = RapidHasher::default();
+    hasher.write_u32(u32::from(edge.handle.owner_vertex_id));
+    hasher.write_u16(edge.handle.label_id.raw());
+    hasher.write_u32(edge.handle.target.raw());
+    hasher.write_u32(edge.handle.slot_index.raw());
+    hasher.finish()
 }
 
 fn weighted_hop_cache_value_key(edge: &EdgeBinding) -> u64 {

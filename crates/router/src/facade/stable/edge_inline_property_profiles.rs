@@ -133,11 +133,15 @@ impl InlineScalarType {
 /// Maximum number of fields in a fixed-size inline edge STRUCT.
 pub const MAX_INLINE_STRUCT_FIELDS: usize = 64;
 
-/// Conservative execution-safe total byte width for an inline STRUCT.
-/// A struct wider than this cannot be transported through existing federated expand paths
-/// (`MAX_FEDERATED_EXPAND_INLINE_PROPERTY_BYTE_WIDTH`), so the schema commit rejects it fail-closed.
+/// Total byte width of an inline STRUCT: the widest value a graph shard keeps in an adjacency row
+/// ([`MAX_EDGE_INLINE_PROPERTY_BYTES`](gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES)),
+/// so the schema commit rejects a wider one fail-closed.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the row width is 16, far below u16::MAX"
+)]
 pub const MAX_INLINE_STRUCT_TOTAL_BYTES: u16 =
-    gleaph_graph_kernel::federation::MAX_FEDERATED_EXPAND_INLINE_PROPERTY_BYTE_WIDTH;
+    gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES as u16;
 
 /// Maximum encoded stable-record size for an inline STRUCT schema record.
 /// Must fit inside the [`EdgeInlinePropertySchemaRecord`] [`Storable::BOUND`] envelope.
@@ -1017,22 +1021,33 @@ mod tests {
 
     #[test]
     fn inline_struct_layout_accepts_max_total_width() {
-        // 64 FIXED64 fields exactly reach the 4096-byte execution-safe bound and are accepted.
-        let mut fields = Vec::new();
-        for i in 0..64 {
-            fields.push((format!("f{i}"), InlineScalarType::Fixed64));
-        }
-        let layout = InlineStructLayout::from_fields(fields).expect("64*64=4096 fits in u16");
-        assert_eq!(layout.total_byte_width(), 4096);
+        // Two U64 fields exactly fill the 16-byte row value and are accepted.
+        let fields = vec![
+            ("a".into(), InlineScalarType::U64),
+            ("b".into(), InlineScalarType::U64),
+        ];
+        let layout = InlineStructLayout::from_fields(fields).expect("2*8=16 fits a row");
+        assert_eq!(layout.total_byte_width(), 16);
         assert_eq!(layout.total_byte_width(), MAX_INLINE_STRUCT_TOTAL_BYTES);
     }
 
     #[test]
+    fn inline_struct_layout_rejects_a_struct_wider_than_a_row() {
+        let fields = vec![
+            ("a".into(), InlineScalarType::U64),
+            ("b".into(), InlineScalarType::U64),
+            ("c".into(), InlineScalarType::U8),
+        ];
+        assert_eq!(
+            InlineStructLayout::from_fields(fields).unwrap_err(),
+            InlineStructLayoutError::TotalWidthTooLarge(17)
+        );
+    }
+
+    #[test]
     fn inline_struct_layout_rejects_max_field_count() {
-        // With MAX_INLINE_STRUCT_FIELDS=64, the 65th field is rejected before any width/overflow
-        // arithmetic. Under current bounds 64*64=4096 fits in u16, so `WidthOverflow` and
-        // `TotalWidthTooLarge` are mathematically unreachable; they remain as defensive guards for
-        // future bound changes.
+        // With MAX_INLINE_STRUCT_FIELDS=64, the 65th field is rejected before any width
+        // arithmetic.
         let mut fields = Vec::new();
         for i in 0..65 {
             fields.push((format!("f{i}"), InlineScalarType::Fixed64));
@@ -1050,7 +1065,7 @@ mod tests {
         // PropertyId is a fixed-width LE u32, so the encoded record size is the same for every
         // possible property id. The preflight is therefore exact, not merely an upper bound.
         let mut declared = Vec::new();
-        for i in 0..30 {
+        for i in 0..2 {
             declared.push((format!("field_{i:03}"), InlineScalarType::U64));
         }
         let layout = InlineStructLayout::from_fields(declared.clone()).expect("layout ok");
@@ -1074,10 +1089,10 @@ mod tests {
     fn inline_struct_record_size_rejected_before_catalog_mutation() {
         // Build a struct whose encoded record exceeds the 1024-byte envelope.
         let mut declared = Vec::new();
-        for i in 0..64 {
-            // Each name ~60 bytes x 64 fields plus scalar overhead exceeds 1024.
+        for i in 0..16 {
+            // Each name ~90 bytes x 16 fields plus scalar overhead exceeds 1024.
             declared.push((
-                format!("very_long_field_name_to_inflate_record_size_{i:03}"),
+                format!("very_long_field_name_to_inflate_record_size_well_past_the_envelope_of_a_record_{i:03}"),
                 InlineScalarType::U8,
             ));
         }
@@ -1254,9 +1269,9 @@ mod tests {
         // encoded stable record exceeds the 1024-byte envelope. The stable setter must re-derive
         // and bound-check before inserting, so the record cannot be smuggled into storage.
         let mut declared = Vec::new();
-        for i in 0..64 {
+        for i in 0..16 {
             declared.push((
-                format!("very_long_field_name_to_inflate_record_size_{i:03}"),
+                format!("very_long_field_name_to_inflate_record_size_well_past_the_envelope_of_a_record_{i:03}"),
                 InlineScalarType::U8,
             ));
         }

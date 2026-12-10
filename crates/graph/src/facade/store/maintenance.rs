@@ -1,12 +1,10 @@
 //! `GraphStore` maintenance: driving the topology work list (ADR 0136).
 //!
-//! The work list holds the buckets to compact and the vertices to detach; each step is one
-//! bounded store call that hands back what it changed. This module takes steps until the
-//! instruction budget's headroom is reached, and applies each step to the sidecars and indexes
-//! before taking the next: a compaction's slot moves re-key the moved edges' properties and
-//! postings, a detach step's removed edges lose theirs, and a vertex whose detach finished
+//! The work list holds the vertices to detach; each step is one bounded store call that hands
+//! back what it changed. This module takes steps until the instruction budget's headroom is
+//! reached, and applies each step to the sidecars and indexes before taking the next: a detach
+//! step's removed edges lose their properties and postings, and a vertex whose detach finished
 //! leaves the pending-purge set.
-use crate::facade::topology::change::CompactionSide;
 use crate::facade::topology::work::WorkStep;
 use gleaph_graph_kernel::entry::VertexId;
 
@@ -14,7 +12,6 @@ use super::GraphStore;
 use super::error::GraphStoreError;
 use super::helpers::clear_removed_edge;
 use super::vertex_values::Swept;
-use crate::facade::store::index_build_admission::trap_post_fence_commit;
 
 /// How much maintenance one pass may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,9 +135,6 @@ impl GraphStore {
     /// traps and rolls the whole message back.
     fn apply_work_step(&self, step: WorkStep) {
         match step {
-            WorkStep::Compacted(moves) => {
-                Self::apply_slot_moves(moves, 0.into()).unwrap_or_else(trap_post_fence_commit);
-            }
             WorkStep::Detached { removed, .. } => {
                 for edge in &removed {
                     clear_removed_edge(*self, edge);
@@ -259,16 +253,14 @@ impl GraphStore {
         &self,
         spec: &BulkIngestFinalizeSpec,
     ) -> Result<(u32, u32), GraphStoreError> {
-        let list = |vertices: &[VertexId], side| -> Result<u32, GraphStoreError> {
-            let vertices = dedup_vertex_ids(vertices);
-            for &vid in &vertices {
-                crate::facade::topology::change::list_compaction_of_holes(vid, side)?;
-            }
-            Ok(u32::try_from(vertices.len()).unwrap_or(u32::MAX))
+        // The store leaves no holes to compact, so finalizing lists no work: the vertices are
+        // only counted.
+        let count = |vertices: &[VertexId]| -> Result<u32, GraphStoreError> {
+            Ok(u32::try_from(dedup_vertex_ids(vertices).len()).unwrap_or(u32::MAX))
         };
         Ok((
-            list(&spec.forward_vertices, CompactionSide::Forward)?,
-            list(&spec.reverse_vertices, CompactionSide::Reverse)?,
+            count(&spec.forward_vertices)?,
+            count(&spec.reverse_vertices)?,
         ))
     }
 }

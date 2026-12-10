@@ -38,11 +38,10 @@ use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, SOURCE_SHARD, create_edge_property_index,
     create_vertex_property_index, drain_maintenance_via_timer, drop_vertex_property_index,
     e2e_delete_directed_edge_with_property, e2e_derived_index_outbox_len,
-    e2e_enqueue_forward_compaction, e2e_insert_directed_edge_with_property, e2e_insert_vertex,
-    e2e_maintenance_queue_len, e2e_repair_journal_len, e2e_reverse_resolved_edge_property,
-    ensure_edge_label, ensure_property, gql_mutate_as_admin, gql_mutate_result_as_admin,
-    gql_query_as_admin, gql_query_as_admin_with_read_mode, graph_index_pending_min_mutation_id,
-    install_single_shard_federation, wasm_bytes,
+    e2e_insert_directed_edge_with_property, e2e_insert_vertex, e2e_repair_journal_len,
+    e2e_reverse_resolved_edge_property, ensure_edge_label, ensure_property, gql_mutate_as_admin,
+    gql_mutate_result_as_admin, gql_query_as_admin, gql_query_as_admin_with_read_mode,
+    graph_index_pending_min_mutation_id, install_single_shard_federation, wasm_bytes,
 };
 use leaph_gql::{Value, value_to_index_key_bytes};
 
@@ -403,41 +402,33 @@ fn unique_edge_target(
         .decode_global(key)
 }
 
-/// ADR 0023: timer-driven compaction across the upgrade
-/// boundary. A `CompactVertexEdgeSpan` left in the shard's stable deferred queue
-/// must survive a graph-shard upgrade, then be drained by the re-armed wasm
-/// maintenance timer — whose async tick fetches the router catalog, runs the
-/// LARA compaction (which **moves** the surviving edges' `slot_index`), and
-/// flushes the re-keyed edge postings in the same tick (P2). After the timer
-/// drains, index-served edge equality lookups must still resolve to the correct
-/// targets (INV holds: postings track the re-keyed slots, no stale/orphan slots).
-///
-/// The move re-keys three sidecars off the same `EdgeSlotMove`: the edge index
-/// postings (forward index-served lookups, above), the edge-alias canonical
-/// target, and the property sidecar (`EDGE_PROPERTIES`). The alias + property
-/// sidecars are exercised by reading each surviving edge's weight through the
-/// reverse in-edge -> alias -> canonical path, which resolves at the moved slot.
+/// ADR 0023: rank shifts across the upgrade boundary. An edge is (owner, label,
+/// target, rank), its rank its place among the parallel edges to the same target.
+/// Removing one moves the later ones down a rank in the same message, which
+/// re-keys three sidecars off the same `EdgeSlotMove`: the edge index postings
+/// (forward index-served lookups), the edge-alias canonical target, and the
+/// property sidecar (`EDGE_PROPERTIES`). The alias + property sidecars are
+/// exercised by reading the rank-0 edge's weight through the reverse in-edge ->
+/// alias -> canonical path. A graph-shard upgrade between two removals must keep
+/// every re-keyed sidecar consistent.
 #[test]
-fn timer_compaction_after_upgrade_rekeys_edge_postings_consistently() {
+fn rank_shifts_rekey_edge_postings_consistently_across_upgrade() {
     let env = install_single_shard_federation();
     create_edge_property_index(
         &env,
         INDEX_WEIGHT_NAME,
         INDEX_EDGE_LABEL,
         "weight",
-        "adr0023_timer_create_edge_index",
+        "adr0023_rank_create_edge_index",
     );
     let weight = ensure_property(&env, "weight");
     let knows = ensure_edge_label(&env, INDEX_EDGE_LABEL);
 
-    // One source with three KNOWS out-edges (slots 0, 1, 2) carrying distinct
-    // indexed weights. Deleting slot 0 then compacting moves slots 1 -> 0 and
-    // 2 -> 1, which is the only operation that changes an edge's `slot_index`.
+    // One source with three parallel KNOWS edges to one target (ranks 0, 1, 2)
+    // carrying distinct indexed weights.
     let source = e2e_insert_vertex(&env, env.graph_source);
-    let target_a = e2e_insert_vertex(&env, env.graph_source);
-    let target_b = e2e_insert_vertex(&env, env.graph_source);
-    let target_c = e2e_insert_vertex(&env, env.graph_source);
-    for (target, value) in [(&target_a, 10), (&target_b, 20), (&target_c, 30)] {
+    let target = e2e_insert_vertex(&env, env.graph_source);
+    for value in [10, 20, 30] {
         e2e_insert_directed_edge_with_property(
             &env,
             env.graph_source,
@@ -452,50 +443,51 @@ fn timer_compaction_after_upgrade_rekeys_edge_postings_consistently() {
     let key = ElementIdEncodingKey(
         gleaph_pocket_ic_tests::federation_graph_element_id_encoding_key_bytes(&env),
     );
-
-    // Delete the slot-0 edge (weight 10): the posting is removed and a tombstone
-    // is left at slot 0; weights 20/30 still resolve to B/C at their original
-    // slots 1/2.
-    e2e_delete_directed_edge_with_property(
-        &env,
-        env.graph_source,
-        source.local_vertex_id,
-        target_a.local_vertex_id,
-    );
-    assert_eq!(
-        gql_query_as_admin(&env, "MATCH (a)-[e:KNOWS {weight: 10}]->(b) RETURN b").row_count,
-        0,
-        "deleted edge must be gone from the store and the index"
-    );
-    assert_eq!(
+    let resolves = |value: i64| {
         unique_edge_target(
             &env,
-            "MATCH (a)-[e:KNOWS {weight: 20}]->(b) RETURN ELEMENT_ID(b) AS bid",
+            &format!("MATCH (a)-[e:KNOWS {{weight: {value}}}]->(b) RETURN ELEMENT_ID(b) AS bid"),
             &key,
-        ),
-        target_b.global_vertex_id,
-        "weight 20 must resolve to B before compaction"
-    );
-    // The same edge resolved from the reverse side (in-edge -> alias -> canonical)
-    // reads its weight at the canonical forward slot 1 before any move.
-    assert_eq!(
+        )
+    };
+    let gone = |value: i64| {
+        gql_query_as_admin(
+            &env,
+            &format!("MATCH (a)-[e:KNOWS {{weight: {value}}}]->(b) RETURN b"),
+        )
+        .row_count
+            == 0
+    };
+    let first_weight = || {
         e2e_reverse_resolved_edge_property(
             &env,
             env.graph_source,
             source.local_vertex_id,
-            target_b.local_vertex_id,
+            target.local_vertex_id,
             weight.raw(),
-        ),
-        Some(20),
-        "weight 20 must resolve through the reverse alias path before compaction"
-    );
+        )
+    };
+    let remove_first = || {
+        e2e_delete_directed_edge_with_property(
+            &env,
+            env.graph_source,
+            source.local_vertex_id,
+            target.local_vertex_id,
+        );
+    };
 
-    // Enqueue forward-span compaction WITHOUT an inline drain so the work is left
-    // for the maintenance timer, then upgrade the shard before the timer fires.
-    e2e_enqueue_forward_compaction(&env, env.graph_source, source.local_vertex_id);
+    // Removing rank 0 (weight 10) moves 20 and 30 to ranks 0 and 1.
+    remove_first();
     assert!(
-        e2e_maintenance_queue_len(&env, env.graph_source) > 0,
-        "enqueue-only compaction must leave deferred work for the timer"
+        gone(10),
+        "the removed edge is gone from the store and the index"
+    );
+    assert_eq!(resolves(20), target.global_vertex_id, "20 at its new rank");
+    assert_eq!(resolves(30), target.global_vertex_id, "30 at its new rank");
+    assert_eq!(
+        first_weight(),
+        Some(20),
+        "the reverse alias path reads the edge now at rank 0"
     );
 
     let empty = Encode!(&()).expect("encode empty upgrade arg");
@@ -507,75 +499,35 @@ fn timer_compaction_after_upgrade_rekeys_edge_postings_consistently() {
             None,
         )
         .expect("upgrade graph shard canister");
-    assert!(
-        e2e_maintenance_queue_len(&env, env.graph_source) > 0,
-        "the deferred compaction must survive the upgrade in the stable queue"
-    );
-
-    // Fire the re-armed timer: its async tick compacts the span (moving B/C
-    // slots) and flushes the re-keyed edge postings in-tick.
     drain_maintenance_via_timer(&env, env.graph_source);
 
-    // INV after timer compaction + upgrade: each surviving weight resolves to the
-    // correct target through its re-keyed posting, and the deleted weight is gone.
     assert_eq!(
-        unique_edge_target(
-            &env,
-            "MATCH (a)-[e:KNOWS {weight: 20}]->(b) RETURN ELEMENT_ID(b) AS bid",
-            &key,
-        ),
-        target_b.global_vertex_id,
-        "weight 20 must still resolve to B after the timer re-keyed its posting"
+        resolves(20),
+        target.global_vertex_id,
+        "20 after the upgrade"
     );
     assert_eq!(
-        unique_edge_target(
-            &env,
-            "MATCH (a)-[e:KNOWS {weight: 30}]->(b) RETURN ELEMENT_ID(b) AS bid",
-            &key,
-        ),
-        target_c.global_vertex_id,
-        "weight 30 must still resolve to C after the timer re-keyed its posting"
-    );
-    assert_eq!(
-        gql_query_as_admin(&env, "MATCH (a)-[e:KNOWS {weight: 10}]->(b) RETURN b").row_count,
-        0,
-        "the deleted edge must not reappear through a stale posting"
+        resolves(30),
+        target.global_vertex_id,
+        "30 after the upgrade"
     );
     assert_eq!(
         gql_query_as_admin(&env, "MATCH (a)-[e:KNOWS]->(b) RETURN e").row_count,
         2,
-        "exactly the two surviving edges remain in the store after compaction"
+        "exactly the two surviving edges remain"
     );
 
-    // INV for the alias/property sidecars that ride the SAME EdgeSlotMove as the
-    // index postings: forward compaction re-keys the edge-alias canonical target
-    // (`move_canonical_target`) and physically moves the property sidecar
-    // (`EDGE_PROPERTIES`) to the new forward slot. Reading each surviving edge's
-    // weight through the reverse in-edge -> alias -> canonical path must still
-    // return the correct value at the *moved* slot. A stale alias would resolve to
-    // a sibling's slot (returning the wrong weight) and an un-moved sidecar would
-    // return nothing, so this catches a re-key gap the forward index lookup cannot.
-    assert_eq!(
-        e2e_reverse_resolved_edge_property(
-            &env,
-            env.graph_source,
-            source.local_vertex_id,
-            target_b.local_vertex_id,
-            weight.raw(),
-        ),
-        Some(20),
-        "weight 20 must resolve through the reverse alias path after the slot moved 1 -> 0"
+    // Removing rank 0 again (weight 20) after the upgrade moves 30 to rank 0.
+    remove_first();
+    assert!(
+        gone(10) && gone(20),
+        "no removed edge reappears through a stale posting"
     );
+    assert_eq!(resolves(30), target.global_vertex_id, "30 at rank 0");
     assert_eq!(
-        e2e_reverse_resolved_edge_property(
-            &env,
-            env.graph_source,
-            source.local_vertex_id,
-            target_c.local_vertex_id,
-            weight.raw(),
-        ),
+        first_weight(),
         Some(30),
-        "weight 30 must resolve through the reverse alias path after the slot moved 2 -> 1"
+        "the reverse alias path reads the edge moved to rank 0"
     );
 }
 

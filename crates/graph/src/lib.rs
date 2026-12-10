@@ -112,7 +112,7 @@ pub(crate) use canister::instr_log;
 
 // --- Canister surface (ic-cdk macros stay here; logic lives in `canister::`) ---
 
-use ic_cdk_macros::{init, post_upgrade, query, update};
+use ic_cdk_macros::{init, post_upgrade, pre_upgrade, query, update};
 
 use crate::canister::guards::guard_control_plane_admin;
 use crate::canister::{GraphInitArgs, guards::guard_router_canister};
@@ -120,6 +120,12 @@ use crate::canister::{GraphInitArgs, guards::guard_router_canister};
 #[init]
 async fn init(args: GraphInitArgs) {
     canister::handlers::init(args).await;
+}
+
+/// Writes heap-held graph state (its edge count) to stable memory before an upgrade.
+#[pre_upgrade]
+fn pre_upgrade() {
+    canister::handlers::pre_upgrade();
 }
 
 /// Rebuilds non-stable process state after an upgrade: re-installs the rkyv
@@ -595,14 +601,6 @@ async fn e2e_insert_undirected_edge_with_property(
     args: canister::types::E2eInsertUndirectedEdgeWithPropertyArgs,
 ) -> Result<(), String> {
     canister::handlers::e2e_insert_undirected_edge_with_property(args).await
-}
-
-#[cfg(feature = "pocket-ic-e2e")]
-#[update(guard = "guard_control_plane_admin")]
-fn e2e_enqueue_forward_compaction(
-    args: canister::types::E2eEnqueueForwardCompactionArgs,
-) -> Result<(), String> {
-    canister::handlers::e2e_enqueue_forward_compaction(args)
 }
 
 #[cfg(feature = "pocket-ic-e2e")]

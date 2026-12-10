@@ -1,41 +1,32 @@
-//! Gleaph's maintenance work list (ADR 0136): the buckets to compact and the vertices
-//! to detach, kept in their own memory because lara-graph keeps no queue.
+//! Gleaph's maintenance work list (ADR 0136): the vertices to detach, kept in their own memory
+//! because lara-next keeps no queue.
 //!
-//! A key is 8 bytes, `[kind][node u32][label u16][direction]` big-endian, so the map's order is
-//! the order work is taken in: detaching vertices first, then migrations (reserved: nothing
-//! changes a label's width before the Router allows it, Decision 7), then compactions. A key
-//! names its work, so listing the same work twice lists it once.
+//! A key is 8 bytes, `[kind][node u32][0 u16][0]` big-endian, so the map's order is the order work
+//! is taken in. A key names its work, so listing the same work twice lists it once.
 //!
 //! [`step`] runs one bounded store call for the first entry and hands back what it changed, for
 //! the caller to apply to the sidecars and indexes before anything reads them; the entry leaves
 //! the list when its work is done. The caller decides how many steps fit its instruction budget.
 
 use core::cell::{Cell, RefCell};
-use core::num::NonZeroU32;
+use core::ops::ControlFlow;
 use std::borrow::Cow;
 
-use gleaph_graph_kernel::entry::{VertexId, VertexRef};
+use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::StableBTreeMap;
 use ic_stable_structures::storable::{Bound, Storable};
-use lara_graph::{
-    Adjacency, BucketFill, Direction, EdgeLabel, EdgeRef, NodeId, NodeState, Progress,
-};
+use lara_next::{Direction, NodeId, Progress};
 
-use super::change::{EdgeSlotMove, RemovedEdge, SlotMoves};
-use super::{Store, TopologyError, node, tagged, vertex_of, with_graph_mut};
+use super::change::{self, RemovedEdge};
+use super::parallel;
+use super::{Bucket, Half, TopologyError, node, vertex_of, with_graph_mut};
 use crate::facade::stable::memory::{self, Memory};
 
-/// How many edges one detach step removes at most.
-const DETACH_STEP_EDGES: NonZeroU32 = NonZeroU32::new(64).unwrap();
+/// How many edges one detach step removes, at least: it removes every edge to one other end
+/// together, so a step may remove more.
+const DETACH_STEP_EDGES: u32 = 64;
 
 const DETACH: u8 = 0;
-/// Reserved for width migrations (Decision 7).
-#[expect(
-    dead_code,
-    reason = "reserved key kind: width migrations come with the Router's change"
-)]
-const MIGRATE: u8 = 1;
-const COMPACT: u8 = 2;
 
 /// One entry of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,33 +36,14 @@ struct WorkKey([u8; 8]);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Work {
     Detach(NodeId),
-    Compact(NodeId, Adjacency),
-}
-
-const fn direction_byte(direction: Direction) -> u8 {
-    match direction {
-        Direction::Outgoing => 0,
-        Direction::Incoming => 1,
-        Direction::Undirected => 2,
-    }
 }
 
 impl WorkKey {
     fn of(work: Work) -> Self {
-        let (kind, node, label, direction) = match work {
-            Work::Detach(node) => (DETACH, node, 0, 0),
-            Work::Compact(node, adjacency) => (
-                COMPACT,
-                node,
-                adjacency.label().get(),
-                direction_byte(adjacency.direction()),
-            ),
-        };
+        let Work::Detach(node) = work;
         let mut bytes = [0; 8];
-        bytes[0] = kind;
+        bytes[0] = DETACH;
         bytes[1..5].copy_from_slice(&node.index().to_be_bytes());
-        bytes[5..7].copy_from_slice(&label.to_be_bytes());
-        bytes[7] = direction;
         Self(bytes)
     }
 
@@ -80,16 +52,6 @@ impl WorkKey {
         let node = NodeId::new(u32::from_be_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]));
         match bytes[0] {
             DETACH => Work::Detach(node),
-            COMPACT => {
-                let label = EdgeLabel::new(u16::from_be_bytes([bytes[5], bytes[6]]));
-                let direction = match bytes[7] {
-                    0 => Direction::Outgoing,
-                    1 => Direction::Incoming,
-                    2 => Direction::Undirected,
-                    other => unreachable!("work list key with direction byte {other}"),
-                };
-                Work::Compact(node, Adjacency::new(label, direction))
-            }
             other => unreachable!("work list key of kind {other}"),
         }
     }
@@ -164,72 +126,10 @@ pub(super) fn list_detach(vertex_id: VertexId) {
     DETACHING.with(|cached| cached.set(Some(true)));
 }
 
-/// Lists a bucket for compaction when a removal left it with at least as many holes as live
-/// edges, whatever its placement: refilling holes alone keeps the most positions a bucket ever
-/// had (Decision 6).
-///
-/// An emptied bucket is compacted at once instead: with no live edge, its compaction moves none,
-/// so no sidecar follows it, and it drops the bucket in one step. Listing it cost about 45K
-/// instructions (the list's insert, first and remove) against the compaction's 3.6K; a hub's
-/// DETACH empties a bucket at every leaf (`detach_delete_hub_*_24`). Only a live vertex's: the
-/// deleting vertex's buckets are its delete steps' to drop. It is listed if that step leaves
-/// work.
-fn list_if_sparse(graph: &mut Store, half: EdgeRef, fill: BucketFill) {
-    if fill.holes() == 0 || fill.holes() < fill.live() {
-        return;
-    }
-    let (vertex, adjacency) = (half.node(), half.adjacency());
-    if fill.live() == 0
-        && graph.node_state(vertex) == Ok(NodeState::Live)
-        && graph.compact(vertex, adjacency).is_ok_and(|step| {
-            debug_assert!(step.changes().is_empty(), "an empty bucket moves no edge");
-            step.progress() == Progress::Done
-        })
-    {
-        return;
-    }
-    list(Work::Compact(vertex, adjacency));
-}
-
-/// Lists the buckets `removed` left sparse, at both its halves; compacts those it emptied.
-pub(super) fn list_after_removal(graph: &mut Store, removed: &lara_graph::RemovedEdge) {
-    let halves = removed.halves();
-    list_if_sparse(graph, halves.canonical(), removed.canonical_fill());
-    list_if_sparse(graph, halves.other(), removed.other_fill());
-}
-
-/// Lists for compaction every bucket of `vertex_id` on `directions` that has a hole; returns
-/// whether it listed any.
-pub(super) fn list_buckets_with_holes(
-    graph: &Store,
-    vertex_id: VertexId,
-    directions: &[Direction],
-) -> Result<bool, TopologyError> {
-    let vertex = node(vertex_id);
-    let map = |error| TopologyError::from_store(graph, error);
-    let mut labels = Vec::new();
-    let mut listed = false;
-    for &direction in directions {
-        graph
-            .edge_labels(vertex, direction, &mut labels)
-            .map_err(map)?;
-        for &label in &labels {
-            let adjacency = Adjacency::new(label, direction);
-            if graph.holes(vertex, adjacency).map_err(map)? > 0 {
-                list(Work::Compact(vertex, adjacency));
-                listed = true;
-            }
-        }
-    }
-    Ok(listed)
-}
-
 /// What one step changed, for the caller to apply before anything reads the sidecars.
 #[derive(Debug)]
 #[must_use = "a work step's changes must be applied to the sidecars and indexes"]
 pub(crate) enum WorkStep {
-    /// A compaction step moved these canonical halves.
-    Compacted(SlotMoves),
     /// A detach step removed these edges, both halves of each; `deleted` is the vertex once it
     /// has no edges left and is deleted.
     Detached {
@@ -238,62 +138,62 @@ pub(crate) enum WorkStep {
     },
 }
 
+/// The groups of `vertex`'s edges one detach step removes: its first other ends, in every bucket,
+/// until they hold [`DETACH_STEP_EDGES`] edges.
+fn next_groups(graph: &super::Store, vertex: NodeId) -> Vec<Half> {
+    let mut halves = Vec::new();
+    let mut edges = 0u32;
+    for direction in [Direction::Out, Direction::In, Direction::Undirected] {
+        for label in graph.edge_labels(vertex, direction) {
+            let bucket = Bucket { label, direction };
+            let full =
+                parallel::visit_groups(graph, vertex, bucket, NodeId::new(0), |other, group| {
+                    halves.push(Half {
+                        owner: vertex,
+                        bucket,
+                        other,
+                        rank: 0,
+                    });
+                    edges = edges.saturating_add(group.len());
+                    if edges >= DETACH_STEP_EDGES {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                });
+            if full.is_some() {
+                return halves;
+            }
+        }
+    }
+    halves
+}
+
 /// Runs one bounded step of the first entry and returns what it changed; `None` when the list
 /// is empty.
 pub(crate) fn step() -> Result<Option<WorkStep>, TopologyError> {
     let Some(key) = WORK.with_borrow(|list| list.first_key_value().map(|(key, ())| key)) else {
         return Ok(None);
     };
-    let (step, progress) = with_graph_mut(|graph| match key.work() {
-        Work::Detach(vertex) => {
-            let step = graph
-                .delete_step(vertex, DETACH_STEP_EDGES)
-                .map_err(|error| TopologyError::from_store(graph, error))?;
-            let removed = step
-                .changes()
-                .iter()
-                .map(|removed| {
-                    list_after_removal(graph, removed);
-                    RemovedEdge::of(removed)
-                })
-                .collect();
-            let deleted = (step.progress() == Progress::Done).then(|| vertex_of(vertex));
-            Ok::<_, TopologyError>((WorkStep::Detached { removed, deleted }, step.progress()))
+    let Work::Detach(vertex) = key.work();
+    let (step, progress) = with_graph_mut(|graph| {
+        let mut removed = Vec::new();
+        for half in next_groups(graph, vertex) {
+            removed.extend(change::remove_group(graph, half)?);
         }
-        Work::Compact(vertex, key) => {
-            let step = graph
-                .compact(vertex, key)
-                .map_err(|error| TopologyError::from_store(graph, error))?;
-            let (label_id, _) = tagged(key);
-            let mut moves: Vec<EdgeSlotMove> = step
-                .changes()
-                .iter()
-                .filter(|moved| {
-                    let (_, after) = moved.edge_refs(vertex, key);
-                    after.is_canonical(moved.node())
-                })
-                .map(|moved| EdgeSlotMove {
-                    label_id,
-                    target: VertexRef::local(vertex_of(moved.node())),
-                    old_slot_index: moved.from().index(),
-                    new_slot_index: moved.to().index(),
-                })
-                .collect();
-            // Compaction keeps live edges in order and moves them toward the start, so applying
-            // the moves from the lowest old position never lands one on a position another
-            // move has yet to vacate.
-            moves.sort_unstable_by_key(|moved| moved.old_slot_index);
-            Ok((
-                WorkStep::Compacted(SlotMoves::new(vertex_of(vertex), moves)),
-                step.progress(),
-            ))
-        }
+        let progress = if removed.is_empty() {
+            graph
+                .delete_step(vertex, 0)
+                .map_err(|error| TopologyError::from_store(graph, error, vertex_of(vertex)))?
+        } else {
+            Progress::Remaining
+        };
+        let deleted = (progress == Progress::Done).then(|| vertex_of(vertex));
+        Ok::<_, TopologyError>((WorkStep::Detached { removed, deleted }, progress))
     })?;
     if progress == Progress::Done {
         WORK.with_borrow_mut(|list| list.remove(&key));
-        if matches!(key.work(), Work::Detach(_)) {
-            DETACHING.with(|cached| cached.set(None));
-        }
+        DETACHING.with(|cached| cached.set(None));
     }
     Ok(Some(step))
 }
@@ -303,16 +203,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_order_detaching_before_compaction_and_round_trip() {
+    fn keys_round_trip() {
         let detach = WorkKey::of(Work::Detach(NodeId::new(9)));
-        let compact = Work::Compact(NodeId::new(1), EdgeLabel::new(3).incoming());
-        let compact_key = WorkKey::of(compact);
-        assert!(detach < compact_key);
         assert_eq!(detach.work(), Work::Detach(NodeId::new(9)));
-        assert_eq!(compact_key.work(), compact);
         assert_eq!(
-            WorkKey::from_bytes(compact_key.to_bytes()),
-            compact_key,
+            WorkKey::from_bytes(detach.to_bytes()),
+            detach,
             "a key reads back as written"
         );
     }

@@ -622,7 +622,8 @@ mod tests {
             &[],
             Placement::ReuseHoles,
         )
-        .unwrap();
+        .unwrap()
+        .0;
         let edge = super::super::handle::EdgeHandle::of_canonical(canonical);
         let property_pages = || {
             super::super::super::stable::memory::stable_memory_stats()

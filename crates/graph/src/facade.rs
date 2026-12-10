@@ -43,10 +43,10 @@ pub(crate) use batch_placement::{
     BatchEdgeInput, BatchEdgeIntent, BatchEdgeIntentRole, BatchPlacementError, BatchPlacementKey,
 };
 
-pub(crate) use stable::ensure_graph_initialized;
 pub(crate) use stable::memory::stable_memory_stats;
 pub use stable::metadata::{FederationRouting, GraphMetadata, GraphMetadataError};
 pub(crate) use stable::repair_journal::RepairPostingOp;
+pub(crate) use stable::{ensure_graph_initialized, persist_graph_before_upgrade};
 
 /// Edge-profile read benches (ADR 0007).
 #[cfg(feature = "canbench")]

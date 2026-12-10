@@ -1,19 +1,18 @@
 //! Graph timer-maintenance benchmarks for the GAP-2026-07-17-001 headroom acceptance on the
-//! maintenance timer path (ADR 0020, ADR 0136).
+//! maintenance timer path (ADR 0020).
 //!
 //! `run_timer_maintenance_tick` takes work list steps under `timer_lara_maintenance_budget()`:
 //! `MAX_TIMER_MAINTENANCE_INSTRUCTIONS` (32B) with `TIMER_MAINTENANCE_INSTRUCTION_HEADROOM`
 //! (100M). The loop (`GraphStore::run_maintenance_best_effort`) runs
 //! `should_cutoff(32B, used, 0, 100M, 0)` before each step, so the most work between budget
-//! checks is one store step (one compaction page, or one detach step) and its sidecar updates.
-//! These benches measure the whole tick on a hub whose bucket half its removals left listed for
-//! compaction, and isolate one step under the same budget: the per-check cost the 100M reserve
-//! must cover with margin.
+//! checks is one store step (one detach step) and its sidecar updates. These benches measure the
+//! whole tick detaching a hub, and isolate one step under the same budget: the per-check cost the
+//! 100M reserve must cover with margin.
 
 use crate::facade::GraphStore;
 use canbench_rs::bench;
 use gleaph_graph_kernel::entry::{
-    EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, EdgeOrientation,
+    EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId,
 };
 use std::hint::black_box;
 
@@ -31,18 +30,15 @@ fn timer_maintenance_label(name: &str) -> EdgeLabelId {
     label
 }
 
-/// A hub with `TIMER_MAINTENANCE_HUB_EDGES` labeled edges (8-byte inline property), every other
-/// one removed in the store alone, so the hub's bucket holds as many holes as live edges and is
-/// listed for compaction, with nothing drained yet. Each target's emptied in bucket is compacted
-/// at once by its removal, so the list holds the hub's bucket alone. Its two half-empty pages
-/// fit one, so one step packs its 1,024 live edges into a run, every one moved: lara-graph's
-/// compaction and the sidecars following the moves (about 1.9M and 0.5M instructions).
+/// A hub with `TIMER_MAINTENANCE_HUB_EDGES` labeled edges (8-byte inline property) whose delete
+/// has begun in the store alone, so its detach is listed with nothing drained yet. A step removes
+/// a bounded run of its edges, both halves, and the driver clears what each removed edge kept.
 fn seed_timer_maintenance_hub(store: &GraphStore) {
     seed_hub_of(store, timer_maintenance_label("TimerMaintenanceHub"));
 }
 
 /// [`seed_timer_maintenance_hub`] with its label's inline value under an Active edge index and
-/// the index routed, so that each moved edge queues its posting's move. The catalog is installed
+/// the index routed, so that each removed edge queues its posting's removal. The catalog is installed
 /// while the returned guard lives.
 fn seed_indexed_timer_maintenance_hub(
     store: &GraphStore,
@@ -87,33 +83,22 @@ const TIMER_MAINTENANCE_INDEX: u64 = 7_702;
 
 fn seed_hub_of(store: &GraphStore, label: EdgeLabelId) {
     let hub = store.insert_vertex().expect("hub");
-    let mut handles = Vec::with_capacity(TIMER_MAINTENANCE_HUB_EDGES);
     for index in 0..TIMER_MAINTENANCE_HUB_EDGES {
         let target = store.insert_vertex().expect("target");
         let bytes = (index as u64).to_le_bytes();
-        handles.push(
-            store
-                .insert_directed_edge_with_inline_property_bytes(hub, target, Some(label), &bytes)
-                .expect("edge"),
-        );
+        store
+            .insert_directed_edge_with_inline_property_bytes(hub, target, Some(label), &bytes)
+            .expect("edge");
     }
-    for handle in handles.iter().step_by(2) {
-        assert!(
-            crate::facade::topology::change::remove_edge(
-                handle.occurrence(EdgeOrientation::Forward)
-            )
-            .expect("remove"),
-            "seeded edge is live"
-        );
-    }
+    crate::facade::topology::change::begin_vertex_delete(hub).expect("begin delete");
     assert!(
         store.maintenance_queue_len() > 0,
-        "timer-maintenance fixture must list compaction work"
+        "timer-maintenance fixture must list detach work"
     );
 }
 
-/// The full timer tick compacting a 2048-position hub bucket half of whose edges were removed:
-/// the whole `run_timer_maintenance_tick` pass under `timer_lara_maintenance_budget()`.
+/// The full timer tick detaching a hub of 2048 edges: the whole `run_timer_maintenance_tick`
+/// pass under `timer_lara_maintenance_budget()`.
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_timer_maintenance_tick_hub_2048() -> canbench_rs::BenchResult {
@@ -145,9 +130,8 @@ fn bench_graph_timer_maintenance_single_step_hub_2048() -> canbench_rs::BenchRes
 }
 
 /// [`bench_graph_timer_maintenance_single_step_hub_2048`] on a label whose inline value an
-/// Active edge index takes: the step reads the moved edges' values once and queues each
-/// posting's removal and insert, and the flush sends each pair as one move
-/// (`index_moves_to_mutations`).
+/// Active edge index takes: the step queues each removed edge's posting removal, and the flush
+/// sends them (`index_removals_to_mutations`).
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_timer_maintenance_single_step_indexed_hub_2048() -> canbench_rs::BenchResult {
@@ -165,18 +149,14 @@ fn bench_graph_timer_maintenance_single_step_indexed_hub_2048() -> canbench_rs::
                     .expect("single maintenance step"),
             );
         }
-        let _scope = canbench_rs::bench_scope("index_moves_to_mutations");
+        let _scope = canbench_rs::bench_scope("index_removals_to_mutations");
         let pending = crate::index::edge_pending::take_pending();
         let mutations =
             crate::index::edge_pending::to_index_mutations(&pending).expect("Active postings");
         sent.set(mutations.len());
         black_box(mutations);
     });
-    assert_eq!(
-        sent.get(),
-        TIMER_MAINTENANCE_HUB_EDGES / 2,
-        "one move per moved posting"
-    );
+    assert!(sent.get() > 0, "one removal per removed edge's posting");
     result
 }
 
@@ -192,7 +172,7 @@ mod tests {
         assert_eq!(report.remaining_queue_len, 0);
         assert!(
             report.processed_work_items > 0,
-            "timer-maintenance fixture must produce measurable compaction work"
+            "timer-maintenance fixture must produce measurable detach work"
         );
     }
 }

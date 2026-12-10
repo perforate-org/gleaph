@@ -147,6 +147,11 @@ pub fn post_upgrade() {
     crate::facade::maintenance_timer::arm_if_needed();
 }
 
+/// Pre-upgrade: write the graph's heap-held counts back to stable memory.
+pub fn pre_upgrade() {
+    crate::facade::persist_graph_before_upgrade();
+}
+
 pub fn admin_stable_memory_stats() -> gleaph_graph_kernel::stable_memory::StableMemoryStats {
     crate::facade::stable_memory_stats()
 }
@@ -2862,38 +2867,13 @@ pub async fn e2e_insert_undirected_edge_with_property(
     Ok(())
 }
 
-/// Enqueues forward-span compaction for `local_vertex_id` and arms the maintenance
-/// timer **without** an inline drain (PocketIC E2E only).
-///
-/// Production delete/insert paths bound their inline drain with a 32B-instruction
-/// budget that fully reclaims at test scale, so the maintenance timer never arms
-/// in a PocketIC test through the normal path. This enqueue-only hook leaves a
-/// `CompactVertexEdgeSpan` work item in the (stable) deferred queue so a test can
-/// exercise the wasm async timer tick (catalog fetch + in-tick posting re-key,
-/// ADR 0023) across the upgrade boundary.
-#[cfg(feature = "pocket-ic-e2e")]
-pub fn e2e_enqueue_forward_compaction(
-    args: super::types::E2eEnqueueForwardCompactionArgs,
-) -> Result<(), String> {
-    use crate::facade::BulkIngestFinalizeSpec;
-    use gleaph_graph_kernel::entry::VertexId;
-
-    GraphStore::new()
-        .enqueue_bulk_ingest_finalize(&BulkIngestFinalizeSpec {
-            forward_vertices: vec![VertexId::from(args.local_vertex_id)],
-            reverse_vertices: vec![],
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 /// Deletes the directed edge `source -> target` and flushes the resulting index
 /// posting removal (PocketIC E2E only).
 ///
-/// Leaves a tombstone at the deleted edge's slot without compacting the span, so
-/// a subsequent [`e2e_enqueue_forward_compaction`] yields a slot-moving
-/// compaction. Used in place of GQL `DELETE` because the federated index-served
-/// edge `DELETE` plan does not carry the edge element binding to the shard.
+/// Removes the first (rank 0) of the parallel edges `source -> target`, so the
+/// later ones move down a rank. Used in place of GQL `DELETE` because the
+/// federated index-served edge `DELETE` plan does not carry the edge element
+/// binding to the shard.
 #[cfg(feature = "pocket-ic-e2e")]
 pub async fn e2e_delete_directed_edge_with_property(
     args: super::types::E2eDeleteDirectedEdgeArgs,

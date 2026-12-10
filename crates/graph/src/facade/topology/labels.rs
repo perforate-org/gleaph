@@ -5,7 +5,7 @@
 use core::ops::ControlFlow;
 
 use gleaph_graph_kernel::entry::{VertexId, VertexLabelId};
-use lara_graph::NodeLabel;
+use lara_next::NodeLabel;
 
 use super::{TopologyError, node, vertex_of, with_graph, with_graph_mut};
 
@@ -19,7 +19,7 @@ pub(crate) fn set(vertex_id: VertexId, labels: &[VertexLabelId]) -> Result<(), T
     with_graph_mut(|graph| {
         graph
             .set_node_labels(node(vertex_id), &labels)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })
 }
 
@@ -29,11 +29,11 @@ pub(crate) fn labels_of(vertex_id: VertexId) -> Result<Vec<VertexLabelId>, Topol
     with_graph(|graph| {
         graph
             .node_labels(node(vertex_id), &mut labels)
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })?;
     let mut labels: Vec<VertexLabelId> = labels
         .into_iter()
-        .map(|label| VertexLabelId::from_raw(label.get()))
+        .map(|label| VertexLabelId::from_raw(label.id()))
         .collect();
     labels.sort_unstable();
     Ok(labels)
@@ -44,7 +44,7 @@ pub(crate) fn has(vertex_id: VertexId, label: VertexLabelId) -> Result<bool, Top
     with_graph(|graph| {
         graph
             .has_node_label(node(vertex_id), store_label(label))
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })
 }
 

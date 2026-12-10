@@ -164,8 +164,9 @@ fn inline_scalar_type(value_type: &ValueType) -> Result<InlineScalarType, Router
 ///
 /// # Errors
 ///
-/// [`RouterError::InvalidArgument`] when such a property is not a fixed-width scalar, or when
-/// two node types declare it `INLINE` with different types: a property has one column.
+/// [`RouterError::InvalidArgument`] when such a property is not a fixed-width scalar of at most
+/// [`MAX_VERTEX_COLUMN_BYTES`](gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES), or when two
+/// node types declare it `INLINE` with different types: a property has one column.
 pub(crate) fn vertex_column_types(
     definition: &GraphTypeDefinition,
 ) -> Result<BTreeMap<String, InlineScalarType>, RouterError> {
@@ -184,6 +185,15 @@ pub(crate) fn vertex_column_types(
                 property.name
             ))
         })?;
+        let width = usize::from(scalar.edge_inline_property_profile().required_byte_width());
+        if width > gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES {
+            return Err(RouterError::InvalidArgument(format!(
+                "node property `{}` is declared INLINE but is {width} bytes wide; a node column \
+                 holds at most {} bytes",
+                property.name,
+                gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES
+            )));
+        }
         match columns.entry(property.name.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(scalar);

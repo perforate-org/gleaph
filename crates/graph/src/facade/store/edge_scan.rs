@@ -1,10 +1,11 @@
 //! `GraphStore` `edge_scan` implementation.
+use crate::facade::topology::read::EdgeCursor;
 use crate::facade::topology::{
     EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch, TopologyError,
 };
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
-use gleaph_graph_kernel::entry::{EdgeOrder, EdgeSlotIndex, TaggedEdgeLabelId, VertexId};
+use gleaph_graph_kernel::entry::{EdgeOrder, TaggedEdgeLabelId, VertexId};
 
 use super::GraphStore;
 use super::error::GraphStoreError;
@@ -81,134 +82,6 @@ impl GraphStore {
             crate::facade::topology::read::BucketRead::WithValues(order),
             visit,
         )
-    }
-
-    pub(crate) fn visit_out_inline_property_batches_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: TaggedEdgeLabelId,
-        order: EdgeOrder,
-        scratch: &mut crate::facade::topology::InlinePropertyValueBatchScratch,
-        visit: Visit,
-    ) -> Result<(), TopologyError>
-    where
-        Visit: for<'b> FnMut(crate::facade::topology::InlinePropertyValueBatch<'b>),
-    {
-        crate::facade::topology::read::visit_value_batches(
-            vertex_id,
-            EdgeOrientation::Forward,
-            label,
-            order,
-            scratch,
-            visit,
-        )
-    }
-
-    pub(crate) fn visit_in_inline_property_batches_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: TaggedEdgeLabelId,
-        order: EdgeOrder,
-        scratch: &mut crate::facade::topology::InlinePropertyValueBatchScratch,
-        visit: Visit,
-    ) -> Result<(), TopologyError>
-    where
-        Visit: for<'b> FnMut(crate::facade::topology::InlinePropertyValueBatch<'b>),
-    {
-        crate::facade::topology::read::visit_value_batches(
-            vertex_id,
-            EdgeOrientation::Reverse,
-            label,
-            order,
-            scratch,
-            visit,
-        )
-    }
-
-    pub(crate) fn read_out_edge_slots_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: TaggedEdgeLabelId,
-        slots: &[EdgeSlotIndex],
-        order: EdgeOrder,
-        visit: Visit,
-    ) -> Result<(), TopologyError>
-    where
-        Visit: FnMut(Edge),
-    {
-        crate::facade::topology::read::read_slots(
-            vertex_id,
-            EdgeOrientation::Forward,
-            label,
-            slots,
-            order,
-            visit,
-        )
-    }
-
-    pub(crate) fn read_in_edge_slots_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: TaggedEdgeLabelId,
-        slots: &[EdgeSlotIndex],
-        order: EdgeOrder,
-        visit: Visit,
-    ) -> Result<(), TopologyError>
-    where
-        Visit: FnMut(Edge),
-    {
-        crate::facade::topology::read::read_slots(
-            vertex_id,
-            EdgeOrientation::Reverse,
-            label,
-            slots,
-            order,
-            visit,
-        )
-    }
-
-    #[cfg(any(test, feature = "canbench"))]
-    pub(crate) fn visit_directed_out_inline_property_batches_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: EdgeLabelId,
-        order: EdgeOrder,
-        scratch: &mut crate::facade::topology::InlinePropertyValueBatchScratch,
-        visit: Visit,
-    ) -> Result<(), GraphStoreError>
-    where
-        Visit: for<'b> FnMut(crate::facade::topology::InlinePropertyValueBatch<'b>),
-    {
-        self.visit_out_inline_property_batches_for_label(
-            vertex_id,
-            TaggedEdgeLabelId::from_raw(label.pack(EdgeDirectedness::Directed).raw()),
-            order,
-            scratch,
-            visit,
-        )
-        .map_err(GraphStoreError::from)
-    }
-
-    #[cfg(any(test, feature = "canbench"))]
-    pub(crate) fn read_directed_out_edge_slots_for_label<Visit>(
-        &self,
-        vertex_id: VertexId,
-        label: EdgeLabelId,
-        slots: &[EdgeSlotIndex],
-        order: EdgeOrder,
-        visit: Visit,
-    ) -> Result<(), GraphStoreError>
-    where
-        Visit: FnMut(Edge),
-    {
-        self.read_out_edge_slots_for_label(
-            vertex_id,
-            TaggedEdgeLabelId::from_raw(label.pack(EdgeDirectedness::Directed).raw()),
-            slots,
-            order,
-            visit,
-        )
-        .map_err(GraphStoreError::from)
     }
 
     #[cfg(any(test, feature = "canbench"))]
@@ -760,31 +633,27 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
-    /// Visits at most `limit` logical slots for one forward label bucket without rescanning a
-    /// prior cursor prefix. The returned `(next_slot, exhausted)` pair is suitable for a durable
-    /// Graph-owned export cursor; tombstones still consume one bounded logical slot.
-    pub(crate) fn visit_out_edge_window_from_slot<Visit>(
+    /// Visits at most `limit` edges of one forward label bucket from `start`, with their inline
+    /// values. The returned cursor and whether the bucket is exhausted suit a durable
+    /// Graph-owned export cursor.
+    pub(crate) fn visit_out_edge_window_from(
         &self,
         vertex_id: VertexId,
         label: EdgeLabelId,
         directedness: EdgeDirectedness,
-        start_slot: u32,
+        start: EdgeCursor,
         limit: u32,
-        visit: Visit,
-    ) -> Result<(u32, bool), GraphStoreError>
-    where
-        Visit: FnMut(Edge),
-    {
+        visit: impl FnMut(Edge),
+    ) -> Result<(EdgeCursor, bool), GraphStoreError> {
         let storage_label = TaggedEdgeLabelId::from_raw(label.pack(directedness).raw());
-        let (next_slot, exhausted) = crate::facade::topology::read::visit_forward_window(
+        crate::facade::topology::read::visit_forward_window(
             vertex_id,
             storage_label,
-            start_slot,
+            start,
             limit,
             visit,
         )
-        .map_err(GraphStoreError::from)?;
-        Ok((next_slot, exhausted))
+        .map_err(GraphStoreError::from)
     }
 
     /// The first of `owners` with an out edge of `label` and `directedness`; `None` when none

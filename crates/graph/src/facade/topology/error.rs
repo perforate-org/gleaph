@@ -1,12 +1,12 @@
-//! What the store's operations fail with, in Gleaph's vocabulary: lara-graph's errors are mapped
+//! What the store's operations fail with, in Gleaph's vocabulary: lara-next's errors are mapped
 //! here, so nothing outside `topology` names them.
 
 use core::fmt;
 
-use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
-use lara_graph::{Error, Width};
+use gleaph_graph_kernel::entry::VertexId;
+use lara_next::Error;
 
-use super::{CanonicalEdgeOccurrence, Store, tagged, vertex_of};
+use super::{CanonicalEdgeOccurrence, Store};
 
 /// A store operation's failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,12 +29,7 @@ pub enum TopologyError {
         expected: u16,
         actual: usize,
     },
-    /// The bucket holds values of an older layout of its label and takes no write until migrated.
-    StaleValues {
-        vertex_id: VertexId,
-        label: TaggedEdgeLabelId,
-    },
-    /// A vertex column's width is not 1 to 4096 bytes, or not the one it was declared with.
+    /// A vertex column's width is not 1 to 8 bytes, or not the one it was declared with.
     ColumnWidth { column: u16, width: u16 },
     /// The vertex column was never declared.
     UndeclaredColumn(u16),
@@ -51,55 +46,25 @@ pub enum TopologyError {
 }
 
 impl TopologyError {
-    /// The store's `error`, with the vertex count the store holds for an unknown vertex.
-    pub(super) fn from_store(graph: &Store, error: Error) -> Self {
+    /// The store's `error` from an operation on `vertex_id`'s edges or labels, with the vertex
+    /// count the store holds for an unknown vertex. An edge label's width errors are checked
+    /// before the store is called, so they name no label here.
+    pub(super) fn from_store(graph: &Store, error: Error, vertex_id: VertexId) -> Self {
         match error {
-            Error::UnknownNode(node) => Self::VertexOutOfRange {
-                vid: vertex_of(node),
-                len: graph.node_count(),
+            Error::UnknownNode => Self::VertexOutOfRange {
+                vid: vertex_id,
+                len: u32::try_from(graph.node_count()).unwrap_or(u32::MAX),
             },
-            Error::Deleted(node) => Self::VertexDeleted(vertex_of(node)),
-            Error::Deleting(node) => Self::VertexDetaching(vertex_of(node)),
-            Error::NotDeleting(node) => Self::VertexNotDetaching(vertex_of(node)),
-            Error::TooManyLabelBuckets(node) => Self::TooManyLabelBuckets(vertex_of(node)),
-            Error::WidthConflict { label, declared } => Self::WidthConflict {
-                label: label.get(),
-                declared: declared.get(),
-            },
-            Error::WrongValueLength {
-                label,
-                expected,
-                actual,
-            } => Self::WrongValueLength {
-                label: label.get(),
-                expected: expected.map_or(0, Width::get),
-                actual,
-            },
-            Error::StaleValues { node, adjacency } => Self::StaleValues {
-                vertex_id: vertex_of(node),
-                label: tagged(adjacency).0,
-            },
-            Error::ColumnWidthConflict { column, declared } => Self::ColumnWidth {
-                column: column.get(),
-                width: declared.get(),
-            },
-            Error::UndeclaredColumn(column) => Self::UndeclaredColumn(column.get()),
-            Error::WrongColumnValueLength {
-                column,
-                expected,
-                actual,
-            } => Self::WrongColumnValueLength {
-                column: column.get(),
-                expected: expected.get(),
-                actual,
-            },
-            Error::OutOfMemory(_) => Self::OutOfMemory,
-            Error::AddressSpaceExhausted => Self::AddressSpaceExhausted,
-            // No proxy is added before sharding (ADR 0136), the store always has its
-            // proxies memory, and `NotEmpty` answers operations this module never calls.
-            error @ (Error::Proxy(_) | Error::NoProxiesMemory | Error::NotEmpty) => {
-                unreachable!("topology does not call what fails with {error:?}")
+            Error::Deleted => Self::VertexDeleted(vertex_id),
+            Error::Deleting => Self::VertexDetaching(vertex_id),
+            Error::NotDeleting => Self::VertexNotDetaching(vertex_id),
+            Error::TooManyKeys | Error::TooManyLabels | Error::BucketFull => {
+                Self::TooManyLabelBuckets(vertex_id)
             }
+            Error::OutOfMemory(_) => Self::OutOfMemory,
+            Error::AddressSpaceExhausted | Error::NodeIdsExhausted => Self::AddressSpaceExhausted,
+            Error::UndeclaredColumn => Self::UndeclaredColumn(0),
+            error => unreachable!("topology checks before calling what fails with {error:?}"),
         }
     }
 }
@@ -130,10 +95,6 @@ impl fmt::Display for TopologyError {
             } => write!(
                 f,
                 "edge label {label} takes inline values of {expected} bytes, not {actual}"
-            ),
-            Self::StaleValues { vertex_id, label } => write!(
-                f,
-                "vertex {vertex_id}'s edge label {label} bucket holds values of an older layout"
             ),
             Self::ColumnWidth { column, width } => {
                 write!(f, "vertex column {column} cannot take {width}-byte values")

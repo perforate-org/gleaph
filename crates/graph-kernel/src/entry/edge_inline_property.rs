@@ -7,8 +7,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 use thiserror::Error;
 
-/// Maximum edge-inline-property-bytes byte width supported by labeled storage profiles.
-pub const MAX_EDGE_INLINE_PROPERTY_BYTES: usize = u16::MAX as usize;
+/// Maximum edge-inline-property-bytes byte width: the widest value the graph store keeps in an
+/// adjacency row. A wider property is kept with the edge's other properties, off the row.
+pub const MAX_EDGE_INLINE_PROPERTY_BYTES: usize = 16;
+
+/// Maximum byte width of a vertex column value: a wider `INLINE` node property is refused.
+pub const MAX_VERTEX_COLUMN_BYTES: usize = 8;
 
 /// Stored edge-inline-property-bytes bytes (not part of the 4-byte labeled CSR row).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Default, CandidType)]
@@ -141,6 +145,8 @@ pub enum PreparedEdgeInlinePropertyBytesDecoder {
 pub enum EdgeInlinePropertyProfileError {
     #[error("encoding does not match physical width")]
     WidthEncodingMismatch,
+    #[error("inline property width {width} exceeds {MAX_EDGE_INLINE_PROPERTY_BYTES} bytes")]
+    TooWide { width: u16 },
 }
 
 impl EdgeInlinePropertyProfile {
@@ -194,6 +200,9 @@ impl EdgeInlinePropertyProfile {
         };
         if !ok {
             return Err(EdgeInlinePropertyProfileError::WidthEncodingMismatch);
+        }
+        if usize::from(w) > MAX_EDGE_INLINE_PROPERTY_BYTES {
+            return Err(EdgeInlinePropertyProfileError::TooWide { width: w });
         }
         Ok(())
     }
@@ -419,17 +428,29 @@ mod tests {
     #[test]
     fn vector_f32_profile_validates_and_decodes() {
         let profile = EdgeInlinePropertyProfile {
-            byte_width: 32,
-            encoding: EdgeInlinePropertyEncoding::VectorF32 { dims: 8 },
+            byte_width: 16,
+            encoding: EdgeInlinePropertyEncoding::VectorF32 { dims: 4 },
         };
         let dec = profile.prepare().expect("prepare vector profile");
         let mut bytes = Vec::new();
-        for value in [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] {
+        for value in [1.0f32, 2.0, 3.0, 4.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         assert_eq!(
             decode_edge_inline_property(&dec, &bytes).expect("decode"),
-            DecodedEdgeInlinePropertyBytes::VectorF32(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+            DecodedEdgeInlinePropertyBytes::VectorF32(vec![1.0, 2.0, 3.0, 4.0])
+        );
+    }
+
+    #[test]
+    fn validate_rejects_a_profile_wider_than_a_row() {
+        let profile = EdgeInlinePropertyProfile {
+            byte_width: 32,
+            encoding: EdgeInlinePropertyEncoding::VectorF32 { dims: 8 },
+        };
+        assert_eq!(
+            profile.validate(),
+            Err(EdgeInlinePropertyProfileError::TooWide { width: 32 })
         );
     }
 

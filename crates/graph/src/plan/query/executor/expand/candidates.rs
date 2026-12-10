@@ -1,10 +1,9 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::facade::topology::{EdgeInlinePropertyBatchScratch, InlinePropertyValueBatchScratch};
+use crate::facade::topology::EdgeInlinePropertyBatchScratch;
 use candid::Principal;
 use gleaph_graph_kernel::entry::EdgeOrder;
-use gleaph_graph_kernel::entry::EdgeSlotIndex;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
 use leaph_gql::Value;
@@ -57,9 +56,8 @@ pub(crate) fn expand_candidates_matching_edge_inline_property_into(
     )
 }
 
-/// Values first: reads the bucket's inline values alone, runs the predicate on them, then reads
-/// only the matching edges. Every bucket of a label with inline values holds them as fixed-width
-/// pages, so this is the one path (ADR 0136); a label without values yields nothing.
+/// Reads the bucket's edges with their inline values in batches and keeps those whose value
+/// matches the predicate. A label without values yields nothing.
 fn expand_matching_edge_inline_property_inline_property_bytes_first(
     store: &GraphStore,
     src_id: VertexId,
@@ -69,114 +67,62 @@ fn expand_matching_edge_inline_property_inline_property_bytes_first(
     predicate: &PreparedEdgeInlinePropertyPredicate,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
-    let mut pending_slots = Vec::<EdgeSlotIndex>::new();
-    let mut pending_inline_property_bytes = Vec::new();
-    let mut value_scratch = InlinePropertyValueBatchScratch::default();
-    let mut visit_values = |batch: crate::facade::topology::InlinePropertyValueBatch<'_>| {
-        let mut matches = Vec::new();
+    let mut scratch = EdgeInlinePropertyBatchScratch::default();
+    let mut matches = Vec::new();
+    let mut error = None;
+    let mut visit_batch = |batch: crate::facade::topology::EdgeInlinePropertyBatch<'_>| {
+        if error.is_some() {
+            return;
+        }
+        matches.clear();
         predicate.kernel.collect_matching_value_indices(
-            batch.values,
+            batch.inline_property_bytes,
             predicate.op,
             &predicate.expected,
             &mut matches,
         );
-        let batch_width = usize::from(batch.byte_width);
-        for idx in matches {
-            let Some(&slot) = batch.slot_indices.get(idx) else {
+        let width = usize::from(batch.byte_width);
+        for idx in matches.iter().copied() {
+            let Some(edge) = batch.edges.get(idx).cloned() else {
                 continue;
             };
-            let inline_property_bytes_start = idx * batch_width;
-            let inline_property_bytes_end = inline_property_bytes_start + batch_width;
-            pending_slots.push(EdgeSlotIndex::new(slot));
-            pending_inline_property_bytes.extend_from_slice(
-                &batch.values[inline_property_bytes_start..inline_property_bytes_end],
-            );
-        }
-    };
-
-    match direction {
-        EdgeDirection::PointingRight => store
-            .visit_out_inline_property_batches_for_label(
-                src_id,
-                storage_label,
-                order,
-                &mut value_scratch,
-                &mut visit_values,
-            )
-            .map_err(GraphStoreError::from)?,
-        EdgeDirection::PointingLeft => store
-            .visit_in_inline_property_batches_for_label(
-                src_id,
-                storage_label,
-                order,
-                &mut value_scratch,
-                &mut visit_values,
-            )
-            .map_err(GraphStoreError::from)?,
-        other => return Err(PlanQueryError::UnsupportedDirection(other)),
-    }
-
-    if pending_slots.is_empty() {
-        value_scratch.clear();
-        return Ok(());
-    }
-
-    let width = usize::from(predicate.kernel.byte_width());
-    let inline_property_bytes_by_slot: BTreeMap<u32, &[u8]> = pending_slots
-        .iter()
-        .enumerate()
-        .map(|(idx, &slot)| {
             let start = idx * width;
-            (
-                slot.raw(),
-                &pending_inline_property_bytes[start..start + width],
-            )
-        })
-        .collect();
-    let mut error = None;
-    let mut visit_edge = |edge: Edge| {
-        if error.is_some() {
-            return;
-        }
-        let Some(inline_property_bytes) =
-            inline_property_bytes_by_slot.get(&edge.edge_slot_index.raw())
-        else {
-            return;
-        };
-        let edge = edge.with_stored_inline_property_bytes(inline_property_bytes);
-        match ExpandDst::from_edge(&edge).and_then(|edge_dst| match edge_dst {
-            Some(edge_dst) => {
-                push_scanned_value_expand_candidate(out, store, src_id, direction, edge_dst, edge)
+            let edge = edge.with_stored_inline_property_bytes(
+                &batch.inline_property_bytes[start..start + width],
+            );
+            if let Err(err) = ExpandDst::from_edge(&edge).and_then(|edge_dst| match edge_dst {
+                Some(edge_dst) => push_scanned_value_expand_candidate(
+                    out, store, src_id, direction, edge_dst, edge,
+                ),
+                None => Ok(()),
+            }) {
+                error = Some(err);
+                return;
             }
-            None => Ok(()),
-        }) {
-            Ok(()) => {}
-            Err(err) => error = Some(err),
         }
     };
 
     match direction {
         EdgeDirection::PointingRight => store
-            .read_out_edge_slots_for_label(
+            .visit_out_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
-                &pending_slots,
                 order,
-                &mut visit_edge,
+                &mut scratch,
+                &mut visit_batch,
             )
             .map_err(GraphStoreError::from)?,
         EdgeDirection::PointingLeft => store
-            .read_in_edge_slots_for_label(
+            .visit_in_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
-                &pending_slots,
                 order,
-                &mut visit_edge,
+                &mut scratch,
+                &mut visit_batch,
             )
             .map_err(GraphStoreError::from)?,
         other => return Err(PlanQueryError::UnsupportedDirection(other)),
     }
-    value_scratch.clear();
     if let Some(err) = error {
         return Err(err);
     }

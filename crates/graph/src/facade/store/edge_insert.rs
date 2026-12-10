@@ -180,6 +180,9 @@ impl GraphStore {
                 placement,
             )?
         };
+        let (canonical, moves) = canonical;
+        // The parallel edges the new one ranks below move up before anything is keyed by its rank.
+        Self::apply_slot_moves(moves, mutation_id).unwrap_or_else(trap_post_fence_commit);
         let canonical = EdgeHandle::of_canonical(canonical);
         // Commit (infallible): bind the exact canonical subject and reserve+append the envelopes
         // before any derived dispatch or sidecar write.
@@ -276,7 +279,7 @@ impl GraphStore {
             inline_property_bytes,
             properties,
         )?;
-        let canonical = crate::facade::topology::insert::insert_edge(
+        let (canonical, moves) = crate::facade::topology::insert::insert_edge(
             EdgeEnds::Undirected {
                 a: endpoint_a,
                 b: endpoint_b,
@@ -285,6 +288,7 @@ impl GraphStore {
             inline_property_bytes,
             placement,
         )?;
+        Self::apply_slot_moves(moves, mutation_id).unwrap_or_else(trap_post_fence_commit);
         let canonical = EdgeHandle::of_canonical(canonical);
         let owner_vertex_id = canonical.owner_vertex_id;
         let target = if owner_vertex_id == endpoint_a {

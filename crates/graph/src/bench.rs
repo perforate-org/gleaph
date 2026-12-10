@@ -1574,7 +1574,8 @@ fn setup_expand_indexed_eq_graph(store: &GraphStore) {
     }
 }
 
-const EXPAND_VECTOR_DIMS: usize = 16;
+/// An edge's inline vector fills the 16-byte row value.
+const EXPAND_VECTOR_DIMS: usize = 4;
 const EXPAND_VECTOR_TOTAL: u32 = 24;
 const EXPAND_VECTOR_PASS: u32 = 8;
 
@@ -1623,14 +1624,14 @@ fn setup_expand_vector_graph_with_scale(store: &GraphStore, scale: ExpandVectorG
     assert!(scale.pass <= scale.total, "pass must not exceed total");
     assert!(scale.dims > 0, "vector dims must be non-zero");
     assert!(
-        scale.dims * size_of::<f32>() <= 64,
-        "W64 vector profile can hold at most 64 bytes"
+        scale.dims * size_of::<f32>() <= gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES,
+        "an inline vector fits the row value"
     );
     let label_id = crate::test_labels::edge_label_id_for_name(scale.edge_label);
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
         EdgeInlinePropertyProfile {
-            byte_width: 64,
+            byte_width: (scale.dims * size_of::<f32>()) as u16,
             encoding: EdgeInlinePropertyEncoding::VectorF32 {
                 dims: scale.dims as u16,
             },

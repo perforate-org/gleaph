@@ -1,34 +1,38 @@
 //! Changes to the store that the rest of the shard follows: removing an edge, rewriting its
-//! value, deleting a vertex, and the slot moves compaction makes.
+//! value, deleting a vertex, and the rank shifts those make.
 //!
-//! A removal leaves a hole and moves nothing; positions move only when the work list compacts a
-//! bucket, which hands the moves back as data ([`SlotMoves`], from [`super::work::step`]) for the
-//! caller to apply to the sidecars and indexes (ADR 0136). A vertex delete
-//! starts here and finishes in the work list's detach steps.
+//! An edge's rank is its place among its parallel edges by value ([`super::parallel`]), so adding,
+//! removing or rewriting one edge shifts the ranks of the others to the same end. Each change
+//! hands its shifts back as data ([`SlotMoves`]) for the caller to apply to the sidecars and
+//! indexes (ADR 0136). A vertex delete starts here and finishes in the work list's detach steps.
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId, VertexRef};
-use lara_graph::{Direction, Progress, Removal};
+use lara_next::{Direction, Progress};
 
+use super::parallel::Group;
 use super::{
-    CanonicalEdgeOccurrence, TopologyError, canonical_occurrence, edge_ref, node, with_graph,
-    with_graph_mut, work,
+    CanonicalEdgeOccurrence, Half, Store, TopologyError, node, vertex_of, with_graph_mut, work,
 };
 
-/// One canonical half's move within its bucket.
+/// One canonical half's move among its parallel edges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EdgeSlotMove {
     /// The bucket's tagged label.
     pub label_id: TaggedEdgeLabelId,
     /// The edge's other end.
     pub target: VertexRef,
-    /// The position it left.
+    /// The rank it left.
     pub old_slot_index: u32,
-    /// The position it took.
+    /// The rank it took.
     pub new_slot_index: u32,
 }
 
-/// The canonical halves one compaction step moved in one bucket of one vertex, from the lowest
-/// old position. Moves of other halves are left out: nothing is keyed by them.
+/// The rank an edge whose rank changes is parked at while the edges between its old and new rank
+/// shift: no edge has it, since a group holds fewer edges.
+pub(crate) const PARKED: u32 = u32::MAX;
+
+/// The canonical halves one change moved, all of one vertex's bucket and one other end, in the
+/// order to apply them: each move's new rank is free when it is applied.
 #[must_use = "slot moves must be applied to the sidecars and indexes"]
 #[derive(Debug)]
 pub(crate) struct SlotMoves {
@@ -37,14 +41,81 @@ pub(crate) struct SlotMoves {
 }
 
 impl SlotMoves {
-    pub(super) fn new(vertex_id: VertexId, moves: Vec<EdgeSlotMove>) -> Self {
-        Self { vertex_id, moves }
+    /// No moves.
+    pub(crate) fn none(vertex_id: VertexId) -> Self {
+        Self {
+            vertex_id,
+            moves: Vec::new(),
+        }
+    }
+
+    /// The moves of `half`'s group whose ranks shift by one: those in `ranks`, toward `down`.
+    fn shift(half: Half, ranks: impl Iterator<Item = u32>, step: Shift) -> Self {
+        let (label_id, _) = half.bucket.tagged();
+        let target = VertexRef::local(vertex_of(half.other));
+        let moves = ranks
+            .map(|rank| EdgeSlotMove {
+                label_id,
+                target,
+                old_slot_index: rank,
+                new_slot_index: match step {
+                    Shift::Down => rank - 1,
+                    Shift::Up => rank + 1,
+                },
+            })
+            .collect();
+        Self {
+            vertex_id: vertex_of(half.owner),
+            moves,
+        }
+    }
+
+    /// The moves when an edge leaves rank `from` of `half`'s group of `len` edges: the later ones
+    /// shift down, from the lowest.
+    fn removed(half: Half, from: u32, len: u32) -> Self {
+        Self::shift(half, from + 1..len, Shift::Down)
+    }
+
+    /// The moves when an edge takes rank `at` of `half`'s group of `len` edges: the ones from
+    /// `at` shift up, from the highest.
+    fn added(half: Half, at: u32, len: u32) -> Self {
+        Self::shift(half, (at..len).rev(), Shift::Up)
+    }
+
+    /// The moves when the edge at rank `from` of `half`'s group goes to rank `to`: it is parked,
+    /// the edges between shift toward `from`, and it takes `to`.
+    fn rewritten(half: Half, from: u32, to: u32) -> Self {
+        if from == to {
+            return Self::none(vertex_of(half.owner));
+        }
+        let mut moves = if from < to {
+            Self::shift(half, from + 1..=to, Shift::Down)
+        } else {
+            Self::shift(half, (to..from).rev(), Shift::Up)
+        };
+        let (label_id, _) = half.bucket.tagged();
+        let target = VertexRef::local(vertex_of(half.other));
+        let park = |old, new| EdgeSlotMove {
+            label_id,
+            target,
+            old_slot_index: old,
+            new_slot_index: new,
+        };
+        moves.moves.insert(0, park(from, PARKED));
+        moves.moves.push(park(PARKED, to));
+        moves
     }
 
     /// The vertex whose bucket moved, and the moves in the order to apply them.
     pub(crate) fn into_parts(self) -> (VertexId, Vec<EdgeSlotMove>) {
         (self.vertex_id, self.moves)
     }
+}
+
+#[derive(Clone, Copy)]
+enum Shift {
+    Down,
+    Up,
 }
 
 /// An edge a vertex delete removed, both halves: its canonical half and the value it carried.
@@ -54,46 +125,74 @@ pub(crate) struct RemovedEdge {
     pub value: Vec<u8>,
 }
 
-impl RemovedEdge {
-    pub(super) fn of(removed: &lara_graph::RemovedEdge) -> Self {
-        Self {
-            canonical: canonical_occurrence(removed.halves()),
-            value: removed.value().to_vec(),
+/// Removes the edge one carrying `value` from `half`'s owner to its other end names, both halves.
+fn remove_carrying(graph: &mut Store, half: Half, value: &[u8]) -> Result<bool, TopologyError> {
+    let label = half.bucket.label;
+    match half.bucket.direction {
+        Direction::Out => graph.remove_edge_carrying(half.owner, label, half.other, value),
+        Direction::In => graph.remove_edge_carrying(half.other, label, half.owner, value),
+        Direction::Undirected => {
+            graph.remove_undirected_edge_carrying(half.owner, label, half.other, value)
         }
     }
+    .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))
 }
 
-/// Removes the edge whose canonical half is `canonical`, both halves; `false` when no live edge
-/// is there. A bucket the removal leaves with as many holes as live edges is listed for
-/// compaction, or compacted at once when it is empty.
-pub(crate) fn remove_edge(canonical: CanonicalEdgeOccurrence) -> Result<bool, TopologyError> {
-    let half = edge_ref(canonical);
+/// Removes the edge whose canonical half is `canonical`, both halves, and returns the rank shifts
+/// of its parallel edges; `None` when no edge is there.
+pub(crate) fn remove_edge(
+    canonical: CanonicalEdgeOccurrence,
+) -> Result<Option<SlotMoves>, TopologyError> {
+    let half = Half::of(canonical).canonical();
     with_graph_mut(|graph| {
-        match graph
-            .remove_edge(half)
-            .map_err(|error| TopologyError::from_store(graph, error))?
-        {
-            Removal::Absent => Ok(false),
-            Removal::Removed(removed) => {
-                work::list_after_removal(graph, &removed);
-                Ok(true)
-            }
+        let group = Group::read(graph, half.owner, half.bucket, half.other);
+        let Some(value) = group.value(half.rank) else {
+            return Ok(None);
+        };
+        let value = value.to_vec();
+        if !remove_carrying(graph, half, &value)? {
+            return Ok(None);
         }
+        Ok(Some(SlotMoves::removed(half, half.rank, group.len())))
     })
 }
 
-/// Replaces the inline value of the live edge `half` belongs to, in both halves; `false` when no
-/// live edge is there.
+/// Replaces the inline value of the edge `half` belongs to, in both halves, and returns the rank
+/// shifts the new value makes among its parallel edges; `None` when no edge is there.
 pub(crate) fn write_value(
     half: CanonicalEdgeOccurrence,
     value: &[u8],
-) -> Result<bool, TopologyError> {
-    let half = edge_ref(half);
+) -> Result<Option<SlotMoves>, TopologyError> {
+    let half = Half::of(half).canonical();
     with_graph_mut(|graph| {
-        graph
-            .set_edge_value(half, value)
-            .map_err(|error| TopologyError::from_store(graph, error))
+        let group = Group::read(graph, half.owner, half.bucket, half.other);
+        let Some(old) = group.value(half.rank) else {
+            return Ok(None);
+        };
+        let old = old.to_vec();
+        super::insert::check_width(graph, half.bucket, value)?;
+        let label = half.bucket.label;
+        let values = (old.as_slice(), value);
+        let replaced = match half.bucket.direction {
+            Direction::Out => graph.replace_edge_value(half.owner, label, half.other, values),
+            Direction::In => graph.replace_edge_value(half.other, label, half.owner, values),
+            Direction::Undirected => {
+                graph.replace_undirected_edge_value(half.owner, label, half.other, values)
+            }
+        }
+        .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))?;
+        if !replaced {
+            return Ok(None);
+        }
+        // The new rank among the other edges: after those not greater than the new value.
+        let to = group.rank_for(value) - u32::from(old.as_slice() <= value);
+        Ok(Some(SlotMoves::rewritten(half, half.rank, to)))
     })
+}
+
+/// Adds the rank shifts of `half`'s group when an edge takes `rank` among its `len` edges.
+pub(super) fn added(half: Half, rank: u32, len: u32) -> SlotMoves {
+    SlotMoves::added(half, rank, len)
 }
 
 /// Starts deleting `vertex_id` (DETACH DELETE): it takes no new edges, and the work list removes
@@ -102,7 +201,7 @@ pub(crate) fn begin_vertex_delete(vertex_id: VertexId) -> Result<(), TopologyErr
     with_graph_mut(|graph| {
         graph
             .begin_delete(node(vertex_id))
-            .map_err(|error| TopologyError::from_store(graph, error))
+            .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })?;
     work::list_detach(vertex_id);
     Ok(())
@@ -110,20 +209,20 @@ pub(crate) fn begin_vertex_delete(vertex_id: VertexId) -> Result<(), TopologyErr
 
 /// Deletes `vertex_id` now if it has no edges; `false` when it still has some.
 pub(crate) fn delete_detached_vertex(vertex_id: VertexId) -> Result<bool, TopologyError> {
+    if super::read::has_incident_edges(vertex_id)? {
+        return Ok(false);
+    }
     let vertex = node(vertex_id);
     with_graph_mut(|graph| {
-        let map = |graph: &super::Store, error| TopologyError::from_store(graph, error);
-        if graph.has_edges(vertex).map_err(|error| map(graph, error))? {
-            return Ok(false);
-        }
+        let map = |graph: &Store, error| TopologyError::from_store(graph, error, vertex_id);
         graph
             .begin_delete(vertex)
             .map_err(|error| map(graph, error))?;
-        let step = graph
-            .delete_step(vertex, core::num::NonZeroU32::MIN)
+        let progress = graph
+            .delete_step(vertex, 0)
             .map_err(|error| map(graph, error))?;
         debug_assert_eq!(
-            step.progress(),
+            progress,
             Progress::Done,
             "a vertex without edges is deleted at once"
         );
@@ -131,30 +230,31 @@ pub(crate) fn delete_detached_vertex(vertex_id: VertexId) -> Result<bool, Topolo
     })
 }
 
-/// Which side of a vertex [`list_compaction_of_holes`] looks at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CompactionSide {
-    /// Its directed out-edges and undirected edges.
-    Forward,
-    /// Its directed in-edges.
-    Reverse,
-}
-
-/// Lists for compaction every bucket of `vertex_id` on `side` that has a hole (bulk-ingest
-/// finalize: `bulk_load` and fresh inserts leave none, so this usually lists nothing). Returns
-/// whether it listed any.
-pub(crate) fn list_compaction_of_holes(
-    vertex_id: VertexId,
-    side: CompactionSide,
-) -> Result<bool, TopologyError> {
-    let directions: &[Direction] = match side {
-        CompactionSide::Forward => &[Direction::Outgoing, Direction::Undirected],
-        CompactionSide::Reverse => &[Direction::Incoming],
-    };
-    with_graph(|graph| work::list_buckets_with_holes(graph, vertex_id, directions))
-}
-
 /// How many entries the maintenance work list holds.
 pub(crate) fn maintenance_queue_len() -> u64 {
     work::len()
+}
+
+/// Removes every edge between `half`'s owner and other end in its bucket, both halves of each,
+/// and returns them: their canonical halves, with no rank shift left, since none remains.
+pub(super) fn remove_group(
+    graph: &mut Store,
+    half: Half,
+) -> Result<Vec<RemovedEdge>, TopologyError> {
+    let group = Group::read(graph, half.owner, half.bucket, half.other);
+    let label = half.bucket.label;
+    match half.bucket.direction {
+        Direction::Out => graph.remove_edges_between(half.owner, label, half.other),
+        Direction::In => graph.remove_edges_between(half.other, label, half.owner),
+        Direction::Undirected => {
+            graph.remove_undirected_edges_between(half.owner, label, half.other)
+        }
+    };
+    Ok(group
+        .ranks()
+        .map(|(rank, value)| RemovedEdge {
+            canonical: Half { rank, ..half }.canonical().occurrence(),
+            value: value.to_vec(),
+        })
+        .collect())
 }

@@ -1545,9 +1545,10 @@ fn collect_detach_delete_edge_label_deltas(
     vertex_id: VertexId,
     bindings: &mut PlanMutationBindings,
 ) -> Result<(), PlanMutationError> {
+    // An edge is its owner, label, other end and rank: a self-loop is seen from both sides once.
     let mut seen = BTreeSet::new();
-    let mut visit = |owner: VertexId, label_raw: u16, slot_index: u32| {
-        if seen.insert((u32::from(owner), label_raw, slot_index))
+    let mut visit = |owner: VertexId, label_raw: u16, other: VertexId, rank: u32| {
+        if seen.insert((u32::from(owner), label_raw, u32::from(other), rank))
             && let Some(label_id) = crate::facade::catalog_edge_label_from_wire(
                 gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(label_raw),
             )
@@ -1557,22 +1558,28 @@ fn collect_detach_delete_edge_label_deltas(
     };
 
     store.for_each_directed_out_edges(vertex_id, EdgeOrder::Ascending, |edge| {
-        visit(vertex_id, edge.label_id, edge.edge_slot_index.raw());
+        visit(
+            vertex_id,
+            edge.label_id,
+            edge.neighbor_vid(),
+            edge.edge_slot_index.raw(),
+        );
     })?;
     store.for_each_directed_in_edges(vertex_id, EdgeOrder::Ascending, |edge| {
         visit(
             edge.neighbor_vid(),
             edge.label_id,
+            vertex_id,
             edge.edge_slot_index.raw(),
         );
     })?;
     store.for_each_undirected_edges(vertex_id, EdgeOrder::Ascending, |edge| {
-        let owner = if u32::from(vertex_id) <= u32::from(edge.neighbor_vid()) {
-            vertex_id
+        let (owner, other) = if u32::from(vertex_id) <= u32::from(edge.neighbor_vid()) {
+            (vertex_id, edge.neighbor_vid())
         } else {
-            edge.neighbor_vid()
+            (edge.neighbor_vid(), vertex_id)
         };
-        visit(owner, edge.label_id, edge.edge_slot_index.raw());
+        visit(owner, edge.label_id, other, edge.edge_slot_index.raw());
     })?;
     Ok(())
 }

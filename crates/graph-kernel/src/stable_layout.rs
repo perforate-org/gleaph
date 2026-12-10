@@ -57,7 +57,7 @@ pub enum StableMemoryClass {
     /// regions alone.
     ///
     /// **Gleaph examples:**
-    /// - The topology store (`TOPOLOGY_*`): vertices, both halves of every edge, their inline
+    /// - The topology store (`TOPOLOGY`): vertices, both halves of every edge, their inline
     ///   property bytes, and vertex label sets with their postings (ADR 0136)
     /// - Vertex/edge property values on the graph shard
     /// - Router shard registry, placement map, resolution catalogs (names ↔ ids)
@@ -285,8 +285,8 @@ const fn region(
     }
 }
 
-/// Graph canister — facade (0–11) + topology store (12–16) + property bodies (17–18) + the Router's
-/// retired watermark (19), default fills (20), vertex columns (21–22): 23 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0136.
+/// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
+/// retired watermark (16), default fills (17), vertex columns (18–19): 20 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0136.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -408,55 +408,28 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::SyncCoUpdate,
             ProductionCompat::Rebuildable,
         ),
-        // Topology store: lara-graph's four memories, in MemoryRole::ALL order (ADR 0136)
+        // Topology store: lara-next's one memory (ADR 0136)
         region(
-            "TOPOLOGY_NODES",
+            "TOPOLOGY",
             12,
             StableMemoryClass::Canonical,
             "topology",
-            "One 8-byte record per vertex: state and label bucket list",
-            RebuildPath::None,
-            ProductionCompat::VersionedSurvivor,
-        ),
-        region(
-            "TOPOLOGY_PAGES",
-            13,
-            StableMemoryClass::Canonical,
-            "topology",
-            "Pages: both halves of every edge, inline values, target indexes, label bucket lists and the width table, with their page directory",
-            RebuildPath::None,
-            ProductionCompat::VersionedSurvivor,
-        ),
-        region(
-            "TOPOLOGY_NODE_LABELS",
-            14,
-            StableMemoryClass::Canonical,
-            "topology",
-            "Per-vertex label cells and the label -> vertex postings, written together (ADR 0136)",
-            RebuildPath::None,
-            ProductionCompat::VersionedSurvivor,
-        ),
-        region(
-            "TOPOLOGY_PROXIES",
-            15,
-            StableMemoryClass::Canonical,
-            "topology",
-            "Proxy records for remote vertices (ADR 0136); empty until sharding adds a proxy",
+            "The lara-next graph: vertices, their labels and columns, both halves of every edge and their inline values",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
         region(
             "TOPOLOGY_WORK_LIST",
-            16,
+            13,
             StableMemoryClass::Maintenance,
             "topology/maintenance",
-            "Work list: vertices to detach and buckets to compact (ADR 0136)",
+            "Work list: vertices to detach (ADR 0136)",
             RebuildPath::None,
             ProductionCompat::Rebuildable,
         ),
         region(
             "VERTEX_PROPERTY_BODIES",
-            17,
+            14,
             StableMemoryClass::Canonical,
             "properties",
             "Vertex property bucket and out-of-line value bodies in power-of-two slots",
@@ -465,7 +438,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         ),
         region(
             "EDGE_PROPERTY_BODIES",
-            18,
+            15,
             StableMemoryClass::Canonical,
             "properties",
             "Edge property bucket and out-of-line value bodies in power-of-two slots",
@@ -474,7 +447,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         ),
         region(
             "RETIRED_WATERMARK",
-            19,
+            16,
             StableMemoryClass::Canonical,
             "mutation journal",
             "u64 cell: the Router's retired watermark; every mutation id below it is settled, so the journal (39) drops its entries and refuses requests for it",
@@ -483,7 +456,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         ),
         region(
             "DEFAULT_FILLS",
-            20,
+            17,
             StableMemoryClass::Maintenance,
             "properties/maintenance",
             "Default fills (ADR 0149): per property, the fill's cursor and default, and the vertices a write touched while it ran",
@@ -492,7 +465,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         ),
         region(
             "VERTEX_COLUMNS",
-            21,
+            18,
             StableMemoryClass::Catalog,
             "properties",
             "PropertyId -> vertex column, its scalar and how far the sweep of older row values got: the properties a node type declares INLINE, whose values live in the topology store's node columns",
@@ -501,7 +474,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         ),
         region(
             "VERTEX_COLUMN_STRAYS",
-            22,
+            19,
             StableMemoryClass::Derived,
             "properties",
             "(PropertyId, VertexId) -> (): a superset of the vertices whose value of a property with a column is in the rows, so a column scan finds every value",
@@ -1549,8 +1522,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 23);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(22));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 20);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(19));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1571,10 +1544,7 @@ mod tests {
                 "DERIVED_INDEX_OUTBOX",
                 "CANONICAL_EXPORT_SCOPES",
                 "INDEX_PENDING_FLOOR",
-                "TOPOLOGY_NODES",
-                "TOPOLOGY_PAGES",
-                "TOPOLOGY_NODE_LABELS",
-                "TOPOLOGY_PROXIES",
+                "TOPOLOGY",
                 "TOPOLOGY_WORK_LIST",
                 "VERTEX_PROPERTY_BODIES",
                 "EDGE_PROPERTY_BODIES",
@@ -1585,7 +1555,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            GRAPH_STABLE_LAYOUT.regions[16].class,
+            GRAPH_STABLE_LAYOUT.regions[13].class,
             StableMemoryClass::Maintenance
         );
         assert_eq!(
@@ -1626,11 +1596,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("graph layout missing {symbol}"))
                 .compat
         };
-        // The topology store survives via lara-graph's magic+version header.
-        assert_eq!(
-            compat_of("TOPOLOGY_NODES"),
-            ProductionCompat::VersionedSurvivor
-        );
+        // The topology store survives via lara-next's header.
+        assert_eq!(compat_of("TOPOLOGY"), ProductionCompat::VersionedSurvivor);
         // Plan 0296 value envelope.
         assert_eq!(
             compat_of("VERTEX_PROPERTIES"),

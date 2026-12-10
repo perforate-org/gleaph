@@ -41,42 +41,31 @@ const CANONICAL_EXPORT_SCOPES: MemoryId = MemoryId::new(10);
 // --- Exact ordinary derived-index pending floor (1 memory) ---
 const INDEX_PENDING_FLOOR: MemoryId = MemoryId::new(11);
 
-// --- Topology store: lara-graph's four memories, in `MemoryRole::ALL` order (ADR 0136) ---
-const TOPOLOGY_NODES: MemoryId = MemoryId::new(12);
-const TOPOLOGY_PAGES: MemoryId = MemoryId::new(13);
-const TOPOLOGY_NODE_LABELS: MemoryId = MemoryId::new(14);
-/// Proxy records; empty until sharding adds a proxy (ADR 0136).
-const TOPOLOGY_PROXIES: MemoryId = MemoryId::new(15);
-/// The memories of the topology store, indexed by `MemoryRole::index`.
-const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
-    TOPOLOGY_NODES,
-    TOPOLOGY_PAGES,
-    TOPOLOGY_NODE_LABELS,
-    TOPOLOGY_PROXIES,
-];
+// --- Topology store: lara-next's one memory (ADR 0136) ---
+const TOPOLOGY: MemoryId = MemoryId::new(12);
 
 // --- Topology maintenance work list (ADR 0136) (1 memory) ---
-const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(16);
+const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(13);
 
 // --- Property bucket bodies: the slots `VERTEX_PROPERTIES` / `EDGE_PROPERTIES` point into (2) ---
-const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(17);
-const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(18);
+const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(14);
+const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(15);
 
 // --- Router retirement watermark (1 memory) ---
 /// The Router's retired watermark: every mutation id below it is settled for good, so the
 /// journal (`GRAPH_MUTATION_JOURNAL`) holds none of them and refuses any request for them.
-const RETIRED_WATERMARK: MemoryId = MemoryId::new(19);
+const RETIRED_WATERMARK: MemoryId = MemoryId::new(16);
 
 // --- Default fills (ADR 0149) (1 memory) ---
 /// Each property whose declared default is being written into the vertices that existed when it
 /// was added, and the vertices a write touched meanwhile.
-const DEFAULT_FILLS: MemoryId = MemoryId::new(20);
+const DEFAULT_FILLS: MemoryId = MemoryId::new(17);
 
 // --- Vertex columns (2 memories) ---
 /// The properties kept in the topology store's node columns, and their scalars.
-const VERTEX_COLUMNS: MemoryId = MemoryId::new(21);
+const VERTEX_COLUMNS: MemoryId = MemoryId::new(18);
 /// The vertices whose value of a property with a column stays in the rows.
-const VERTEX_COLUMN_STRAYS: MemoryId = MemoryId::new(22);
+const VERTEX_COLUMN_STRAYS: MemoryId = MemoryId::new(19);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
@@ -156,10 +145,9 @@ thread_local! {
         RefCell::new(init_memory_manager());
 }
 
-/// The topology store's memory for lara-graph's `MemoryRole` of index `role` (0..4).
-pub(crate) fn topology_memory(role: u8) -> Memory {
-    let id = TOPOLOGY_MEMORIES[usize::from(role)];
-    MEMORY_MANAGER.with(|m| m.borrow().get(id))
+/// The topology store's memory.
+pub(crate) fn topology_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY))
 }
 
 /// The topology store's maintenance work list memory.
@@ -188,17 +176,14 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("derived_index_outbox", 9, DERIVED_INDEX_OUTBOX),
         ("canonical_export_scopes", 10, CANONICAL_EXPORT_SCOPES),
         ("index_pending_floor", 11, INDEX_PENDING_FLOOR),
-        ("topology_nodes", 12, TOPOLOGY_NODES),
-        ("topology_pages", 13, TOPOLOGY_PAGES),
-        ("topology_node_labels", 14, TOPOLOGY_NODE_LABELS),
-        ("topology_proxies", 15, TOPOLOGY_PROXIES),
-        ("topology_work_list", 16, TOPOLOGY_WORK_LIST),
-        ("vertex_property_bodies", 17, VERTEX_PROPERTY_BODIES),
-        ("edge_property_bodies", 18, EDGE_PROPERTY_BODIES),
-        ("retired_watermark", 19, RETIRED_WATERMARK),
-        ("default_fills", 20, DEFAULT_FILLS),
-        ("vertex_columns", 21, VERTEX_COLUMNS),
-        ("vertex_column_strays", 22, VERTEX_COLUMN_STRAYS),
+        ("topology", 12, TOPOLOGY),
+        ("topology_work_list", 13, TOPOLOGY_WORK_LIST),
+        ("vertex_property_bodies", 14, VERTEX_PROPERTY_BODIES),
+        ("edge_property_bodies", 15, EDGE_PROPERTY_BODIES),
+        ("retired_watermark", 16, RETIRED_WATERMARK),
+        ("default_fills", 17, DEFAULT_FILLS),
+        ("vertex_columns", 18, VERTEX_COLUMNS),
+        ("vertex_column_strays", 19, VERTEX_COLUMN_STRAYS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -522,13 +507,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 23);
+        assert_eq!(stats.regions.len(), 20);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((22, "vertex_column_strays"))
+            Some((19, "vertex_column_strays"))
         );
     }
 }
