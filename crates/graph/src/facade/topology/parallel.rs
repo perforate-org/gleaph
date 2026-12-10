@@ -30,9 +30,18 @@ impl Group {
     }
 
     /// Sorts the values ascending. A group of one edge, or of edges without values, is already
-    /// in order, so only parallel edges carrying values pay for the sort.
+    /// in order, and so are values already ascending (parallel edges of one value), so only
+    /// parallel edges carrying values out of order pay for the sort.
     fn rank(&mut self) {
         if self.width == 0 || self.count < 2 {
+            return;
+        }
+        let ascending = self
+            .values
+            .chunks_exact(self.width)
+            .zip(self.values.chunks_exact(self.width).skip(1))
+            .all(|(a, b)| a <= b);
+        if ascending {
             return;
         }
         let mut chunks: Vec<&[u8]> = self.values.chunks_exact(self.width).collect();

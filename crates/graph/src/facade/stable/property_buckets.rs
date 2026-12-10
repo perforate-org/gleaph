@@ -130,7 +130,11 @@ enum Fill {
 
 impl Fill {
     const fn of(len: usize) -> Self {
-        if len > SPLIT_BYTES { Self::Over } else { Self::Within }
+        if len > SPLIT_BYTES {
+            Self::Over
+        } else {
+            Self::Within
+        }
     }
 }
 

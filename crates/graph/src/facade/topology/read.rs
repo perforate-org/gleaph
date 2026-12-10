@@ -333,11 +333,7 @@ const ALL_SIDES: [Direction; 3] = [Direction::Out, Direction::In, Direction::Und
 /// Whether `vertex_id` has any edge, on either side.
 pub(crate) fn has_incident_edges(vertex_id: VertexId) -> Result<bool, TopologyError> {
     let vertex = node(vertex_id);
-    Ok(with_graph(|graph| {
-        ALL_SIDES
-            .into_iter()
-            .any(|direction| !graph.edge_labels(vertex, direction).is_empty())
-    }))
+    Ok(with_graph(|graph| !graph.edge_degrees(vertex).is_empty()))
 }
 
 /// Appends the vertex at the far end of `vertex_id`'s edges, on every side and label, to `out`,
@@ -377,16 +373,14 @@ pub(crate) fn neighbors_capped(
     }))
 }
 
-/// The number of `vertex_id`'s edges on every side and label, read from bucket sizes without
-/// reading the edges.
+/// The number of `vertex_id`'s edges on every side and label, read from bucket sizes in one
+/// read of the vertex's record, without reading the edges.
 pub(crate) fn total_degree(vertex_id: VertexId) -> Result<u32, TopologyError> {
     let vertex = node(vertex_id);
     Ok(with_graph(|graph| {
-        ALL_SIDES
+        graph
+            .edge_degrees(vertex)
             .into_iter()
-            .flat_map(|direction| buckets(graph, vertex, direction))
-            .fold(0u32, |degree, bucket| {
-                degree.saturating_add(graph.degree(vertex, bucket.label, bucket.direction))
-            })
+            .fold(0u32, |degree, (_, _, count)| degree.saturating_add(count))
     }))
 }
