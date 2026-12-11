@@ -486,7 +486,37 @@ pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
     /// as an expansion reads its edges' in order, resumes there instead of walking the bucket
     /// from its start.
     cursor: RefCell<Option<Cursor>>,
+    /// The bucket the last [`Self::locate`] found and the rests it holds: the next key of the
+    /// same owner between them finds it without searching the owner's directory again.
+    located: RefCell<Option<Located>>,
     key: std::marker::PhantomData<K>,
+}
+
+/// A bucket of an owner's record, and the rests from `lower` (its own) up to `upper` (the next
+/// bucket's, if any) that fall in it when they share its run. It holds the record it was found
+/// in, so a rewritten record - new bytes - never matches it.
+struct Located {
+    record: Rc<Vec<u8>>,
+    lower: RestBytes,
+    upper: Option<RestBytes>,
+    len: usize,
+    bucket: TreeKey,
+}
+
+impl Located {
+    /// Whether a key whose bucket id's rest is `rest`, of the owner whose record is `record`,
+    /// lies in this bucket, whose runs are told apart by their first `run` bytes.
+    fn covers(&self, record: &Rc<Vec<u8>>, rest: &[u8], run: usize) -> bool {
+        let lower = &self.lower[..self.len];
+        Rc::ptr_eq(&self.record, record)
+            && rest.len() == self.len
+            && rest[..run] == lower[..run]
+            && lower <= rest
+            && self
+                .upper
+                .as_ref()
+                .is_none_or(|upper| rest < &upper[..self.len])
+    }
 }
 
 /// A position in a bucket's bytes, past every entry ordered at or before `order`. It holds the
@@ -536,6 +566,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             last: RefCell::new(None),
             directory: RefCell::new(None),
             cursor: RefCell::new(None),
+            located: RefCell::new(None),
             key: std::marker::PhantomData,
         }
     }
@@ -912,8 +943,36 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         }
         let (owner, rest) = Self::owner_and_rest(&own);
         let (_, record) = self.load_directory(owner)?;
+        if let Some(located) = &*self.located.borrow()
+            && located.covers(&record, rest, K::RUN_PREFIX)
+        {
+            return Some(located.bucket);
+        }
         let found = Self::find_run(&record, rest).ok()?;
-        Some(Self::owned_bucket(owner, &found[..rest.len()]))
+        let len = rest.len();
+        let bucket = Self::owned_bucket(owner, &found[..len]);
+        *self.located.borrow_mut() = Some(Located {
+            upper: Self::next_bucket(&record, &found[..len]),
+            record,
+            lower: found,
+            len,
+            bucket,
+        });
+        Some(bucket)
+    }
+
+    /// The rest of the bucket after `rest`'s in `owner`'s `record`, of any run.
+    fn next_bucket(record: &[u8], rest: &[u8]) -> Option<RestBytes> {
+        if record.first() != Some(&DIRECTORY_TAG) {
+            return None;
+        }
+        let directory = &record[1..];
+        let width = rest.len() + WORD;
+        let next = directory_find(directory, rest).ok()? + 1;
+        let entry = directory.get(next * width..next * width + rest.len())?;
+        let mut out = [0; TREE_KEY_MAX];
+        out[..entry.len()].copy_from_slice(entry);
+        Some(out)
     }
 
     /// The bucket `key`'s scope is to be written in: the one holding it, else the next of its run
