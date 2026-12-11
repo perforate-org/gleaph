@@ -113,7 +113,7 @@ benches:
   bench_graph_canonical_segment_insert_bundle_16:
     total:
       calls: 1
-      instructions: 508587
+      instructions: 505963
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
@@ -129,7 +129,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 164389
+        instructions: 161765
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -149,7 +149,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_16:
         calls: 1
-        instructions: 505075
+        instructions: 502451
         heap_increase: 1
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -200,7 +200,7 @@ benches:
   bench_graph_canonical_segment_insert_bundle_4:
     total:
       calls: 1
-      instructions: 243847
+      instructions: 243203
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -216,7 +216,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 70307
+        instructions: 69663
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -236,7 +236,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_4:
         calls: 1
-        instructions: 240202
+        instructions: 239558
         heap_increase: 0
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -287,7 +287,7 @@ benches:
   bench_graph_canonical_segment_insert_edge:
     total:
       calls: 1
-      instructions: 308201
+      instructions: 307887
       heap_increase: 1
       stable_memory_increase: 7
     scopes:
@@ -303,7 +303,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 128018
+        instructions: 127704
         heap_increase: 1
         stable_memory_increase: 3
       canonical_outbox_persist:
@@ -323,7 +323,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_edge:
         calls: 1
-        instructions: 303532
+        instructions: 303218
         heap_increase: 1
         stable_memory_increase: 7
       canonical_uniqueness_bookkeeping:
@@ -389,7 +389,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex:
     total:
       calls: 1
-      instructions: 183426
+      instructions: 183277
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -405,7 +405,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 48680
+        instructions: 48531
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -425,7 +425,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex:
         calls: 1
-        instructions: 179781
+        instructions: 179632
         heap_increase: 0
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -476,7 +476,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_large_property:
     total:
       calls: 1
-      instructions: 26651703
+      instructions: 26651554
       heap_increase: 152
       stable_memory_increase: 28
     scopes:
@@ -492,7 +492,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 7690603
+        instructions: 7690454
         heap_increase: 68
         stable_memory_increase: 24
       canonical_outbox_persist:
@@ -512,7 +512,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_large_property:
         calls: 1
-        instructions: 26648191
+        instructions: 26648042
         heap_increase: 152
         stable_memory_increase: 28
       canonical_uniqueness_bookkeeping:
@@ -563,7 +563,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_property:
     total:
       calls: 1
-      instructions: 217702
+      instructions: 217553
       heap_increase: 0
       stable_memory_increase: 7
     scopes:
@@ -579,7 +579,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 73844
+        instructions: 73695
         heap_increase: 0
         stable_memory_increase: 3
       canonical_outbox_persist:
@@ -599,7 +599,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_property:
         calls: 1
-        instructions: 214057
+        instructions: 213908
         heap_increase: 0
         stable_memory_increase: 7
       canonical_uniqueness_bookkeeping:
@@ -650,13 +650,13 @@ benches:
   bench_graph_delete_detached_vertex:
     total:
       calls: 1
-      instructions: 15980
+      instructions: 16980
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       delete_detached_vertex:
         calls: 1
-        instructions: 15037
+        instructions: 16037
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_detach_delete_hub_in_edges_24:
@@ -1937,7 +1937,7 @@ benches:
   bench_graph_match1_insert_10k:
     total:
       calls: 1
-      instructions: 469844
+      instructions: 469660
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
@@ -1953,7 +1953,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 43214
+        instructions: 43030
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -2018,7 +2018,7 @@ benches:
         stable_memory_increase: 1
       match1_insert_10k:
         calls: 1
-        instructions: 467867
+        instructions: 467683
         heap_increase: 1
         stable_memory_increase: 4
       plan_query_execute_ops:
@@ -2029,7 +2029,7 @@ benches:
   bench_graph_match2_insert_10k:
     total:
       calls: 1
-      instructions: 760565
+      instructions: 760381
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
@@ -2045,7 +2045,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 43522
+        instructions: 43338
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -2110,7 +2110,7 @@ benches:
         stable_memory_increase: 1
       match2_insert_10k:
         calls: 1
-        instructions: 758719
+        instructions: 758535
         heap_increase: 1
         stable_memory_increase: 4
       plan_query_execute_ops:
@@ -2285,13 +2285,13 @@ benches:
   bench_graph_profile_setup_50kscan:
     total:
       calls: 1
-      instructions: 1148487801
+      instructions: 1148487487
       heap_increase: 171
       stable_memory_increase: 17
     scopes:
       graph_setup_50kscan_total:
         calls: 1
-        instructions: 1148486516
+        instructions: 1148486202
         heap_increase: 171
         stable_memory_increase: 17
       scalar_insert_lara:
@@ -2312,7 +2312,7 @@ benches:
   bench_graph_search_join_10k_input_100_hits:
     total:
       calls: 1
-      instructions: 44556662
+      instructions: 44538374
       heap_increase: 30
       stable_memory_increase: 2
     scopes:
@@ -2323,7 +2323,7 @@ benches:
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 43466664
+        instructions: 43448376
         heap_increase: 30
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2333,13 +2333,13 @@ benches:
         stable_memory_increase: 0
       search_join_10k_input_100_hits:
         calls: 1
-        instructions: 44555467
+        instructions: 44537179
         heap_increase: 30
         stable_memory_increase: 2
   bench_graph_search_join_10k_input_10_hits:
     total:
       calls: 1
-      instructions: 39911330
+      instructions: 39893042
       heap_increase: 30
       stable_memory_increase: 2
     scopes:
@@ -2350,7 +2350,7 @@ benches:
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 39790015
+        instructions: 39771727
         heap_increase: 30
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2360,7 +2360,7 @@ benches:
         stable_memory_increase: 0
       search_join_10k_input_10_hits:
         calls: 1
-        instructions: 39910135
+        instructions: 39891847
         heap_increase: 30
         stable_memory_increase: 2
   bench_graph_search_join_1k_input_100_hits:
@@ -2420,13 +2420,13 @@ benches:
   bench_graph_set_edge_4_properties_32:
     total:
       calls: 1
-      instructions: 1947332
+      instructions: 1936788
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 32
-        instructions: 103661
+        instructions: 104661
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -2569,49 +2569,49 @@ benches:
   bench_graph_vertex_insert_bulk_16:
     total:
       calls: 1
-      instructions: 287961
+      instructions: 281026
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       vertex_insert_bulk_16:
         calls: 1
-        instructions: 286990
+        instructions: 280055
         heap_increase: 0
         stable_memory_increase: 3
   bench_graph_vertex_insert_scalar_16:
     total:
       calls: 1
-      instructions: 306611
+      instructions: 303987
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       vertex_insert_scalar_16:
         calls: 1
-        instructions: 305668
+        instructions: 303044
         heap_increase: 0
         stable_memory_increase: 3
   bench_graph_vertex_row_bulk_16:
     total:
       calls: 1
-      instructions: 14058
+      instructions: 6073
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       vertex_row_bulk_16:
         calls: 1
-        instructions: 13122
+        instructions: 5137
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_vertex_row_scalar_16:
     total:
       calls: 1
-      instructions: 12705
+      instructions: 9081
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       vertex_row_scalar_16:
         calls: 1
-        instructions: 11737
+        instructions: 8113
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_weighted_all_shortest_literal_frontier_branch4_depth4:
@@ -2819,26 +2819,26 @@ benches:
   bench_layout_graph_stable_reopen_touch:
     total:
       calls: 1
-      instructions: 242667
+      instructions: 242775
       heap_increase: 1
       stable_memory_increase: 8
     scopes:
       layout_graph_reopen:
         calls: 1
-        instructions: 241724
+        instructions: 241832
         heap_increase: 1
         stable_memory_increase: 8
   bench_ordered_vertex_resumable_prefix_256:
     total:
       calls: 1
-      instructions: 1883881
+      instructions: 1817310
       heap_increase: 0
       stable_memory_increase: 3
     scopes: {}
   bench_ordered_vertex_whole_batch_256:
     total:
       calls: 1
-      instructions: 1596875
+      instructions: 1491769
       heap_increase: 1
       stable_memory_increase: 3
     scopes: {}
@@ -2866,18 +2866,18 @@ benches:
   bench_scalar_directed_1024_width_0:
     total:
       calls: 1
-      instructions: 10148945
+      instructions: 10165090
       heap_increase: 3
       stable_memory_increase: 3
     scopes:
       scalar_directed_1024_w0:
         calls: 1
-        instructions: 10147554
+        instructions: 10163699
         heap_increase: 3
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 1024
-        instructions: 3351111
+        instructions: 3367256
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -2893,18 +2893,18 @@ benches:
   bench_scalar_directed_1024_width_8:
     total:
       calls: 1
-      instructions: 11996475
+      instructions: 11948569
       heap_increase: 3
       stable_memory_increase: 3
     scopes:
       scalar_directed_1024_w8:
         calls: 1
-        instructions: 11995082
+        instructions: 11947176
         heap_increase: 3
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 1024
-        instructions: 3651376
+        instructions: 3603470
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -2920,18 +2920,18 @@ benches:
   bench_scalar_directed_128_sidecar_4_bulk:
     total:
       calls: 1
-      instructions: 4646173
+      instructions: 4648173
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_sidecar_4_bulk:
         calls: 1
-        instructions: 4644756
+        instructions: 4646756
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 128
-        instructions: 423509
+        instructions: 425509
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -2947,18 +2947,18 @@ benches:
   bench_scalar_directed_128_sidecar_4_per_property:
     total:
       calls: 1
-      instructions: 5805063
+      instructions: 5807063
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_sidecar_4_per_property:
         calls: 1
-        instructions: 5803513
+        instructions: 5805513
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 128
-        instructions: 423509
+        instructions: 425509
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -2974,18 +2974,18 @@ benches:
   bench_scalar_directed_128_width_0:
     total:
       calls: 1
-      instructions: 1292725
+      instructions: 1294725
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_w0:
         calls: 1
-        instructions: 1291332
+        instructions: 1293332
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 128
-        instructions: 423509
+        instructions: 425509
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3001,13 +3001,13 @@ benches:
   bench_scalar_directed_128_width_0_message_drain:
     total:
       calls: 1
-      instructions: 1292436
+      instructions: 1294436
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 128
-        instructions: 423509
+        instructions: 425509
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3023,18 +3023,18 @@ benches:
   bench_scalar_directed_128_width_8:
     total:
       calls: 1
-      instructions: 1510538
+      instructions: 1512538
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_w8:
         calls: 1
-        instructions: 1509145
+        instructions: 1511145
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 128
-        instructions: 450487
+        instructions: 452487
         heap_increase: 0
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3050,13 +3050,13 @@ benches:
   bench_scalar_fan_in_128_width_0:
     total:
       calls: 1
-      instructions: 1363885
+      instructions: 1365885
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 128
-        instructions: 501615
+        instructions: 503615
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3072,7 +3072,7 @@ benches:
   bench_scalar_fan_in_128_width_0_message_drain:
     total:
       calls: 1
-      instructions: 1366221
+      instructions: 1368221
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3083,7 +3083,7 @@ benches:
         stable_memory_increase: 0
       scalar_insert_lara:
         calls: 128
-        instructions: 501615
+        instructions: 503615
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3099,13 +3099,13 @@ benches:
   bench_scalar_fan_in_32_width_0:
     total:
       calls: 1
-      instructions: 402531
+      instructions: 403531
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 32
-        instructions: 174538
+        instructions: 175538
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3121,13 +3121,13 @@ benches:
   bench_scalar_fan_in_8_width_0:
     total:
       calls: 1
-      instructions: 142041
+      instructions: 143041
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 8
-        instructions: 78184
+        instructions: 79184
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3143,18 +3143,18 @@ benches:
   bench_scalar_fan_out_1024_width_0:
     total:
       calls: 1
-      instructions: 11745216
+      instructions: 11754216
       heap_increase: 3
       stable_memory_increase: 4
     scopes:
       scalar_fan_out_1024_w0:
         calls: 1
-        instructions: 11743823
+        instructions: 11752823
         heap_increase: 3
         stable_memory_increase: 4
       scalar_insert_lara:
         calls: 1024
-        instructions: 4941174
+        instructions: 4950174
         heap_increase: 1
         stable_memory_increase: 2
       scalar_insert_preflight:
@@ -3170,18 +3170,18 @@ benches:
   bench_scalar_fan_out_128_width_0:
     total:
       calls: 1
-      instructions: 1455283
+      instructions: 1457283
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_fan_out_128_w0:
         calls: 1
-        instructions: 1453893
+        instructions: 1455893
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
         calls: 128
-        instructions: 591550
+        instructions: 593550
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3197,13 +3197,13 @@ benches:
   bench_scalar_two_parallel_per_bucket_128_width_0:
     total:
       calls: 1
-      instructions: 1398517
+      instructions: 1399517
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_insert_lara:
         calls: 128
-        instructions: 534560
+        instructions: 535560
         heap_increase: 1
         stable_memory_increase: 1
       scalar_insert_preflight:
@@ -3218,7 +3218,7 @@ benches:
         stable_memory_increase: 2
       scalar_two_parallel_per_bucket_128_w0:
         calls: 1
-        instructions: 1396903
+        instructions: 1397903
         heap_increase: 1
         stable_memory_increase: 3
   bench_scalar_vertex_128_property_4_per_property:
