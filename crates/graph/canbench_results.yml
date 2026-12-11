@@ -2602,6 +2602,18 @@ benches:
         instructions: 5137
         heap_increase: 0
         stable_memory_increase: 0
+  bench_graph_vertex_row_bulk_16_warm:
+    total:
+      calls: 1
+      instructions: 1927
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      vertex_row_bulk_16_warm:
+        calls: 1
+        instructions: 991
+        heap_increase: 0
+        stable_memory_increase: 0
   bench_graph_vertex_row_scalar_16:
     total:
       calls: 1
@@ -2612,6 +2624,18 @@ benches:
       vertex_row_scalar_16:
         calls: 1
         instructions: 8113
+        heap_increase: 0
+        stable_memory_increase: 0
+  bench_graph_vertex_row_scalar_16_warm:
+    total:
+      calls: 1
+      instructions: 4955
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      vertex_row_scalar_16_warm:
+        calls: 1
+        instructions: 3987
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_weighted_all_shortest_literal_frontier_branch4_depth4:

@@ -2502,6 +2502,44 @@ fn bench_graph_vertex_row_bulk_16() -> canbench_rs::BenchResult {
     })
 }
 
+/// Vertices a warm store holds before a vertex row bench measures: past the first node page
+/// and its table, whose first writes an empty store pays once.
+const WARM_VERTICES: u32 = 1000;
+
+/// A store holding [`WARM_VERTICES`] vertices.
+fn warm_vertex_store() -> GraphStore {
+    let store = GraphStore::new();
+    store
+        .insert_vertices(WARM_VERTICES)
+        .expect("warm vertex allocation");
+    store
+}
+
+/// [`bench_graph_vertex_row_scalar_16`] on a store that already holds vertices: the steady
+/// cost of a vertex row, without an empty store's first writes.
+#[bench(raw)]
+fn bench_graph_vertex_row_scalar_16_warm() -> canbench_rs::BenchResult {
+    let store = warm_vertex_store();
+
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope("vertex_row_scalar_16_warm");
+        for _ in 0..16 {
+            black_box(store.insert_vertex().expect("scalar vertex allocation"));
+        }
+    })
+}
+
+/// [`bench_graph_vertex_row_bulk_16`] on a store that already holds vertices.
+#[bench(raw)]
+fn bench_graph_vertex_row_bulk_16_warm() -> canbench_rs::BenchResult {
+    let store = warm_vertex_store();
+
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope("vertex_row_bulk_16_warm");
+        black_box(store.insert_vertices(16).expect("bulk vertex allocation"));
+    })
+}
+
 /// Full vertex mutation baseline: scalar row, label sidecar, and property writes.
 #[bench(raw)]
 fn bench_graph_vertex_insert_scalar_16() -> canbench_rs::BenchResult {
