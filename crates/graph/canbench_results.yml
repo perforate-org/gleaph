@@ -287,7 +287,7 @@ benches:
   bench_graph_canonical_segment_insert_edge:
     total:
       calls: 1
-      instructions: 307887
+      instructions: 307971
       heap_increase: 1
       stable_memory_increase: 7
     scopes:
@@ -303,7 +303,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 127704
+        instructions: 127788
         heap_increase: 1
         stable_memory_increase: 3
       canonical_outbox_persist:
@@ -323,7 +323,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_edge:
         calls: 1
-        instructions: 303218
+        instructions: 303302
         heap_increase: 1
         stable_memory_increase: 7
       canonical_uniqueness_bookkeeping:
@@ -383,7 +383,7 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 1
-        instructions: 10271
+        instructions: 10355
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_canonical_segment_insert_vertex:
@@ -476,7 +476,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_large_property:
     total:
       calls: 1
-      instructions: 26651554
+      instructions: 26651638
       heap_increase: 152
       stable_memory_increase: 28
     scopes:
@@ -492,7 +492,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 7690454
+        instructions: 7690538
         heap_increase: 68
         stable_memory_increase: 24
       canonical_outbox_persist:
@@ -512,7 +512,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_large_property:
         calls: 1
-        instructions: 26648042
+        instructions: 26648126
         heap_increase: 152
         stable_memory_increase: 28
       canonical_uniqueness_bookkeeping:
@@ -563,7 +563,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_property:
     total:
       calls: 1
-      instructions: 217553
+      instructions: 217637
       heap_increase: 0
       stable_memory_increase: 7
     scopes:
@@ -579,7 +579,7 @@ benches:
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 73695
+        instructions: 73779
         heap_increase: 0
         stable_memory_increase: 3
       canonical_outbox_persist:
@@ -599,7 +599,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_property:
         calls: 1
-        instructions: 213908
+        instructions: 213992
         heap_increase: 0
         stable_memory_increase: 7
       canonical_uniqueness_bookkeeping:
@@ -650,104 +650,104 @@ benches:
   bench_graph_delete_detached_vertex:
     total:
       calls: 1
-      instructions: 16980
+      instructions: 17064
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       delete_detached_vertex:
         calls: 1
-        instructions: 16037
+        instructions: 16121
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_detach_delete_hub_in_edges_24:
     total:
       calls: 1
-      instructions: 220579
+      instructions: 220663
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       detach_delete_hub_in_edges_24:
         calls: 1
-        instructions: 219641
+        instructions: 219725
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_detach_delete_hub_out_edges_24:
     total:
       calls: 1
-      instructions: 221318
+      instructions: 221402
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       detach_delete_hub_out_edges_24:
         calls: 1
-        instructions: 220380
+        instructions: 220464
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_doc_pages_100k:
     total:
       calls: 1
-      instructions: 605362763
+      instructions: 572148713
       heap_increase: 3
       stable_memory_increase: 0
     scopes:
       doc_page_cursor_50k:
         calls: 1
-        instructions: 1232310
+        instructions: 1106974
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_cursor_99936:
         calls: 1
-        instructions: 1273392
+        instructions: 1148056
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_cursor_first:
         calls: 1
-        instructions: 1233825
+        instructions: 1108489
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_50k:
         calls: 1
-        instructions: 826536
+        instructions: 701200
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_99936:
         calls: 1
-        instructions: 679495
+        instructions: 554159
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_first:
         calls: 1
-        instructions: 831727
+        instructions: 706391
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_offset_0:
         calls: 1
-        instructions: 1203918
+        instructions: 1078572
         heap_increase: 1
         stable_memory_increase: 0
       doc_page_offset_50k:
         calls: 1
-        instructions: 151672958
+        instructions: 151547622
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_offset_99936:
         calls: 1
-        instructions: 290066301
+        instructions: 289940965
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_sparse_budget:
         calls: 1
-        instructions: 155808346
+        instructions: 123722330
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
         calls: 10
-        instructions: 4741356
+        instructions: 3613322
         heap_increase: 1
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 10
-        instructions: 601715958
+        instructions: 568501908
         heap_increase: 1
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -882,13 +882,13 @@ benches:
   bench_graph_expand_deep_row_hub_24out:
     total:
       calls: 1
-      instructions: 429496
+      instructions: 429117
       heap_increase: 1
       stable_memory_increase: 2
     scopes:
       expand_deep_row_hub_24out:
         calls: 1
-        instructions: 428231
+        instructions: 427852
         heap_increase: 1
         stable_memory_increase: 2
       plan_op_project:
@@ -898,24 +898,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 244303
+        instructions: 243840
         heap_increase: 1
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 104318
+        instructions: 104402
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_filter_10pct_pass:
     total:
       calls: 1
-      instructions: 2433838
+      instructions: 1854574
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       expand_filter_10pct_pass:
         calls: 1
-        instructions: 2432483
+        instructions: 1853219
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
@@ -925,24 +925,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 2153591
+        instructions: 1578106
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 185874
+        instructions: 185290
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_expand_filter_hub_return_dst_tag_eq:
     total:
       calls: 1
-      instructions: 451549
+      instructions: 401907
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       expand_filter_hub_return_dst:
         calls: 1
-        instructions: 450151
+        instructions: 400509
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
@@ -952,34 +952,34 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 304256
+        instructions: 254799
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 93972
+        instructions: 93369
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_expand_hash_join_then_expand_48x24:
     total:
       calls: 1
-      instructions: 13375078
+      instructions: 13372537
       heap_increase: 35
       stable_memory_increase: 2
     scopes:
       expand_hash_join_then_expand_48x24:
         calls: 1
-        instructions: 13373728
+        instructions: 13371187
         heap_increase: 35
         stable_memory_increase: 2
       hash_join_left_subplan:
         calls: 1
-        instructions: 524495
+        instructions: 522239
         heap_increase: 0
         stable_memory_increase: 0
       hash_join_right_subplan:
         calls: 1
-        instructions: 147997
+        instructions: 147628
         heap_increase: 0
         stable_memory_increase: 0
       hash_join_vertex_partition:
@@ -999,24 +999,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 5552182
+        instructions: 5549557
         heap_increase: 21
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 4495227
+        instructions: 4495311
         heap_increase: 14
         stable_memory_increase: 2
   bench_graph_expand_hub_return_dst_100_only:
     total:
       calls: 1
-      instructions: 1461215
+      instructions: 1459866
       heap_increase: 3
       stable_memory_increase: 2
     scopes:
       expand_hub_return_dst_100:
         calls: 1
-        instructions: 1459851
+        instructions: 1458502
         heap_increase: 3
         stable_memory_increase: 2
       plan_op_project:
@@ -1026,24 +1026,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 770047
+        instructions: 768614
         heap_increase: 1
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 394742
+        instructions: 394826
         heap_increase: 2
         stable_memory_increase: 2
   bench_graph_expand_hub_return_dst_1k_only:
     total:
       calls: 1
-      instructions: 14118454
+      instructions: 14104505
       heap_increase: 27
       stable_memory_increase: 2
     scopes:
       expand_hub_return_dst_1k:
         calls: 1
-        instructions: 14117090
+        instructions: 14103141
         heap_increase: 27
         stable_memory_increase: 2
       plan_op_project:
@@ -1053,24 +1053,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 7421716
+        instructions: 7407683
         heap_increase: 14
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 3859301
+        instructions: 3859385
         heap_increase: 13
         stable_memory_increase: 2
   bench_graph_expand_hub_return_dst_500_only:
     total:
       calls: 1
-      instructions: 7084148
+      instructions: 7077199
       heap_increase: 13
       stable_memory_increase: 2
     scopes:
       expand_hub_return_dst_500:
         calls: 1
-        instructions: 7082784
+        instructions: 7075835
         heap_increase: 13
         stable_memory_increase: 2
       plan_op_project:
@@ -1080,24 +1080,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 3724486
+        instructions: 3717453
         heap_increase: 7
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 1935843
+        instructions: 1935927
         heap_increase: 6
         stable_memory_increase: 2
   bench_graph_expand_hub_return_dst_only:
     total:
       calls: 1
-      instructions: 384930
+      instructions: 384645
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_hub_return_dst:
         calls: 1
-        instructions: 383532
+        instructions: 383247
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1107,24 +1107,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 202953
+        instructions: 202584
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 101852
+        instructions: 101936
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_hub_return_edge:
     total:
       calls: 1
-      instructions: 384930
+      instructions: 384645
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_hub_return_edge:
         calls: 1
-        instructions: 383532
+        instructions: 383247
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1134,51 +1134,51 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 202953
+        instructions: 202584
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 101852
+        instructions: 101936
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_indexed_eq_selective_24match:
     total:
       calls: 1
-      instructions: 2973697
+      instructions: 1522933
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_indexed_eq_selective_24match:
         calls: 1
-        instructions: 2972432
+        instructions: 1521668
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
         calls: 1
-        instructions: 45925
+        instructions: 45923
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 2791557
+        instructions: 1340291
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 102897
+        instructions: 103039
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_inline_property_skewed_200a_24b:
     total:
       calls: 1
-      instructions: 496944
+      instructions: 497028
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_inline_property_skewed_200a_24b:
         calls: 1
-        instructions: 495670
+        instructions: 495754
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1193,19 +1193,19 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 102570
+        instructions: 102654
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_inline_property_skewed_2k_a_100b:
     total:
       calls: 1
-      instructions: 2371134
+      instructions: 2371218
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_inline_property_skewed_2k_a_100b:
         calls: 1
-        instructions: 2369770
+        instructions: 2369854
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1220,19 +1220,19 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 391635
+        instructions: 391719
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_mixed_label_hub_10kscan_500match:
     total:
       calls: 1
-      instructions: 7202729
+      instructions: 7195780
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_mixed_label_hub_10kscan_500match:
         calls: 1
-        instructions: 7201455
+        instructions: 7194506
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1242,24 +1242,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 3853325
+        instructions: 3846292
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 1972190
+        instructions: 1972274
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_mixed_label_hub_240scan_24match:
     total:
       calls: 1
-      instructions: 385391
+      instructions: 385106
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_mixed_label_hub_240scan_24match:
         calls: 1
-        instructions: 384027
+        instructions: 383742
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1269,24 +1269,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 203370
+        instructions: 203001
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 102459
+        instructions: 102543
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_mixed_label_hub_2kscan_100match:
     total:
       calls: 1
-      instructions: 1452756
+      instructions: 1451407
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_mixed_label_hub_2kscan_100match:
         calls: 1
-        instructions: 1451482
+        instructions: 1450133
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1296,24 +1296,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 767209
+        instructions: 765776
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 391845
+        instructions: 391929
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_mixed_label_hub_50kscan_1kmatch:
     total:
       calls: 1
-      instructions: 14033219
+      instructions: 14019270
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_mixed_label_hub_50kscan_1kmatch:
         calls: 1
-        instructions: 14031855
+        instructions: 14017906
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1323,24 +1323,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 7329330
+        instructions: 7315297
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 3858344
+        instructions: 3858428
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_skewed_noise_10k_a_500b:
     total:
       calls: 1
-      instructions: 7049098
+      instructions: 7042149
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_skewed_noise_10k_a_500b:
         calls: 1
-        instructions: 7047824
+        instructions: 7040875
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1350,24 +1350,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 3707475
+        instructions: 3700442
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 1941417
+        instructions: 1941501
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_skewed_noise_200a_24b:
     total:
       calls: 1
-      instructions: 379946
+      instructions: 379661
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_skewed_noise_200a_24b:
         calls: 1
-        instructions: 378672
+        instructions: 378387
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1377,24 +1377,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 198906
+        instructions: 198537
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 101343
+        instructions: 101427
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_skewed_noise_2k_a_100b:
     total:
       calls: 1
-      instructions: 1453098
+      instructions: 1451749
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_skewed_noise_2k_a_100b:
         calls: 1
-        instructions: 1451824
+        instructions: 1450475
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1404,24 +1404,24 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 759592
+        instructions: 758159
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 396449
+        instructions: 396533
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_vector_dot_24scan_8match:
     total:
       calls: 1
-      instructions: 153717
+      instructions: 153801
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_vector_dot_24scan_8match:
         calls: 1
-        instructions: 152452
+        instructions: 152536
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1436,19 +1436,19 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 33818
+        instructions: 33902
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_expand_vector_l2_24scan_8match:
     total:
       calls: 1
-      instructions: 153594
+      instructions: 153678
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_vector_l2_24scan_8match:
         calls: 1
-        instructions: 152329
+        instructions: 152413
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1463,7 +1463,7 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 33818
+        instructions: 33902
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_gql_ic_params_blob_decode:
@@ -1565,13 +1565,13 @@ benches:
   bench_graph_hop_shortest_return_endpoints_branch4_depth4:
     total:
       calls: 1
-      instructions: 302742
+      instructions: 302826
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       hop_shortest_return_endpoints:
         calls: 1
-        instructions: 301417
+        instructions: 301501
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1586,7 +1586,7 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 17435
+        instructions: 17519
         heap_increase: 0
         stable_memory_increase: 2
       shortest_bfs_expand:
@@ -1619,37 +1619,37 @@ benches:
   bench_graph_index_export_edge_sidecar_page_256:
     total:
       calls: 1
-      instructions: 1484214
+      instructions: 1420775
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_export_edge_sidecar_page_256:
         calls: 1
-        instructions: 1483284
+        instructions: 1419845
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_index_export_vertex_page_256:
     total:
       calls: 1
-      instructions: 1470569
+      instructions: 1438052
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       index_export_vertex_page_256:
         calls: 1
-        instructions: 1469431
+        instructions: 1436955
         heap_increase: 1
         stable_memory_increase: 0
   bench_graph_inline_property_bytes_first_incoming_log_backed_selective_match:
     total:
       calls: 1
-      instructions: 482823
+      instructions: 482907
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       inline_property_bytes_first_incoming_spill_backed_selective_match:
         calls: 1
-        instructions: 481552
+        instructions: 481636
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1664,19 +1664,19 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 102745
+        instructions: 102829
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_inline_property_bytes_first_log_backed_selective_match:
     total:
       calls: 1
-      instructions: 442488
+      instructions: 442572
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       inline_property_bytes_first_spill_backed_selective_match:
         calls: 1
-        instructions: 441217
+        instructions: 441301
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1691,19 +1691,19 @@ benches:
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 102745
+        instructions: 102829
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_inline_scalar_filter_1k:
     total:
       calls: 1
-      instructions: 14529056
+      instructions: 14044416
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_scalar_filter_1k:
         calls: 1
-        instructions: 14527648
+        instructions: 14043008
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
@@ -1713,7 +1713,7 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 14431159
+        instructions: 13946519
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -1724,13 +1724,13 @@ benches:
   bench_graph_inline_scalar_projection_1k:
     total:
       calls: 1
-      instructions: 17210606
+      instructions: 17196573
       heap_increase: 10
       stable_memory_increase: 0
     scopes:
       inline_scalar_projection_1k:
         calls: 1
-        instructions: 17209122
+        instructions: 17195089
         heap_increase: 10
         stable_memory_increase: 0
       plan_op_project:
@@ -1740,7 +1740,7 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 14293766
+        instructions: 14279733
         heap_increase: 4
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -1751,13 +1751,13 @@ benches:
   bench_graph_inline_struct_filter_1k:
     total:
       calls: 1
-      instructions: 25287083
+      instructions: 24844844
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_struct_filter_1k:
         calls: 1
-        instructions: 25285672
+        instructions: 24843433
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
@@ -1767,7 +1767,7 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 25185381
+        instructions: 24743142
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -1778,13 +1778,13 @@ benches:
   bench_graph_inline_struct_projection_1k:
     total:
       calls: 1
-      instructions: 30959266
+      instructions: 30945233
       heap_increase: 10
       stable_memory_increase: 0
     scopes:
       inline_struct_projection_1k:
         calls: 1
-        instructions: 30957690
+        instructions: 30943657
         heap_increase: 10
         stable_memory_increase: 0
       plan_op_project:
@@ -1794,7 +1794,7 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 27814703
+        instructions: 27800670
         heap_increase: 10
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -1937,23 +1937,23 @@ benches:
   bench_graph_match1_insert_10k:
     total:
       calls: 1
-      instructions: 469660
+      instructions: 468972
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14453
+        instructions: 14515
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 26165
+        instructions: 25452
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 43030
+        instructions: 42489
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -1968,7 +1968,7 @@ benches:
         stable_memory_increase: 0
       canonical_read_phase_seed_rows:
         calls: 1
-        instructions: 229173
+        instructions: 229359
         heap_increase: 1
         stable_memory_increase: 0
       canonical_uniqueness_bookkeeping:
@@ -1983,7 +1983,7 @@ benches:
         stable_memory_increase: 0
       journal_entry_encode:
         calls: 1
-        instructions: 916
+        instructions: 993
         heap_increase: 0
         stable_memory_increase: 0
       journal_gc_sweep:
@@ -1993,99 +1993,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 7594
-        heap_increase: 0
-        stable_memory_increase: 0
-      label_stats_delta_event_build:
-        calls: 1
-        instructions: 276
-        heap_increase: 0
-        stable_memory_increase: 0
-      label_stats_delta_event_encode:
-        calls: 1
-        instructions: 1232
-        heap_increase: 0
-        stable_memory_increase: 0
-      label_stats_delta_log_insert:
-        calls: 1
-        instructions: 13930
-        heap_increase: 0
-        stable_memory_increase: 1
-      label_stats_delta_seq_alloc:
-        calls: 1
-        instructions: 5291
-        heap_increase: 0
-        stable_memory_increase: 1
-      match1_insert_10k:
-        calls: 1
-        instructions: 467683
-        heap_increase: 1
-        stable_memory_increase: 4
-      plan_query_execute_ops:
-        calls: 1
-        instructions: 205729
-        heap_increase: 0
-        stable_memory_increase: 0
-  bench_graph_match2_insert_10k:
-    total:
-      calls: 1
-      instructions: 760381
-      heap_increase: 1
-      stable_memory_increase: 4
-    scopes:
-      canonical_journal_commit:
-        calls: 1
-        instructions: 14769
-        heap_increase: 0
-        stable_memory_increase: 0
-      canonical_label_stats_delta_append:
-        calls: 1
-        instructions: 26020
-        heap_increase: 0
-        stable_memory_increase: 2
-      canonical_mutation_tail:
-        calls: 1
-        instructions: 43338
-        heap_increase: 0
-        stable_memory_increase: 0
-      canonical_outbox_persist:
-        calls: 1
-        instructions: 775
-        heap_increase: 0
-        stable_memory_increase: 0
-      canonical_plan_decode:
-        calls: 1
-        instructions: 94388
-        heap_increase: 0
-        stable_memory_increase: 0
-      canonical_read_phase_seed_rows:
-        calls: 1
-        instructions: 454907
-        heap_increase: 0
-        stable_memory_increase: 0
-      canonical_uniqueness_bookkeeping:
-        calls: 1
-        instructions: 310
-        heap_increase: 0
-        stable_memory_increase: 0
-      journal_entry_build:
-        calls: 1
-        instructions: 276
-        heap_increase: 0
-        stable_memory_increase: 0
-      journal_entry_encode:
-        calls: 1
-        instructions: 916
-        heap_increase: 0
-        stable_memory_increase: 0
-      journal_gc_sweep:
-        calls: 1
-        instructions: 310
-        heap_increase: 0
-        stable_memory_increase: 0
-      journal_map_insert:
-        calls: 1
-        instructions: 7801
+        instructions: 7579
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -2100,7 +2008,7 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13855
+        instructions: 13420
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
@@ -2108,14 +2016,106 @@ benches:
         instructions: 5293
         heap_increase: 0
         stable_memory_increase: 1
-      match2_insert_10k:
+      match1_insert_10k:
         calls: 1
-        instructions: 758535
+        instructions: 466995
         heap_increase: 1
         stable_memory_increase: 4
       plan_query_execute_ops:
         calls: 1
-        instructions: 422460
+        instructions: 205915
+        heap_increase: 0
+        stable_memory_increase: 0
+  bench_graph_match2_insert_10k:
+    total:
+      calls: 1
+      instructions: 759230
+      heap_increase: 1
+      stable_memory_increase: 4
+    scopes:
+      canonical_journal_commit:
+        calls: 1
+        instructions: 14378
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_label_stats_delta_append:
+        calls: 1
+        instructions: 25635
+        heap_increase: 0
+        stable_memory_increase: 2
+      canonical_mutation_tail:
+        calls: 1
+        instructions: 42850
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_outbox_persist:
+        calls: 1
+        instructions: 775
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_plan_decode:
+        calls: 1
+        instructions: 94388
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_read_phase_seed_rows:
+        calls: 1
+        instructions: 455289
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_uniqueness_bookkeeping:
+        calls: 1
+        instructions: 310
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_entry_build:
+        calls: 1
+        instructions: 276
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_entry_encode:
+        calls: 1
+        instructions: 916
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_gc_sweep:
+        calls: 1
+        instructions: 310
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_map_insert:
+        calls: 1
+        instructions: 7525
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_event_build:
+        calls: 1
+        instructions: 276
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_event_encode:
+        calls: 1
+        instructions: 902
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_log_insert:
+        calls: 1
+        instructions: 13600
+        heap_increase: 0
+        stable_memory_increase: 1
+      label_stats_delta_seq_alloc:
+        calls: 1
+        instructions: 5296
+        heap_increase: 0
+        stable_memory_increase: 1
+      match2_insert_10k:
+        calls: 1
+        instructions: 757384
+        heap_increase: 1
+        stable_memory_increase: 4
+      plan_query_execute_ops:
+        calls: 1
+        instructions: 422842
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_node_scan_common_label_10k:
@@ -2143,18 +2143,18 @@ benches:
   bench_graph_node_scan_range_filter_column_10k:
     total:
       calls: 1
-      instructions: 3605096
+      instructions: 3574410
       heap_increase: 3
       stable_memory_increase: 0
     scopes:
       node_scan_range_filter_column_10k:
         calls: 1
-        instructions: 3603845
+        instructions: 3573159
         heap_increase: 3
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 2315336
+        instructions: 2284687
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -2165,18 +2165,18 @@ benches:
   bench_graph_node_scan_range_filter_rows_10k:
     total:
       calls: 1
-      instructions: 143422803
+      instructions: 119834821
       heap_increase: 23
       stable_memory_increase: 0
     scopes:
       node_scan_range_filter_rows_10k:
         calls: 1
-        instructions: 143421521
+        instructions: 119833539
         heap_increase: 23
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 142419350
+        instructions: 118831368
         heap_increase: 23
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -2231,67 +2231,67 @@ benches:
   bench_graph_order_by_index_ordered_topk_residual_filter:
     total:
       calls: 1
-      instructions: 8353840
+      instructions: 5022871
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       order_by_index_ordered_topk:
         calls: 1
-        instructions: 8352629
+        instructions: 5021457
         heap_increase: 1
         stable_memory_increase: 0
       plan_op_project:
         calls: 1
-        instructions: 74711
+        instructions: 48246
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 8311347
+        instructions: 4979198
         heap_increase: 1
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 15968
+        instructions: 16482
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_order_by_sort_remaining_topk_residual_filter:
     total:
       calls: 1
-      instructions: 87500201
+      instructions: 72468802
       heap_increase: 2
       stable_memory_increase: 0
     scopes:
       order_by_sort_remaining_topk:
         calls: 1
-        instructions: 87498916
+        instructions: 72467458
         heap_increase: 2
         stable_memory_increase: 0
       plan_op_project:
         calls: 1
-        instructions: 74805
+        instructions: 48090
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 87456921
+        instructions: 72425322
         heap_increase: 2
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 1
-        instructions: 15969
+        instructions: 16405
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_profile_setup_50kscan:
     total:
       calls: 1
-      instructions: 1148487487
+      instructions: 1148487571
       heap_increase: 171
       stable_memory_increase: 17
     scopes:
       graph_setup_50kscan_total:
         calls: 1
-        instructions: 1148486202
+        instructions: 1148486286
         heap_increase: 171
         stable_memory_increase: 17
       scalar_insert_lara:
@@ -2306,24 +2306,24 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 50000
-        instructions: 38109509
+        instructions: 38109593
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_search_join_10k_input_100_hits:
     total:
       calls: 1
-      instructions: 44538374
+      instructions: 44538458
       heap_increase: 30
       stable_memory_increase: 2
     scopes:
       plan_op_project:
         calls: 1
-        instructions: 416315
+        instructions: 416399
         heap_increase: 0
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 43448376
+        instructions: 43448460
         heap_increase: 30
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2333,24 +2333,24 @@ benches:
         stable_memory_increase: 0
       search_join_10k_input_100_hits:
         calls: 1
-        instructions: 44537179
+        instructions: 44537263
         heap_increase: 30
         stable_memory_increase: 2
   bench_graph_search_join_10k_input_10_hits:
     total:
       calls: 1
-      instructions: 39893042
+      instructions: 39893126
       heap_increase: 30
       stable_memory_increase: 2
     scopes:
       plan_op_project:
         calls: 1
-        instructions: 52750
+        instructions: 52834
         heap_increase: 0
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 39771727
+        instructions: 39771811
         heap_increase: 30
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2360,24 +2360,24 @@ benches:
         stable_memory_increase: 0
       search_join_10k_input_10_hits:
         calls: 1
-        instructions: 39891847
+        instructions: 39891931
         heap_increase: 30
         stable_memory_increase: 2
   bench_graph_search_join_1k_input_100_hits:
     total:
       calls: 1
-      instructions: 6340771
+      instructions: 6340855
       heap_increase: 4
       stable_memory_increase: 2
     scopes:
       plan_op_project:
         calls: 1
-        instructions: 421236
+        instructions: 421320
         heap_increase: 0
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 5250453
+        instructions: 5250537
         heap_increase: 3
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2387,24 +2387,24 @@ benches:
         stable_memory_increase: 0
       search_join_1k_input_100_hits:
         calls: 1
-        instructions: 6339607
+        instructions: 6339691
         heap_increase: 4
         stable_memory_increase: 2
   bench_graph_search_join_1k_input_10_hits:
     total:
       calls: 1
-      instructions: 4210929
+      instructions: 4211013
       heap_increase: 3
       stable_memory_increase: 2
     scopes:
       plan_op_project:
         calls: 1
-        instructions: 53569
+        instructions: 53653
         heap_increase: 0
         stable_memory_increase: 2
       plan_query_execute_ops:
         calls: 1
-        instructions: 4090063
+        instructions: 4090147
         heap_increase: 3
         stable_memory_increase: 2
       plan_query_materialize_value_rows:
@@ -2414,13 +2414,13 @@ benches:
         stable_memory_increase: 0
       search_join_1k_input_10_hits:
         calls: 1
-        instructions: 4209734
+        instructions: 4209818
         heap_increase: 3
         stable_memory_increase: 2
   bench_graph_set_edge_4_properties_32:
     total:
       calls: 1
-      instructions: 1936788
+      instructions: 1936872
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
@@ -2436,7 +2436,7 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 32
-        instructions: 33903
+        instructions: 33987
         heap_increase: 0
         stable_memory_increase: 2
   bench_graph_timer_maintenance_single_step_hub_2048:
@@ -2454,18 +2454,18 @@ benches:
   bench_graph_timer_maintenance_single_step_indexed_hub_2048:
     total:
       calls: 1
-      instructions: 1924718
+      instructions: 1930720
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_removals_to_mutations:
         calls: 1
-        instructions: 59470
+        instructions: 73771
         heap_increase: 0
         stable_memory_increase: 0
       timer_maintenance_single_step_indexed_hub_2048:
         calls: 1
-        instructions: 1863137
+        instructions: 1854918
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_timer_maintenance_tick_hub_2048:
@@ -2569,25 +2569,25 @@ benches:
   bench_graph_vertex_insert_bulk_16:
     total:
       calls: 1
-      instructions: 281026
+      instructions: 281094
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       vertex_insert_bulk_16:
         calls: 1
-        instructions: 280055
+        instructions: 280123
         heap_increase: 0
         stable_memory_increase: 3
   bench_graph_vertex_insert_scalar_16:
     total:
       calls: 1
-      instructions: 303987
+      instructions: 304071
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       vertex_insert_scalar_16:
         calls: 1
-        instructions: 303044
+        instructions: 303128
         heap_increase: 0
         stable_memory_increase: 3
   bench_graph_vertex_row_bulk_16:
@@ -2819,26 +2819,26 @@ benches:
   bench_layout_graph_stable_reopen_touch:
     total:
       calls: 1
-      instructions: 242775
+      instructions: 242880
       heap_increase: 1
       stable_memory_increase: 8
     scopes:
       layout_graph_reopen:
         calls: 1
-        instructions: 241832
+        instructions: 241937
         heap_increase: 1
         stable_memory_increase: 8
   bench_ordered_vertex_resumable_prefix_256:
     total:
       calls: 1
-      instructions: 1817310
+      instructions: 1817394
       heap_increase: 0
       stable_memory_increase: 3
     scopes: {}
   bench_ordered_vertex_whole_batch_256:
     total:
       calls: 1
-      instructions: 1491769
+      instructions: 1491853
       heap_increase: 1
       stable_memory_increase: 3
     scopes: {}
@@ -2866,13 +2866,13 @@ benches:
   bench_scalar_directed_1024_width_0:
     total:
       calls: 1
-      instructions: 10165090
+      instructions: 10165174
       heap_increase: 3
       stable_memory_increase: 3
     scopes:
       scalar_directed_1024_w0:
         calls: 1
-        instructions: 10163699
+        instructions: 10163783
         heap_increase: 3
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -2887,19 +2887,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 1024
-        instructions: 1203490
+        instructions: 1203574
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_1024_width_8:
     total:
       calls: 1
-      instructions: 11948569
+      instructions: 11948653
       heap_increase: 3
       stable_memory_increase: 3
     scopes:
       scalar_directed_1024_w8:
         calls: 1
-        instructions: 11947176
+        instructions: 11947260
         heap_increase: 3
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -2914,19 +2914,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 1024
-        instructions: 2743589
+        instructions: 2743673
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_128_sidecar_4_bulk:
     total:
       calls: 1
-      instructions: 4648173
+      instructions: 4648257
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_sidecar_4_bulk:
         calls: 1
-        instructions: 4646756
+        instructions: 4646840
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -2941,19 +2941,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 2820509
+        instructions: 2820593
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_128_sidecar_4_per_property:
     total:
       calls: 1
-      instructions: 5807063
+      instructions: 5807147
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_sidecar_4_per_property:
         calls: 1
-        instructions: 5805513
+        instructions: 5805597
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -2968,19 +2968,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158757
+        instructions: 158841
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_128_width_0:
     total:
       calls: 1
-      instructions: 1294725
+      instructions: 1294809
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_w0:
         calls: 1
-        instructions: 1293332
+        instructions: 1293416
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -2995,13 +2995,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158757
+        instructions: 158841
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_128_width_0_message_drain:
     total:
       calls: 1
-      instructions: 1294436
+      instructions: 1294520
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3017,19 +3017,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158757
+        instructions: 158841
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_directed_128_width_8:
     total:
       calls: 1
-      instructions: 1512538
+      instructions: 1512622
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_directed_128_w8:
         calls: 1
-        instructions: 1511145
+        instructions: 1511229
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -3044,13 +3044,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 351269
+        instructions: 351353
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_in_128_width_0:
     total:
       calls: 1
-      instructions: 1365885
+      instructions: 1365969
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3066,13 +3066,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158754
+        instructions: 158838
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_in_128_width_0_message_drain:
     total:
       calls: 1
-      instructions: 1368221
+      instructions: 1368305
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3093,13 +3093,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158754
+        instructions: 158838
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_in_32_width_0:
     total:
       calls: 1
-      instructions: 403531
+      instructions: 403615
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3115,13 +3115,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 32
-        instructions: 46818
+        instructions: 46902
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_in_8_width_0:
     total:
       calls: 1
-      instructions: 143041
+      instructions: 143125
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3137,19 +3137,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 8
-        instructions: 18834
+        instructions: 18918
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_out_1024_width_0:
     total:
       calls: 1
-      instructions: 11754216
+      instructions: 11754300
       heap_increase: 3
       stable_memory_increase: 4
     scopes:
       scalar_fan_out_1024_w0:
         calls: 1
-        instructions: 11752823
+        instructions: 11752907
         heap_increase: 3
         stable_memory_increase: 4
       scalar_insert_lara:
@@ -3164,19 +3164,19 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 1024
-        instructions: 1203490
+        instructions: 1203574
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_fan_out_128_width_0:
     total:
       calls: 1
-      instructions: 1457283
+      instructions: 1457367
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
       scalar_fan_out_128_w0:
         calls: 1
-        instructions: 1455893
+        instructions: 1455977
         heap_increase: 1
         stable_memory_increase: 3
       scalar_insert_lara:
@@ -3191,13 +3191,13 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158757
+        instructions: 158841
         heap_increase: 0
         stable_memory_increase: 2
   bench_scalar_two_parallel_per_bucket_128_width_0:
     total:
       calls: 1
-      instructions: 1399517
+      instructions: 1399601
       heap_increase: 1
       stable_memory_increase: 3
     scopes:
@@ -3213,24 +3213,24 @@ benches:
         stable_memory_increase: 0
       scalar_insert_sidecar:
         calls: 128
-        instructions: 158757
+        instructions: 158841
         heap_increase: 0
         stable_memory_increase: 2
       scalar_two_parallel_per_bucket_128_w0:
         calls: 1
-        instructions: 1397903
+        instructions: 1397987
         heap_increase: 1
         stable_memory_increase: 3
   bench_scalar_vertex_128_property_4_per_property:
     total:
       calls: 1
-      instructions: 10892647
+      instructions: 10892731
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
       scalar_vertex_128_property_4_per_property:
         calls: 1
-        instructions: 10891680
+        instructions: 10891764
         heap_increase: 0
         stable_memory_increase: 3
   bench_search_expand_one_hop:
