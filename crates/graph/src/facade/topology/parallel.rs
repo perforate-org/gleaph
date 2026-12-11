@@ -37,17 +37,36 @@ impl Group {
         if self.width == 0 || self.count < 2 {
             return;
         }
-        let ascending = self
-            .values
-            .chunks_exact(self.width)
-            .zip(self.values.chunks_exact(self.width).skip(1))
-            .all(|(a, b)| a <= b);
-        if ascending {
+        if self.ascending() {
             return;
         }
         let mut chunks: Vec<&[u8]> = self.values.chunks_exact(self.width).collect();
         chunks.sort_unstable();
         self.values = chunks.concat();
+    }
+
+    /// Whether the values ascend: at once when every value is the first one's (each value is
+    /// then the one before it), else pair by pair, byte by byte, with no call per pair.
+    fn ascending(&self) -> bool {
+        let shifted = self.values.get(self.width..).unwrap_or_default();
+        let leading = self.values.get(..shifted.len()).unwrap_or_default();
+        if shifted == leading {
+            return true;
+        }
+        self.values
+            .chunks_exact(self.width)
+            .zip(self.values.chunks_exact(self.width).skip(1))
+            .all(|(a, b)| not_above(a, b))
+    }
+
+    /// Adds an edge carrying `value`, byte by byte: values are a few bytes, too few to copy
+    /// with a call.
+    #[inline]
+    fn push(&mut self, value: &[u8]) {
+        self.count += 1;
+        for &byte in value {
+            self.values.push(byte);
+        }
     }
 
     /// Empties the group for the next other end, keeping its buffer.
@@ -99,6 +118,17 @@ impl Group {
             .count();
         u32::try_from(below).unwrap_or(u32::MAX)
     }
+}
+
+/// Whether `a` is not above `b`, compared as [`<[u8]>::le`] does for slices of one length, a
+/// byte at a time.
+fn not_above(a: &[u8], b: &[u8]) -> bool {
+    for (x, y) in a.iter().zip(b) {
+        if x != y {
+            return x < y;
+        }
+    }
+    true
 }
 
 /// Whether `owner`'s `bucket` holds an edge to `other` at `rank`: whether it holds more than
@@ -157,10 +187,7 @@ pub(super) fn visit_groups<B>(
                 group.clear();
             }
             current = Some(other);
-            group.count += 1;
-            if !value.is_empty() {
-                group.values.extend_from_slice(value);
-            }
+            group.push(value);
             ControlFlow::Continue(())
         },
     );
