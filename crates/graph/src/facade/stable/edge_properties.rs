@@ -638,4 +638,55 @@ mod tests {
         assert_eq!(read(&store, 10), Some(Value::Int64(100)));
         assert_eq!(read(&store, 11), Some(Value::Int64(11)));
     }
+
+    /// Edges to many targets split an owner into many buckets: reads find their bucket whether
+    /// the last one found was this one, a neighbour, another label's run or a record since
+    /// rewritten.
+    #[test]
+    fn reads_find_their_bucket_among_many() {
+        let mut store = store();
+        let owner = VertexId::from(7);
+        let weight = PropertyId::from_raw(1);
+        let to = |label: u16, target: u32| {
+            PropertyEdge::new(owner, label, VertexRef::local(VertexId::from(target)), 0)
+        };
+        for target in 0..200 {
+            store
+                .set(to(0, target * 2), weight, Value::Int64(i64::from(target)))
+                .expect("set weight");
+        }
+        for target in 0..10 {
+            store
+                .set(to(2, target), weight, Value::Int64(-i64::from(target)))
+                .expect("set other label");
+        }
+        let read = |store: &EdgePropertyStore<VectorMemory>, label: u16, target: u32| {
+            store.get(to(label, target), weight)
+        };
+        for target in (0..200).chain((0..200).rev()).chain([100, 100, 0, 199]) {
+            assert_eq!(
+                read(&store, 0, target * 2),
+                Some(Value::Int64(i64::from(target)))
+            );
+            assert_eq!(read(&store, 0, target * 2 + 1), None);
+            assert_eq!(read(&store, 1, target * 2), None);
+        }
+        assert_eq!(read(&store, 0, 50), Some(Value::Int64(25)));
+        assert_eq!(read(&store, 2, 5), Some(Value::Int64(-5)));
+        assert_eq!(read(&store, 0, 52), Some(Value::Int64(26)));
+        for target in 200..260 {
+            store
+                .set(to(0, 101), weight, Value::Int64(i64::from(target)))
+                .expect("set between");
+            assert_eq!(read(&store, 0, 100), Some(Value::Int64(50)));
+            assert_eq!(read(&store, 0, 101), Some(Value::Int64(i64::from(target))));
+            assert_eq!(read(&store, 0, 102), Some(Value::Int64(51)));
+        }
+        for target in 0..200 {
+            assert_eq!(
+                read(&store, 0, target * 2),
+                Some(Value::Int64(i64::from(target)))
+            );
+        }
+    }
 }
