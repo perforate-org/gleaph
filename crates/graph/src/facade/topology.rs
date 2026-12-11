@@ -253,3 +253,19 @@ fn edge_of(label: TaggedEdgeLabelId, target: NodeId, rank: u32, value: &[u8]) ->
         },
     }
 }
+
+/// Appends `value` to `bytes`. A copy of a length known only at run time is a bulk copy, which
+/// the IC charges at least 100 instructions for; a short value is cheaper pushed byte by byte.
+#[inline]
+fn append(bytes: &mut Vec<u8>, value: &[u8]) {
+    /// The longest value pushed byte by byte: past it, a byte's push costs more than its share
+    /// of the bulk copy.
+    const BY_BYTE: usize = 8;
+    if value.len() <= BY_BYTE {
+        for &byte in value {
+            bytes.push(byte);
+        }
+    } else {
+        bytes.extend_from_slice(value);
+    }
+}

@@ -59,14 +59,32 @@ impl Group {
             .all(|(a, b)| not_above(a, b))
     }
 
-    /// Adds an edge carrying `value`, byte by byte: values are a few bytes, too few to copy
-    /// with a call.
+    /// Adds an edge carrying `value`.
     #[inline]
     fn push(&mut self, value: &[u8]) {
         self.count += 1;
-        for &byte in value {
-            self.values.push(byte);
+        super::append(&mut self.values, value);
+    }
+
+    /// Calls `f` with `other`, then each edge's rank and value, ascending: a group of one edge
+    /// straight from its value, without ranking or slicing.
+    #[inline]
+    fn emit<B>(
+        &mut self,
+        other: NodeId,
+        f: &mut impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
+    ) -> ControlFlow<B> {
+        if self.count == 1 {
+            return f(other, 0, &self.values);
         }
+        self.rank();
+        let mut rest = self.values.as_slice();
+        for rank in 0..self.count {
+            let (value, later) = rest.split_at_checked(self.width).unwrap_or((rest, &[]));
+            rest = later;
+            f(other, rank, value)?;
+        }
+        ControlFlow::Continue(())
     }
 
     /// Empties the group for the next other end, keeping its buffer.
@@ -197,4 +215,43 @@ pub(super) fn visit_groups<B>(
     let at = current?;
     group.rank();
     f(at, &group).break_value()
+}
+
+/// Calls `f` with each other end of `owner`'s `bucket` from `from` on, ascending, and each of
+/// its edges' rank and value, ascending, until it breaks; returns the break value. The per-edge
+/// form of [`visit_groups`], with no call per group.
+pub(super) fn visit_ranked<B>(
+    graph: &Store,
+    owner: NodeId,
+    bucket: Bucket,
+    from: NodeId,
+    mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
+) -> Option<B> {
+    let mut group = Group {
+        width: width(graph, bucket),
+        ..Group::default()
+    };
+    let mut current: Option<NodeId> = None;
+    let stopped = graph.visit_ascending(
+        owner,
+        bucket.label,
+        bucket.direction,
+        from,
+        |other, value| {
+            if let Some(at) = current
+                && at != other
+            {
+                group.emit(at, &mut f)?;
+                group.clear();
+            }
+            current = Some(other);
+            group.push(value);
+            ControlFlow::Continue(())
+        },
+    );
+    if stopped.is_some() {
+        return stopped;
+    }
+    let at = current?;
+    group.emit(at, &mut f).break_value()
 }

@@ -37,13 +37,7 @@ fn each_edge<B>(
     mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
 ) -> Option<B> {
     match order {
-        EdgeOrder::Ascending => {
-            parallel::visit_groups(graph, owner, bucket, NodeId::new(0), |other, group| {
-                group
-                    .ranks()
-                    .try_for_each(|(rank, value)| f(other, rank, value))
-            })
-        }
+        EdgeOrder::Ascending => parallel::visit_ranked(graph, owner, bucket, NodeId::new(0), f),
         EdgeOrder::Descending => {
             let mut groups: Vec<(NodeId, Group)> = Vec::new();
             parallel::visit_groups::<()>(graph, owner, bucket, NodeId::new(0), |other, group| {
@@ -176,7 +170,7 @@ where
             edge_order,
             |other, rank, value| {
                 scratch.edges.push(edge_of(label, other, rank, &[]));
-                scratch.inline_property_bytes.extend_from_slice(value);
+                super::append(&mut scratch.inline_property_bytes, value);
                 if scratch.edges.len() == BATCH_EDGES {
                     emit(scratch);
                 }
@@ -275,26 +269,26 @@ pub(crate) fn visit_forward_window(
     let from = NodeId::new(start.target);
     Ok(with_graph(|graph| {
         let mut read = 0;
-        let stopped =
-            parallel::visit_groups(graph, node(vertex_id), bucket, from, |other, group| {
-                let first = if other == from { start.rank } else { 0 };
-                for rank in first..group.len() {
-                    if read == limit {
-                        return ControlFlow::Break(EdgeCursor {
-                            target: other.index(),
-                            rank,
-                        });
-                    }
-                    visit(edge_of(
-                        label,
-                        other,
-                        rank,
-                        group.value(rank).unwrap_or_default(),
-                    ));
-                    read += 1;
+        let stopped = parallel::visit_ranked(
+            graph,
+            node(vertex_id),
+            bucket,
+            from,
+            |other, rank, value| {
+                if other == from && rank < start.rank {
+                    return ControlFlow::Continue(());
                 }
+                if read == limit {
+                    return ControlFlow::Break(EdgeCursor {
+                        target: other.index(),
+                        rank,
+                    });
+                }
+                visit(edge_of(label, other, rank, value));
+                read += 1;
                 ControlFlow::Continue(())
-            });
+            },
+        );
         match stopped {
             Some(next) => (next, false),
             None => (start, true),
