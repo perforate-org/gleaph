@@ -1199,13 +1199,13 @@ benches:
   bench_graph_expand_inline_property_skewed_2k_a_100b:
     total:
       calls: 1
-      instructions: 1983582
+      instructions: 1982956
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       expand_inline_property_skewed_2k_a_100b:
         calls: 1
-        instructions: 1982218
+        instructions: 1981592
         heap_increase: 0
         stable_memory_increase: 2
       plan_op_project:
@@ -1215,7 +1215,7 @@ benches:
         stable_memory_increase: 0
       plan_query_execute_ops:
         calls: 1
-        instructions: 1293235
+        instructions: 1292609
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
@@ -2285,18 +2285,18 @@ benches:
   bench_graph_profile_setup_50kscan:
     total:
       calls: 1
-      instructions: 852503751
+      instructions: 852552551
       heap_increase: 171
       stable_memory_increase: 11
     scopes:
       graph_setup_50kscan_total:
         calls: 1
-        instructions: 852502466
+        instructions: 852551266
         heap_increase: 171
         stable_memory_increase: 11
       scalar_insert_lara:
         calls: 50000
-        instructions: 459902373
+        instructions: 459951173
         heap_increase: 1
         stable_memory_increase: 9
       scalar_insert_preflight:
@@ -2471,13 +2471,13 @@ benches:
   bench_graph_timer_maintenance_tick_hub_2048:
     total:
       calls: 1
-      instructions: 42296776
+      instructions: 42296848
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       timer_maintenance_tick_hub_2048:
         calls: 1
-        instructions: 42295846
+        instructions: 42295918
         heap_increase: 0
         stable_memory_increase: 0
   bench_graph_undirected_inline_update_fit_w2:
@@ -2831,13 +2831,13 @@ benches:
   bench_insert_parallel_between_hubs_64:
     total:
       calls: 1
-      instructions: 1071551
+      instructions: 1116030
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       scalar_insert_lara:
         calls: 64
-        instructions: 689315
+        instructions: 733794
         heap_increase: 0
         stable_memory_increase: 0
       scalar_insert_preflight:
@@ -3189,18 +3189,18 @@ benches:
   bench_scalar_fan_out_1024_width_0:
     total:
       calls: 1
-      instructions: 10990076
+      instructions: 10990726
       heap_increase: 3
       stable_memory_increase: 4
     scopes:
       scalar_fan_out_1024_w0:
         calls: 1
-        instructions: 10988683
+        instructions: 10989333
         heap_increase: 3
         stable_memory_increase: 4
       scalar_insert_lara:
         calls: 1024
-        instructions: 4185801
+        instructions: 4186451
         heap_increase: 1
         stable_memory_increase: 2
       scalar_insert_preflight:
