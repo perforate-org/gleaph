@@ -608,4 +608,34 @@ mod tests {
             None
         );
     }
+
+    /// Reads resume where the last one stopped in the same bucket: forward, backward, past a
+    /// missing property, and after the bucket is rewritten, every read still finds its value.
+    #[test]
+    fn reads_in_any_order_find_their_values() {
+        let mut store = store();
+        let owner = VertexId::from(7);
+        let weight = PropertyId::from_raw(1);
+        let since = PropertyId::from_raw(2);
+        for slot in 0..40 {
+            store
+                .set(e(owner, 0, slot), weight, Value::Int64(i64::from(slot)))
+                .expect("set weight");
+        }
+        let read = |store: &EdgePropertyStore<VectorMemory>, slot: u32| {
+            store.get(e(owner, 0, slot), weight)
+        };
+        for slot in (0..40).chain((0..40).rev()).chain([3, 3, 39, 0]) {
+            assert_eq!(read(&store, slot), Some(Value::Int64(i64::from(slot))));
+            assert_eq!(store.get(e(owner, 0, slot), since), None);
+        }
+        assert_eq!(read(&store, 40), None);
+        assert_eq!(read(&store, 20), Some(Value::Int64(20)));
+        store
+            .set(e(owner, 0, 10), weight, Value::Int64(100))
+            .expect("rewrite weight");
+        assert_eq!(read(&store, 30), Some(Value::Int64(30)));
+        assert_eq!(read(&store, 10), Some(Value::Int64(100)));
+        assert_eq!(read(&store, 11), Some(Value::Int64(11)));
+    }
 }

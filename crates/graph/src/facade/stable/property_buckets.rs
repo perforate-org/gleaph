@@ -482,7 +482,20 @@ pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
     last: RefCell<Option<(TreeKey, Option<Bucket>)>>,
     /// The owner record last read or written, for [`BucketedKey::OWNED`] keys.
     directory: RefCell<Option<(u32, Option<Loaded>)>>,
+    /// Where the last [`Self::get`] stopped: the next property it reads in the same bucket bytes,
+    /// as an expansion reads its edges' in order, resumes there instead of walking the bucket
+    /// from its start.
+    cursor: RefCell<Option<Cursor>>,
     key: std::marker::PhantomData<K>,
+}
+
+/// A position in a bucket's bytes, past every entry ordered at or before `order`. It holds the
+/// bytes it is a position in, so a rewritten bucket - new bytes - never matches it.
+struct Cursor {
+    bytes: Rc<Vec<u8>>,
+    at: usize,
+    previous: u64,
+    order: (u64, u32),
 }
 
 /// Bytes of a directory entry's slot word.
@@ -522,6 +535,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             arena: PropertyArena::init(arena_memory),
             last: RefCell::new(None),
             directory: RefCell::new(None),
+            cursor: RefCell::new(None),
             key: std::marker::PhantomData,
         }
     }
@@ -1033,10 +1047,43 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         let bucket = self.locate(key)?;
         let (_, bytes) = self.load(&bucket)?;
         let wanted = (key.scope(), key.property_id().raw());
-        let entry = entries::<K>(bucket.payload(), &bytes)
-            .take_while(|e| e.order() <= wanted)
-            .find(|e| e.order() == wanted)?;
-        Some(self.value_of(key, &bytes, &entry))
+        let mut walk = self
+            .resume(&bytes, wanted)
+            .unwrap_or_else(|| entries::<K>(bucket.payload(), &bytes));
+        let mut passed = None;
+        let found = loop {
+            let Some(entry) = walk.next() else { break None };
+            let order = entry.order();
+            if order > wanted {
+                break None;
+            }
+            passed = Some((walk.at, walk.previous, order));
+            if order == wanted {
+                break Some(entry);
+            }
+        };
+        if let Some((at, previous, order)) = passed {
+            *self.cursor.borrow_mut() = Some(Cursor {
+                bytes: Rc::clone(&bytes),
+                at,
+                previous,
+                order,
+            });
+        }
+        Some(self.value_of(key, &bytes, &found?))
+    }
+
+    /// The walk of `bytes` from [`Self::cursor`], when it stopped in these very bytes before an
+    /// entry ordered at or before `wanted`.
+    fn resume<'a>(&self, bytes: &'a Rc<Vec<u8>>, wanted: (u64, u32)) -> Option<Entries<'a, K>> {
+        let cursor = self.cursor.borrow();
+        let cursor = cursor.as_ref()?;
+        (Rc::ptr_eq(&cursor.bytes, bytes) && cursor.order < wanted).then(|| Entries {
+            bytes: bytes.as_slice(),
+            at: cursor.at,
+            previous: cursor.previous,
+            key: std::marker::PhantomData,
+        })
     }
 
     /// Writes `value` (already validated) under `key` and returns the value it replaced.

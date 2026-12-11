@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::facade::topology::CanonicalEdgeOccurrence;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{Edge, EdgeSlotIndex, EdgeTarget, VertexRef};
+use gleaph_graph_kernel::entry::{Edge, EdgeSlotIndex, EdgeTarget, PropertyId, VertexRef};
 use gleaph_graph_kernel::federation::GlobalVertexId;
 use leaph_gql::types::{EdgeDirection, LabelExpr};
 use leaph_gql::{Value, value_to_index_key_bytes};
@@ -430,59 +430,58 @@ pub(crate) fn build_expanded_row(
     Ok(expanded)
 }
 
-/// One edge's indexed equality check: where the probe hangs, which edge it is, and the equality it must satisfy.
+/// An indexed edge equality resolved once per expansion: the property it reads and the key bytes it accepts.
 ///
-/// `label_id` and `edge_slot_index` are informational (the lookup resolves the canonical owner itself), and the pair sits between the
-/// probe vertex and the edge - four id-shaped values in a row.
-struct IndexedEqualityProbe<'a> {
-    probe_vertex_id: VertexId,
-    direction: EdgeDirection,
-    label_id: TaggedEdgeLabelId,
-    edge_slot_index: EdgeSlotIndex,
-    edge: &'a Edge,
-    property: &'a str,
-    scan_value: &'a ScanValue,
+/// An IN-list bound matches when the stored bytes equal any element payload; a Null-only bound (or an empty list)
+/// matches nothing, and so does a property the catalog does not know - both prepare to `None`.
+pub(super) struct PreparedEdgeEquality {
+    property_id: PropertyId,
+    expected: Vec<Vec<u8>>,
 }
 
-fn edge_matches_indexed_equality(
-    store: &GraphStore,
-    execution: &crate::gql_execution_context::GqlExecutionContext,
-    parameters: &BTreeMap<String, Value>,
-    probe: IndexedEqualityProbe<'_>,
-) -> Result<bool, PlanQueryError> {
-    let IndexedEqualityProbe {
-        probe_vertex_id,
-        direction,
-        label_id,
-        edge_slot_index,
-        edge,
-        property,
-        scan_value,
-    } = probe;
-    let _ = (label_id, edge_slot_index);
-    let Some(property_id) = execution.resolved_property_id(property) else {
-        return Ok(false);
-    };
-    // An IN-list bound matches when the stored bytes equal any element payload;
-    // a Null-only bound (or empty list) matches nothing.
-    let probes = resolve_edge_equality_probe_payloads(scan_value, parameters)?;
-    let expected_any: Vec<Vec<u8>> = probes.into_iter().flatten().collect();
-    if expected_any.is_empty() {
-        return Ok(false);
+impl PreparedEdgeEquality {
+    pub(super) fn prepare(
+        execution: &crate::gql_execution_context::GqlExecutionContext,
+        parameters: &BTreeMap<String, Value>,
+        property: &str,
+        scan_value: &ScanValue,
+    ) -> Result<Option<Self>, PlanQueryError> {
+        let Some(property_id) = execution.resolved_property_id(property) else {
+            return Ok(None);
+        };
+        let probes = resolve_edge_equality_probe_payloads(scan_value, parameters)?;
+        let expected: Vec<Vec<u8>> = probes.into_iter().flatten().collect();
+        Ok((!expected.is_empty()).then_some(Self {
+            property_id,
+            expected,
+        }))
     }
-    let owner_vertex_id =
-        canonical_forward_owner_for_expand(store, probe_vertex_id, direction, edge)?;
-    let handle = EdgeHandle::seen_from(probe_vertex_id, owner_vertex_id, edge);
-    let Some(actual) = store.edge_property_at_canonical_handle(handle, property_id) else {
-        return Ok(false);
-    };
-    let actual_bytes =
-        value_to_index_key_bytes(&actual).map_err(|_| PlanQueryError::InvalidExpressionValue {
-            expression: "indexed edge equality value encoding".to_owned(),
+
+    /// Whether `edge`, seen from `probe_vertex_id` in `direction`, stores an accepted value.
+    pub(super) fn matches(
+        &self,
+        store: &GraphStore,
+        probe_vertex_id: VertexId,
+        direction: EdgeDirection,
+        edge: &Edge,
+    ) -> Result<bool, PlanQueryError> {
+        let owner_vertex_id =
+            canonical_forward_owner_for_expand(store, probe_vertex_id, direction, edge)?;
+        let handle = EdgeHandle::seen_from(probe_vertex_id, owner_vertex_id, edge);
+        let Some(actual) = store.edge_property_at_canonical_handle(handle, self.property_id) else {
+            return Ok(false);
+        };
+        let actual_bytes = value_to_index_key_bytes(&actual).map_err(|_| {
+            PlanQueryError::InvalidExpressionValue {
+                expression: "indexed edge equality value encoding".to_owned(),
+            }
         })?;
-    Ok(expected_any
-        .iter()
-        .any(|expected| actual_bytes.as_deref() == Some(expected.as_slice())))
+        Ok(actual_bytes.is_some_and(|bytes| {
+            self.expected
+                .iter()
+                .any(|expected| bytes == expected.as_slice())
+        }))
+    }
 }
 
 /// An edge's owner, label, target and slot: the key a set of index postings is matched by.
