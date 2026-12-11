@@ -32,6 +32,7 @@ impl Group {
     /// Sorts the values ascending. A group of one edge, or of edges without values, is already
     /// in order, and so are values already ascending (parallel edges of one value), so only
     /// parallel edges carrying values out of order pay for the sort.
+    #[inline]
     fn rank(&mut self) {
         if self.width == 0 || self.count < 2 {
             return;
@@ -50,6 +51,7 @@ impl Group {
     }
 
     /// Empties the group for the next other end, keeping its buffer.
+    #[inline]
     fn clear(&mut self) {
         self.count = 0;
         self.values.clear();
@@ -69,6 +71,7 @@ impl Group {
     }
 
     /// The value of the edge at `rank`; `None` past the group.
+    #[inline]
     pub(super) fn value(&self, rank: u32) -> Option<&[u8]> {
         if rank >= self.count {
             return None;
@@ -78,6 +81,7 @@ impl Group {
     }
 
     /// Each edge's rank and value, ascending.
+    #[inline]
     pub(super) fn ranks(&self) -> impl Iterator<Item = (u32, &[u8])> {
         (0..self.count).map(|rank| (rank, self.value(rank).unwrap_or_default()))
     }
@@ -146,13 +150,17 @@ pub(super) fn visit_groups<B>(
             if let Some(at) = current
                 && at != other
             {
-                group.rank();
+                if group.count > 1 {
+                    group.rank();
+                }
                 f(at, &group)?;
                 group.clear();
             }
             current = Some(other);
             group.count += 1;
-            group.values.extend_from_slice(value);
+            if !value.is_empty() {
+                group.values.extend_from_slice(value);
+            }
             ControlFlow::Continue(())
         },
     );
