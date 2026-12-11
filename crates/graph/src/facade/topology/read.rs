@@ -314,7 +314,7 @@ pub(crate) fn find_forward_label(
     let target = node(edge.neighbor_vid());
     let rank = edge.edge_slot_index.raw();
     Ok(with_graph(|graph| {
-        let holds = |bucket: Bucket| Group::read(graph, vertex, bucket, target).len() > rank;
+        let holds = |bucket: Bucket| parallel::holds(graph, vertex, bucket, target, rank);
         let own = TaggedEdgeLabelId::from_raw(edge.label_id);
         if holds(Bucket::of(EdgeOrientation::Forward, own)) {
             return Some(own);
