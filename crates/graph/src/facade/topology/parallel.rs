@@ -116,6 +116,29 @@ impl Group {
         Self::ranked(width(graph, bucket), count, values)
     }
 
+    /// Adds an edge of `bucket` from `owner` to `other` carrying `value`, and returns the group
+    /// of parallel edges there was before it, read as the edge is added.
+    pub(super) fn add(
+        graph: &mut Store,
+        owner: NodeId,
+        bucket: Bucket,
+        other: NodeId,
+        value: &[u8],
+    ) -> Result<Self, lara_next::Error> {
+        let width = width(graph, bucket);
+        let mut values = Vec::new();
+        let count = match bucket.direction {
+            Direction::Undirected => {
+                graph.add_undirected_edge_among(owner, bucket.label, other, value, &mut values)
+            }
+            Direction::Out | Direction::In => {
+                graph.add_edge_among(owner, bucket.label, other, value, &mut values)
+            }
+        }?;
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        Ok(Self::ranked(width, count, values))
+    }
+
     /// How many edges the group holds.
     pub(super) const fn len(&self) -> u32 {
         self.count
