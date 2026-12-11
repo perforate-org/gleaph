@@ -115,17 +115,9 @@ pub(crate) fn insert_edge(
     with_graph_mut(|graph| {
         declare(graph, store_label, width)?;
         check_width(graph, half.bucket, value)?;
-        let group = Group::read(graph, half.owner, half.bucket, half.other);
+        let group = Group::add(graph, half.owner, half.bucket, half.other, value)
+            .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))?;
         let rank = group.rank_for(value);
-        match half.bucket.direction {
-            Direction::Undirected => {
-                graph.add_undirected_edge_with(half.owner, store_label, half.other, value)
-            }
-            Direction::Out | Direction::In => {
-                graph.add_edge_with(half.owner, store_label, half.other, value)
-            }
-        }
-        .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))?;
         let half = Half { rank, ..half };
         Ok((
             half.occurrence().into(),
