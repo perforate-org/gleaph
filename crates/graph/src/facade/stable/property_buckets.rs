@@ -909,15 +909,24 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         if !K::OWNED || self.no_buckets() {
             return own;
         }
+        // The bucket last written is often the key's own, which holds its scope.
+        if let Some((last, Some(_))) = self.last.get_mut()
+            && *last == own
+        {
+            return own;
+        }
         let (owner, rest) = Self::owner_and_rest(&own);
-        let rest = rest.to_vec();
+        let mut kept: RestBytes = [0; TREE_KEY_MAX];
+        let len = rest.len();
+        kept[..len].copy_from_slice(rest);
+        let rest = &kept[..len];
         let Some((_, record)) = self.load_directory(owner) else {
             return own;
         };
-        match Self::find_run(&record, &rest) {
-            Ok(found) => Self::owned_bucket(owner, &found[..rest.len()]),
+        match Self::find_run(&record, rest) {
+            Ok(found) => Self::owned_bucket(owner, &found[..len]),
             Err(Some(next)) => {
-                self.rebase(owner, &next[..rest.len()], &rest);
+                self.rebase(owner, &next[..len], rest);
                 own
             }
             Err(None) => own,
@@ -1115,7 +1124,14 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         while at < values.len() {
             let bucket = self.locate_for_write(values[at].0);
             let mut end = at + 1;
-            while end < values.len() && self.locate(values[end].0) == Some(bucket) {
+            // A key no bucket holds yet goes to its own, which the run's first may be about to
+            // start.
+            while end < values.len()
+                && self
+                    .locate(values[end].0)
+                    .unwrap_or_else(|| bucket_key(values[end].0))
+                    == bucket
+            {
                 end += 1;
             }
             replaced.extend(self.insert_run(bucket, &values[at..end]));

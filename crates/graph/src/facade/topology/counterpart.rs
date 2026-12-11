@@ -9,7 +9,7 @@ use gleaph_graph_kernel::entry::{
     EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId, VertexRef,
 };
 
-use super::parallel::Group;
+use super::parallel;
 use super::{CanonicalEdgeOccurrence, CounterpartLookupError, Half, with_graph};
 
 /// The canonical half of an edge: its owner, label, other end and slot.
@@ -61,7 +61,7 @@ pub(crate) fn canonical_from_counterpart(
 
 /// Whether an edge is at `half`.
 fn holds(half: Half) -> bool {
-    with_graph(|graph| Group::read(graph, half.owner, half.bucket, half.other).len() > half.rank)
+    with_graph(|graph| parallel::holds(graph, half.owner, half.bucket, half.other, half.rank))
 }
 
 /// The canonical half of the edge `occurrence` names.

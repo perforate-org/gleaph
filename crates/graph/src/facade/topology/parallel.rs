@@ -5,7 +5,7 @@
 
 use core::ops::ControlFlow;
 
-use lara_next::NodeId;
+use lara_next::{Direction, NodeId};
 
 use super::{Bucket, Store};
 
@@ -95,6 +95,27 @@ impl Group {
             .count();
         u32::try_from(below).unwrap_or(u32::MAX)
     }
+}
+
+/// Whether `owner`'s `bucket` holds an edge to `other` at `rank`: whether it holds more than
+/// `rank` edges to `other`, which for the first rank is whether it holds one at all.
+pub(super) fn holds(
+    graph: &Store,
+    owner: NodeId,
+    bucket: Bucket,
+    other: NodeId,
+    rank: u32,
+) -> bool {
+    if rank == 0 {
+        return match bucket.direction {
+            Direction::Out => graph.contains_edge(owner, bucket.label, other),
+            Direction::In => graph.contains_edge(other, bucket.label, owner),
+            Direction::Undirected => graph.contains_undirected_edge(owner, bucket.label, other),
+        };
+    }
+    let mut values = Vec::new();
+    let count = graph.edges_between(owner, bucket.label, bucket.direction, other, &mut values);
+    u32::try_from(count).unwrap_or(u32::MAX) > rank
 }
 
 /// The width of `bucket`'s values, in bytes.
