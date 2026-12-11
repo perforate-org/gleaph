@@ -557,3 +557,36 @@ fn bench_delete_w8_k128() -> canbench_rs::BenchResult {
     let (store, handles) = setup_single_bucket_inline_deletes(128, 8);
     canbench_rs::bench_fn(|| delete_edges_from_the_back(&store, &handles))
 }
+
+/// Two hubs of 2048 edges each, to and from fillers on either side of the second hub, and 64
+/// parallel edges added between them: each insert ranks the edge among those between the two,
+/// which reads the leaves around the other end rather than the whole hub.
+#[bench(raw)]
+fn bench_insert_parallel_between_hubs_64() -> canbench_rs::BenchResult {
+    let store = GraphStore::new();
+    let label = label_id("BenchBetweenHubs");
+    let sender = store.insert_vertex().expect("sender");
+    let mut fillers = make_vertices(&store, 1024);
+    let sink = store.insert_vertex().expect("sink");
+    fillers.extend(make_vertices(&store, 1024));
+    for &filler in &fillers {
+        store
+            .insert_directed_edge(sender, filler, Some(label))
+            .expect("sender edge");
+        store
+            .insert_directed_edge(filler, sink, Some(label))
+            .expect("sink edge");
+    }
+    store
+        .drain_maintenance_at_message_end()
+        .expect("setup drain");
+    canbench_rs::bench_fn(|| {
+        for _ in 0..64 {
+            black_box(
+                store
+                    .insert_directed_edge(sender, sink, Some(label))
+                    .expect("parallel insert"),
+            );
+        }
+    })
+}

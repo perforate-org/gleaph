@@ -6002,12 +6002,12 @@ dependencies = [
 [[package]]
 name = "lara-graph"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/lara?rev=bf4841179fc5c7f7c32af1e1d959063bd010068f#bf4841179fc5c7f7c32af1e1d959063bd010068f"
+source = "git+https://github.com/perforate-org/lara?rev=c9c5fb6f3e6c8fcd224bc6596c5fe8e54342d7f5#c9c5fb6f3e6c8fcd224bc6596c5fe8e54342d7f5"
 
 [[package]]
 name = "lara-next"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/lara?rev=bf4841179fc5c7f7c32af1e1d959063bd010068f#bf4841179fc5c7f7c32af1e1d959063bd010068f"
+source = "git+https://github.com/perforate-org/lara?rev=c9c5fb6f3e6c8fcd224bc6596c5fe8e54342d7f5#c9c5fb6f3e6c8fcd224bc6596c5fe8e54342d7f5"
 dependencies = [
  "ic-stable-structures",
  "lara-graph",
