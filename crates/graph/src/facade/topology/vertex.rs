@@ -55,14 +55,12 @@ pub(crate) fn add() -> Result<VertexId, TopologyError> {
 pub(crate) fn add_many(count: u32) -> Result<Vec<VertexId>, TopologyError> {
     with_graph_mut(|graph| {
         ensure_room(graph, count)?;
-        (0..count)
-            .map(|_| {
-                graph
-                    .add_node()
-                    .map(vertex_of)
-                    .map_err(|error| TopologyError::from_store(graph, error, VertexId::from(0)))
-            })
-            .collect()
+        let first = graph
+            .add_nodes(count)
+            .map_err(|error| TopologyError::from_store(graph, error, VertexId::from(0)))?;
+        Ok((first.index()..first.index() + count)
+            .map(VertexId::from)
+            .collect())
     })
 }
 
