@@ -121,6 +121,30 @@ impl EdgeInlinePropertyBatchScratch {
         self.edges.clear();
         self.inline_property_bytes.clear();
     }
+
+    /// Adds `group`'s edges to `other`, ascending by rank, with their values a run at a time,
+    /// calling `emit` each time the batch fills.
+    fn push_group(
+        &mut self,
+        label: TaggedEdgeLabelId,
+        other: NodeId,
+        group: &Group,
+        emit: &mut impl FnMut(&mut Self),
+    ) {
+        let mut rank = 0;
+        while rank < group.len() {
+            let room = u32::try_from(BATCH_EDGES - self.edges.len()).unwrap_or(u32::MAX);
+            let end = group.len().min(rank.saturating_add(room));
+            self.edges
+                .extend((rank..end).map(|rank| edge_of(label, other, rank, &[])));
+            self.inline_property_bytes
+                .extend_from_slice(group.values_of(rank..end));
+            if self.edges.len() == BATCH_EDGES {
+                emit(self);
+            }
+            rank = end;
+        }
+    }
 }
 
 /// One batch of edges and their inline values in one bucket.
@@ -163,20 +187,33 @@ where
                 scratch.clear();
             }
         };
-        each_edge::<()>(
-            graph,
-            node(vertex_id),
-            bucket,
-            edge_order,
-            |other, rank, value| {
-                scratch.edges.push(edge_of(label, other, rank, &[]));
-                super::append(&mut scratch.inline_property_bytes, value);
-                if scratch.edges.len() == BATCH_EDGES {
-                    emit(scratch);
-                }
-                ControlFlow::Continue(())
-            },
-        );
+        if edge_order == EdgeOrder::Descending {
+            each_edge::<()>(
+                graph,
+                node(vertex_id),
+                bucket,
+                edge_order,
+                |other, rank, value| {
+                    scratch.edges.push(edge_of(label, other, rank, &[]));
+                    super::append(&mut scratch.inline_property_bytes, value);
+                    if scratch.edges.len() == BATCH_EDGES {
+                        emit(scratch);
+                    }
+                    ControlFlow::Continue(())
+                },
+            );
+        } else {
+            parallel::visit_groups::<()>(
+                graph,
+                node(vertex_id),
+                bucket,
+                NodeId::new(0),
+                |other, group| {
+                    scratch.push_group(label, other, group, &mut emit);
+                    ControlFlow::Continue(())
+                },
+            );
+        }
         emit(scratch);
     });
     Ok(())
