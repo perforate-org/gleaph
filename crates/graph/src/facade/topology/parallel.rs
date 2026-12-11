@@ -50,7 +50,7 @@ impl Group {
     fn ascending(&self) -> bool {
         let shifted = self.values.get(self.width..).unwrap_or_default();
         let leading = self.values.get(..shifted.len()).unwrap_or_default();
-        if shifted == leading {
+        if same_bytes(shifted, leading) {
             return true;
         }
         self.values
@@ -85,6 +85,20 @@ impl Group {
             f(other, rank, value)?;
         }
         ControlFlow::Continue(())
+    }
+
+    /// The values, `width` bytes each, of the edges ranked `ranks`, ascending; none past the
+    /// group.
+    #[inline]
+    pub(super) fn values_of(&self, ranks: core::ops::Range<u32>) -> &[u8] {
+        let at = |rank: u32| {
+            usize::try_from(rank)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(self.width)
+        };
+        self.values
+            .get(at(ranks.start)..at(ranks.end))
+            .unwrap_or_default()
     }
 
     /// Empties the group for the next other end, keeping its buffer.
@@ -136,6 +150,20 @@ impl Group {
             .count();
         u32::try_from(below).unwrap_or(u32::MAX)
     }
+}
+
+/// Whether `a` and `b` hold the same bytes, eight at a time: `==` on byte slices calls
+/// `memcmp`, which the Internet Computer runs a byte at a time.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let ((words_a, rest_a), (words_b, rest_b)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    words_a
+        .iter()
+        .zip(words_b)
+        .all(|(x, y)| u64::from_ne_bytes(*x) == u64::from_ne_bytes(*y))
+        && rest_a.iter().zip(rest_b).all(|(x, y)| x == y)
 }
 
 /// Whether `a` is not above `b`, compared as [`<[u8]>::le`] does for slices of one length, a
