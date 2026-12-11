@@ -108,7 +108,7 @@ pub(crate) fn read_each(
                 .map_err(|error| column_error(graph, error, column, vertex, out.len()))?
             {
                 found.push(vertex);
-                values.extend_from_slice(out);
+                super::append(&mut values, out);
             }
         }
         for (vertex, value) in found.into_iter().zip(values.chunks_exact(out.len())) {
