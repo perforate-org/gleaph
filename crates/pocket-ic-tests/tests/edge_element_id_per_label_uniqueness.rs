@@ -32,7 +32,7 @@
 
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
-use gleaph_graph_kernel::federation::RouterError;
+use gleaph_graph_kernel::federation::{ENCODED_EDGE_ID_BYTES, RouterError};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, ensure_edge_label, ensure_vertex_label,
@@ -130,7 +130,7 @@ fn setup_three_label_owner() -> FederationEnv {
     env
 }
 
-/// Extract every element-id column value as 16-byte wire bytes, in row order. The
+/// Extract every element-id column value as wire bytes, in row order. The
 /// column may carry a single `GqlWireValue::Bytes` or — for group bindings — a list of
 /// such values; both forms are reduced to the leaf set.
 fn collect_edge_id_bytes(rows: &GqlWireRows, column: &str) -> Vec<Vec<u8>> {
@@ -160,7 +160,7 @@ fn collect_edge_id_bytes(rows: &GqlWireRows, column: &str) -> Vec<Vec<u8>> {
 }
 
 /// Three edges from the same owner vertex under three different labels must produce
-/// three distinct 16-byte `ELEMENT_ID(e)` values. Pre-fix, all three encoded to the
+/// three distinct `ELEMENT_ID(e)` values. Pre-fix, all three encoded to the
 /// same `(shard, owner, 0)` and produced a single 12-byte id shared across labels.
 #[test]
 fn three_labels_same_owner_slot_zero_produce_distinct_element_ids() {
@@ -178,9 +178,15 @@ fn three_labels_same_owner_slot_zero_produce_distinct_element_ids() {
         3,
         "alice has exactly three outgoing edges (one per label)"
     );
-    // Every edge id must be exactly 16 bytes (ADR 0090 layout).
+    // Every edge id has the encoded width: ADR 0090's 16 bytes plus the edge's 4-byte
+    // other end.
     for (i, b) in bytes.iter().enumerate() {
-        assert_eq!(b.len(), 16, "edge {i} id must be 16 bytes, got {}", b.len());
+        assert_eq!(
+            b.len(),
+            ENCODED_EDGE_ID_BYTES,
+            "edge {i} id must be {ENCODED_EDGE_ID_BYTES} bytes, got {}",
+            b.len()
+        );
     }
     // The three ids must be pairwise distinct. Pre-fix they all collided to the same
     // 12-byte word; post-fix each label makes a different wire id.
@@ -234,7 +240,12 @@ fn single_label_two_edges_produce_distinct_element_ids() {
     let bytes = collect_edge_id_bytes(&rows, "eid");
     assert_eq!(bytes.len(), 2, "alice has two outgoing KNOWS edges");
     for (i, b) in bytes.iter().enumerate() {
-        assert_eq!(b.len(), 16, "edge {i} id must be 16 bytes, got {}", b.len());
+        assert_eq!(
+            b.len(),
+            ENCODED_EDGE_ID_BYTES,
+            "edge {i} id must be {ENCODED_EDGE_ID_BYTES} bytes, got {}",
+            b.len()
+        );
     }
     let mut sorted = bytes.clone();
     sorted.sort();
