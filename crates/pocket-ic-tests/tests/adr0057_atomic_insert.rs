@@ -23,11 +23,11 @@ use gleaph_graph_kernel::plan_exec::MutationLifecyclePhase;
 use gleaph_pocket_ic_tests::CanisterWasm;
 use gleaph_pocket_ic_tests::{
     FederationEnv, arm_graph_ordered_response_loss, arm_router_fault, atomic_insert_as_admin,
-    atomic_insert_status_as_admin, e2e_insert_vertex, e2e_reverse_resolved_edge_property,
-    ensure_edge_label, ensure_property, ensure_vertex_label, evict_graph_mutation_journal,
-    federation_graph_element_id_encoding_key_bytes, gql_mutate_as_admin, gql_query_as_admin,
-    graph_ordered_dispatch_state, install_single_shard_federation, run_router_recovery_timer,
-    wasm_bytes,
+    atomic_insert_status_as_admin, e2e_insert_vertex, e2e_insert_vertex_with_label,
+    e2e_reverse_resolved_edge_property, ensure_edge_label, ensure_property, ensure_vertex_label,
+    evict_graph_mutation_journal, federation_graph_element_id_encoding_key_bytes,
+    gql_mutate_as_admin, gql_query_as_admin, graph_ordered_dispatch_state,
+    install_single_shard_federation, run_router_recovery_timer, wasm_bytes,
 };
 use gleaph_router::types::{
     AtomicInsertEdgeV1, AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertPropertyV1,
@@ -502,8 +502,11 @@ fn atomic_insert_persists_property_and_inline_values() {
     );
     let edge_label = ensure_edge_label(&env, "ROAD");
     let score = ensure_property(&env, "score");
-    let source = e2e_insert_vertex(&env, env.graph_source).global_vertex_id;
-    let target = e2e_insert_vertex(&env, env.graph_source).global_vertex_id;
+    // ROAD connects City to City, and Graph checks an edge's endpoints when it is written
+    // (ADR 0147), so both ends carry the City label.
+    let city = ensure_vertex_label(&env, "City").raw();
+    let source = e2e_insert_vertex_with_label(&env, env.graph_source, city).global_vertex_id;
+    let target = e2e_insert_vertex_with_label(&env, env.graph_source, city).global_vertex_id;
     let key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(&env));
     let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
         mutation_request: gleaph_pocket_ic_tests::named_request("adr0049-property-inline"),
