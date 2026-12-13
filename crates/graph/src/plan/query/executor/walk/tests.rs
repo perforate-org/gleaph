@@ -1,0 +1,275 @@
+//! A walk across two shards, each shard on its own thread (the store is thread-local).
+
+use std::sync::mpsc;
+use std::thread;
+
+use gleaph_graph_kernel::federation::GlobalVertexId;
+use gleaph_graph_kernel::name_index::PropertyIndex;
+use gleaph_graph_kernel::plan_exec::{ResolvedProperty, ResolvedPropertyTable};
+use gleaph_graph_kernel::walk_wire::{WalkExitV1, WalkResumeV1, WalkRowsV1};
+
+use super::super::test_support::*;
+use crate::facade::RemoteEdgeEnds;
+use crate::plan::query::{execute_plan_query_bindings_with_outcome, exits_to_wire, rows_from_wire};
+use crate::plan::seed_anchor::SeededPlan;
+
+type Job = Box<dyn FnOnce(&GraphStore) + Send>;
+
+/// One shard of the graph, its store living on a thread of its own.
+struct Shard {
+    jobs: mpsc::Sender<Job>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Shard {
+    fn new(shard: u32) -> Self {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let thread = thread::spawn(move || {
+            let store = GraphStore::new();
+            configure_test_federation_on(&store, ShardId::new(shard));
+            for job in inbox {
+                job(&store);
+            }
+        });
+        Self {
+            jobs,
+            thread: Some(thread),
+        }
+    }
+
+    fn run<R: Send + 'static>(&self, job: impl FnOnce(&GraphStore) -> R + Send + 'static) -> R {
+        let (reply, answer) = mpsc::channel();
+        self.jobs
+            .send(Box::new(move |store| {
+                let _ = reply.send(job(store));
+            }))
+            .expect("shard thread alive");
+        answer.recv().expect("shard answered")
+    }
+}
+
+impl Drop for Shard {
+    fn drop(&mut self) {
+        let (jobs, _) = mpsc::channel();
+        drop(std::mem::replace(&mut self.jobs, jobs));
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn execution() -> GqlExecutionContext {
+    let properties = ["name", "age"]
+        .into_iter()
+        .map(|name| ResolvedProperty {
+            name: name.into(),
+            id: crate::test_labels::property_id_for_name(name),
+        })
+        .collect();
+    GqlExecutionContext {
+        resolved_properties: Some(
+            PropertyIndex::try_from(ResolvedPropertyTable { properties }).expect("table"),
+        ),
+        ..GqlExecutionContext::default()
+    }
+}
+
+/// What one shard makes of `query`: its rows as values, and the rows it hands on.
+fn run_query(
+    store: &GraphStore,
+    query: &str,
+    resume: Option<WalkRowsV1>,
+) -> (Vec<BTreeMap<String, Value>>, Vec<WalkExitV1>) {
+    let plan = plan_gql(query);
+    let execution = execution();
+    let start = match resume {
+        Some(rows) => {
+            let (at, rows) = rows_from_wire(store, &execution, &plan, rows).expect("rows decode");
+            SeededPlan::resumed(plan.ops(), at, rows).expect("resume point")
+        }
+        None => SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(&plan)])
+            .walking(plan.ops()),
+    };
+    let outcome = pollster::block_on(execute_plan_query_bindings_with_outcome(
+        store,
+        start,
+        &params(),
+        None,
+        execution.clone(),
+    ))
+    .expect("walk");
+    let rows = crate::plan::materialize_plan_rows(
+        store,
+        &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+        execution.element_names(),
+        &outcome.rows,
+    )
+    .expect("materialize");
+    (rows, exits_to_wire(outcome.walk_exits).expect("exits"))
+}
+
+fn insert_person(store: &GraphStore, name: &str, age: i64) -> GlobalVertexId {
+    let vertex = store
+        .insert_vertex_named(
+            ["Person"],
+            [
+                ("name", Value::Text(name.into())),
+                ("age", Value::Int64(age)),
+            ],
+        )
+        .expect("vertex");
+    store.global_vertex_id(vertex).expect("global id")
+}
+
+/// A directed edge between vertices of two shards: its home copy and its mirror.
+fn link(from: &Shard, to: &Shard, source: GlobalVertexId, target: GlobalVertexId) {
+    let write =
+        move |store: &GraphStore,
+              ends: fn(&GraphStore, GlobalVertexId, GlobalVertexId) -> RemoteEdgeEnds| {
+            store
+                .insert_remote_edge(ends(store, source, target), None, &[], Vec::new(), 0.into())
+                .expect("remote edge");
+        };
+    from.run(move |store| {
+        write(store, |store, source, target| RemoteEdgeEnds::Outgoing {
+            source: store.resolve_local_vertex(source).expect("local source"),
+            target,
+        });
+    });
+    to.run(move |store| {
+        write(store, |store, source, target| RemoteEdgeEnds::Incoming {
+            source,
+            target: store.resolve_local_vertex(target).expect("local target"),
+        });
+    });
+}
+
+fn text(row: &BTreeMap<String, Value>, column: &str) -> String {
+    match row.get(column) {
+        Some(Value::Text(text)) => text.clone(),
+        other => panic!("expected text in {column}, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hop_onto_another_shard_finishes_there_with_what_the_row_carries() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let (bob, carl) = away.run(|store| {
+        (
+            insert_person(store, "bob", 5),
+            insert_person(store, "carl", 1),
+        )
+    });
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    link(&home, &away, ann, carl);
+    let query = "MATCH (a)-[e]->(b) WHERE b.age > 3 RETURN a.name AS an, b.name AS bn";
+
+    let (rows, exits) = home.run(move |store| run_query(store, query, None));
+    assert!(rows.is_empty(), "both destinations live on the other shard");
+    assert_eq!(exits.len(), 1);
+    assert_eq!(exits[0].shard_id, ShardId::new(1));
+    assert!(matches!(
+        exits[0].rows.resume,
+        WalkResumeV1::FinishingHop(_)
+    ));
+    assert_eq!(
+        exits[0].rows.rows.len(),
+        2,
+        "the destination filter runs where it lives"
+    );
+
+    let resume = exits[0].rows.clone();
+    let (rows, exits) = away.run(move |store| run_query(store, query, Some(resume)));
+    assert!(exits.is_empty());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        text(&rows[0], "an"),
+        "ann",
+        "the carried vertex reads its own property"
+    );
+    assert_eq!(text(&rows[0], "bn"), "bob");
+}
+
+#[test]
+fn a_walk_that_returns_home_reads_its_vertices_in_place() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let (ann, dora) = home.run(|store| {
+        (
+            insert_person(store, "ann", 30),
+            insert_person(store, "dora", 40),
+        )
+    });
+    link(&home, &away, ann, bob);
+    link(&away, &home, bob, dora);
+    let query = "MATCH (a)-[e]->(b)-[f]->(c) RETURN a.name AS an, b.name AS bn, c.name AS cn";
+
+    let (rows, exits) = home.run(move |store| run_query(store, query, None));
+    assert!(rows.is_empty());
+    assert_eq!(exits.len(), 1);
+    let resume = exits[0].rows.clone();
+
+    let (rows, exits) = away.run(move |store| run_query(store, query, Some(resume)));
+    assert!(rows.is_empty(), "the second hop lands back home");
+    assert_eq!(exits.len(), 1);
+    assert_eq!(exits[0].shard_id, ShardId::new(0));
+    let resume = exits[0].rows.clone();
+
+    let (rows, exits) = home.run(move |store| run_query(store, query, Some(resume)));
+    assert!(exits.is_empty());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(text(&rows[0], "an"), "ann");
+    assert_eq!(text(&rows[0], "bn"), "bob");
+    assert_eq!(text(&rows[0], "cn"), "dora");
+}
+
+#[test]
+fn an_expand_from_a_carried_vertex_goes_back_to_its_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    home.run(move |store| {
+        let dora = insert_person(store, "dora", 40);
+        let ann = store.resolve_local_vertex(ann).expect("ann");
+        let dora = store.resolve_local_vertex(dora).expect("dora");
+        store
+            .insert_directed_edge_named(ann, dora, None::<&str>, Vec::<(&str, Value)>::new())
+            .expect("local edge");
+    });
+    // Both hops start at `a`: whichever end the plan starts from, the hop from `a` runs where `a`
+    // lives.
+    let query = "MATCH (b)<-[e]-(a)-[f]->(c) WHERE b.age < 10 RETURN b.name AS bn, c.name AS cn";
+
+    // The Router runs the plan on every shard and follows each shard's exits.
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut pending = Vec::new();
+    for shard in [&home, &away] {
+        let (rows, exits) = shard.run(move |store| run_query(store, query, None));
+        found.extend(rows.iter().map(|row| (text(row, "bn"), text(row, "cn"))));
+        pending.extend(exits);
+    }
+    let mut rounds = 0;
+    while let Some(exit) = pending.pop() {
+        rounds += 1;
+        assert!(rounds < 8, "a walk ends");
+        let shard = if exit.shard_id == ShardId::new(0) {
+            &home
+        } else {
+            &away
+        };
+        let resume = exit.rows.clone();
+        let (rows, exits) = shard.run(move |store| run_query(store, query, Some(resume)));
+        found.extend(rows.iter().map(|row| (text(row, "bn"), text(row, "cn"))));
+        pending.extend(exits);
+    }
+    assert!(found.iter().all(|(b, _)| b == "bob"), "{found:?}");
+    assert!(
+        found.contains(&("bob".to_owned(), "dora".to_owned())),
+        "the second hop ran at `a`'s shard: {found:?}"
+    );
+}

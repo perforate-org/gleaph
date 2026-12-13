@@ -51,11 +51,12 @@ impl Hash for Edge {
 }
 
 impl Edge {
-    /// The neighbor's local id.
+    /// The neighbor's node in this shard's graph: the vertex itself, or the proxy standing for a
+    /// vertex of another shard (ADR 0161).
     #[inline]
     #[must_use]
     pub fn neighbor_vid(&self) -> VertexId {
-        self.target.local_id()
+        self.target.node_id()
     }
 
     /// The edge's stored inline property bytes.

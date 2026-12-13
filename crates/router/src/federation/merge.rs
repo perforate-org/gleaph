@@ -87,6 +87,7 @@ pub fn empty_execute_plan_result() -> ExecutePlanResult {
         hot_forward_vertices: LocalVertexIds::new(),
         search_chain_receipt: None,
         next_page: None,
+        walk_exits_blob: None,
     }
 }
 
@@ -147,6 +148,7 @@ mod tests {
                     chain_survivors: 1,
                 }]),
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -164,6 +166,7 @@ mod tests {
                     chain_survivors: 2,
                 }]),
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -197,6 +200,7 @@ mod tests {
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
             next_page: None,
+            walk_exits_blob: None,
         };
         let between = gleaph_message_sizing::MAX_REPLICATED_REPLY_BYTES + 64 * 1024;
 
@@ -262,6 +266,7 @@ mod tests {
                 hot_forward_vertices: vec![1.into()].into(),
                 search_chain_receipt: None,
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -275,6 +280,7 @@ mod tests {
                 hot_forward_vertices: vec![2.into(), 3.into()].into(),
                 search_chain_receipt: None,
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -332,6 +338,7 @@ mod tests {
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::Aggregate(spec.clone()),
             ReplyExecution::NonReplicated,
@@ -345,6 +352,7 @@ mod tests {
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::Aggregate(spec),
             ReplyExecution::NonReplicated,

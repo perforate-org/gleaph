@@ -10,7 +10,7 @@ use leaph_gql::types::EdgeDirection;
 use super::candidates::{expand_candidates_for_expand_op_into, expand_vector_dst_only_rows_into};
 use super::label_expr::edge_binding_matches_label_expr;
 use super::predicates::PreparedEdgeInlineVectorThreshold;
-use super::{ExpandDst, build_expanded_row, expand_accepts_remote_dst};
+use super::{ExpandDst, ForeignDsts, build_expanded_row, expand_accepts_remote_dst};
 use crate::federation::{TraversalExpandSource, resolve_traversal_expand_source};
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::ExecuteCtx;
@@ -27,6 +27,7 @@ pub(crate) async fn execute_expand(
     ctx: &ExecuteCtx<'_>,
     rows: Vec<PlanRow>,
     dst_filter: &[Expr],
+    mut foreign: ForeignDsts<'_>,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
     let ExpandCommon {
         src,
@@ -145,6 +146,25 @@ pub(crate) async fn execute_expand(
                         {
                             continue;
                         }
+                    } else if let ForeignDsts::HandOff(arrived) = &mut foreign {
+                        // The destination's filter and projection run where it lives.
+                        let expanded = build_expanded_row(
+                            None,
+                            super::RowBuildContext {
+                                store,
+                                execution,
+                                row: &row,
+                                edge_key: edge_key.as_deref(),
+                                hop_aux_key,
+                                dst_key: dst_key.as_str(),
+                                edge_property_projection,
+                                dst_property_projection: None,
+                            },
+                            edge_dst,
+                            edge_binding,
+                        )?;
+                        arrived.extend(expanded);
+                        continue;
                     } else if !expand_accepts_remote_dst(
                         dst_only_prefilter,
                         dst_property_projection,

@@ -17,7 +17,7 @@ use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
 use super::context::ExecuteCtx;
 use super::distinct_edges::binds_distinct_edges;
-use super::expand::{execute_expand, execute_var_len_expand};
+use super::expand::{ForeignDsts, execute_expand, execute_var_len_expand};
 use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
 use super::path::execute_shortest_path;
@@ -705,7 +705,7 @@ pub(crate) fn execute_ops_from<'a>(
                         execute_var_len_expand(op, ctx, rows, &[]).await?
                     } else {
                         ensure_simple_expand(var_len)?;
-                        execute_expand(op, ctx, rows, &[]).await?
+                        execute_expand(op, ctx, rows, &[], ForeignDsts::Here).await?
                     }
                 }
                 PlanOp::ExpandFilter {
@@ -718,7 +718,7 @@ pub(crate) fn execute_ops_from<'a>(
                         execute_var_len_expand(op, ctx, rows, dst_filter).await?
                     } else {
                         ensure_simple_expand(var_len)?;
-                        execute_expand(op, ctx, rows, dst_filter).await?
+                        execute_expand(op, ctx, rows, dst_filter, ForeignDsts::Here).await?
                     }
                 }
                 PlanOp::ShortestPath { .. } => {

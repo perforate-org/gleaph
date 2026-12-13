@@ -89,6 +89,14 @@ impl VertexRef {
         VertexId::from(self.0 & PAYLOAD_MASK)
     }
 
+    /// The node this reference names in the shard's own graph, local or remote: a remote target's
+    /// payload is the proxy node standing for it (ADR 0161).
+    #[inline]
+    #[must_use]
+    pub const fn node_id(self) -> VertexId {
+        VertexId::from_le_bytes((self.0 & PAYLOAD_MASK).to_le_bytes())
+    }
+
     /// Returns the shard-local remote vertex id when this is a remote target.
     #[inline]
     #[must_use]

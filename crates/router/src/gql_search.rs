@@ -3487,6 +3487,7 @@ pub(crate) async fn dispatch_search_read_plan(
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
                 page: None,
+                walk_resume_blob: None,
             },
         )
         .await

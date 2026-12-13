@@ -439,6 +439,8 @@ struct TransactionBlockRun {
     search_chain_receipt: Option<SearchChainReceiptRecord>,
     /// Where a paged read's page ended (ADR 0158).
     next_page: Option<crate::gql_execution_context::ScanPosition>,
+    /// Rows whose walk went on to other shards (ADR 0162).
+    walk_exits: Vec<crate::plan::query::WalkExit>,
 }
 
 /// How the scalar mutation journal participates in one plan execution.
@@ -492,6 +494,8 @@ pub struct WirePlanRunResult {
     pub search_chain_receipt: Option<SearchChainReceiptRecord>,
     /// Where a paged read's page ended when it filled its `LIMIT` (ADR 0158); `None` otherwise.
     pub next_page: Option<crate::gql_execution_context::ScanPosition>,
+    /// Rows whose walk went on to other shards, one entry per shard and resume point (ADR 0162).
+    pub walk_exits: Vec<gleaph_graph_kernel::walk_wire::WalkExitV1>,
 }
 
 fn merge_hot_forward_vertices(target: &mut Vec<u32>, source: &[VertexId]) {
@@ -868,6 +872,7 @@ async fn run_transaction_block_inner(
         hot_forward_vertices,
         search_chain_receipt: None,
         next_page: None,
+        walk_exits: Vec::new(),
     })
 }
 
@@ -1340,6 +1345,18 @@ pub struct WirePlanRun<'a> {
     pub seeds: Option<SeedBindingsWire>,
     /// Router-assigned mutation id for journaling and replay; `None` for reads.
     pub mutation_id: Option<MutationId>,
+    /// Whether a read may hand rows to other shards, or picks up rows another shard handed it
+    /// (ADR 0162); `None` keeps every row on this shard.
+    pub walk: Option<WireWalk>,
+}
+
+/// How a one-plan read takes part in a walk across shards (ADR 0162).
+#[derive(Clone, Debug)]
+pub enum WireWalk {
+    /// Run the plan from its start, handing rows on when their walk reaches another shard.
+    Across,
+    /// Run the plan from where another shard's walk stopped these rows.
+    Resume(gleaph_graph_kernel::walk_wire::WalkRowsV1),
 }
 
 async fn run_wire_plans_inner(
@@ -1356,6 +1373,7 @@ async fn run_wire_plans_inner(
         execution,
         seeds,
         mutation_id,
+        mut walk,
     } = run;
     crate::plan_wire_guard::validate_wire_plan_execution(
         match mode {
@@ -1397,6 +1415,13 @@ async fn run_wire_plans_inner(
     // multi-plan bundles; each plan execution owns exactly one receipt slot).
     let mut search_chain_receipt = None;
     let mut next_page = None;
+    let mut walk_exits = Vec::new();
+    let resumes = matches!(walk, Some(WireWalk::Resume(_)));
+    if walk.is_some() && (plans.len() != 1 || requires_write_path || (resumes && seeds.is_some())) {
+        return Err(GqlRunError::Plan(
+            "a walk across shards runs one read plan, and resumed rows replace its seeds".into(),
+        ));
+    }
     // ADR 0030: the mutation-wide `Release` `effect_ordinal` cursor, carried across every
     // canonical segment so a multi-statement DELETE/REMOVE never re-mints an `EffectId`. Starts past
     // the mutation's `Acquire` ordinals (which occupy `0..unique_claims.len()`).
@@ -1549,10 +1574,23 @@ async fn run_wire_plans_inner(
             } else {
                 skip_index && !seed_rows.is_empty()
             };
-            let start = if use_seeds {
-                SeededPlan::router_seed(plan.ops(), std::mem::take(&mut seed_rows))
-            } else {
-                SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(plan)])
+            let start = match walk.take() {
+                Some(WireWalk::Resume(rows)) => {
+                    let (resume, rows) =
+                        crate::plan::query::rows_from_wire(store, &execution, plan, rows)?;
+                    SeededPlan::resumed(plan.ops(), resume, rows)?
+                }
+                across => {
+                    let start = if use_seeds {
+                        SeededPlan::router_seed(plan.ops(), std::mem::take(&mut seed_rows))
+                    } else {
+                        SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(plan)])
+                    };
+                    match across {
+                        Some(_) => start.walking(plan.ops()),
+                        None => start,
+                    }
+                }
             };
             match materialize {
                 TransactionReadMaterialize::Full => {
@@ -1576,6 +1614,7 @@ async fn run_wire_plans_inner(
                     };
                     search_chain_receipt = outcome.search_chain_receipt;
                     next_page = outcome.next_page;
+                    walk_exits = outcome.walk_exits;
                 }
                 TransactionReadMaterialize::LastReadRowCountOnly => {
                     let outcome = execute_plan_query_bindings_with_outcome(
@@ -1589,6 +1628,7 @@ async fn run_wire_plans_inner(
                     last_read_row_count = outcome.rows.len();
                     search_chain_receipt = outcome.search_chain_receipt;
                     next_page = outcome.next_page;
+                    walk_exits = outcome.walk_exits;
                 }
                 TransactionReadMaterialize::LastReadBindingsOnly => {
                     let outcome = execute_plan_query_bindings_with_outcome(
@@ -1603,6 +1643,7 @@ async fn run_wire_plans_inner(
                     last_read_plan_rows = outcome.rows;
                     search_chain_receipt = outcome.search_chain_receipt;
                     next_page = outcome.next_page;
+                    walk_exits = outcome.walk_exits;
                 }
             }
         }
@@ -1617,6 +1658,7 @@ async fn run_wire_plans_inner(
         hot_forward_vertices,
         search_chain_receipt,
         next_page,
+        walk_exits,
     })
 }
 
@@ -1643,6 +1685,7 @@ fn replay_wire_plan(
         emitted_delta_last_seq: journal.emitted_delta_last_seq(),
         search_chain_receipt: None,
         next_page: None,
+        walk_exits: Vec::new(),
     })
 }
 
@@ -1661,6 +1704,7 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
         execution,
         seeds,
         mutation_id,
+        walk,
     } = run;
     use std::ops::ControlFlow;
     let replay_id = mutation_id.filter(|_| journal.checks_replay());
@@ -1691,6 +1735,7 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
                     execution,
                     seeds,
                     mutation_id,
+                    walk,
                 },
                 plans,
                 bundle_requires_write,
@@ -1771,6 +1816,7 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
                 emitted_delta_last_seq: run.emitted_delta_last_seq,
                 search_chain_receipt: run.search_chain_receipt,
                 next_page: run.next_page,
+                walk_exits: crate::plan::query::exits_to_wire(run.walk_exits)?,
             })
         };
     let result = if mode == GqlCanisterExecutionMode::Update {
@@ -1817,6 +1863,7 @@ pub async fn run_wire_plan_last_read_row_count(
         execution,
         seeds,
         mutation_id,
+        walk,
     } = run;
     bench_scope!("canonical_plan_decode", _scope_plan_decode);
     let cached_bundle = crate::index::plan_cache::decode_plan_bundle_cached(plan_blob)
@@ -1831,6 +1878,7 @@ pub async fn run_wire_plan_last_read_row_count(
             execution,
             seeds,
             mutation_id,
+            walk,
         },
         &cached_bundle.plans,
         cached_bundle.requires_write_path,
@@ -1954,6 +2002,7 @@ mod tests {
                 execution: execution.clone(),
                 seeds: None,
                 mutation_id: Some(42.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -1985,6 +2034,7 @@ mod tests {
                 execution,
                 seeds: None,
                 mutation_id: Some(42.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -2103,6 +2153,7 @@ mod tests {
                     execution: GqlExecutionContext::default(),
                     seeds: None,
                     mutation_id: Some(id),
+                    walk: None,
                 },
                 &blobs[usize::from(with_prefix)]
             ));
@@ -2672,6 +2723,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3730,6 +3782,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(42.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3765,6 +3818,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(42.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3808,6 +3862,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(701.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3833,6 +3888,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(701.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3870,6 +3926,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(702.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -3914,6 +3971,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(910.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -4021,6 +4079,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4091,6 +4150,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4181,6 +4241,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4295,6 +4356,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4411,6 +4473,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4467,6 +4530,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -4499,6 +4563,7 @@ mod tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: None,
+                walk: None,
             },
             &blob,
         ))
@@ -5138,6 +5203,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: None,
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ));
@@ -5220,6 +5286,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ));
@@ -5323,6 +5390,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ));
@@ -5412,6 +5480,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -5507,6 +5576,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -5593,6 +5663,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -5686,6 +5757,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))
@@ -5807,6 +5879,7 @@ mod wave_4_regression_tests {
                 execution: GqlExecutionContext::default(),
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             &blob,
         ))

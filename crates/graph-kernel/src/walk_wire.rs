@@ -1,0 +1,165 @@
+//! Rows of a read walk that crossed to another shard (ADR 0162).
+//!
+//! A Graph shard stops a row whose pattern walk reaches a vertex of another shard and returns it
+//! in `ExecutePlanResult.walk_exits_blob`; the Router sends those rows to the shard they reached in
+//! `ExecutePlanArgs.walk_resume_blob`, which runs the rest of the same plan over them. Both blobs
+//! are Candid of the types here, so a call that crosses no shard pays nothing for them.
+
+use candid::{CandidType, Decode, Encode};
+use serde::{Deserialize, Serialize};
+
+use crate::entry::{PropertyId, VertexLabelId};
+use crate::federation::{GlobalVertexId, ShardId};
+use crate::plan_exec::CanonicalGqlValueBytesV1;
+
+/// Where in the plan the receiving shard picks the rows up, by operator index.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, CandidType, Serialize, Deserialize,
+)]
+pub enum WalkResumeV1 {
+    /// Run the plan from this operator: an expand whose source vertex lives on the receiver.
+    Before(u32),
+    /// This expand reached a vertex of the receiver: finish the hop there (the destination's
+    /// filter) and run the plan from the next operator.
+    FinishingHop(u32),
+}
+
+impl WalkResumeV1 {
+    /// The operator index the point names.
+    #[must_use]
+    pub const fn op(self) -> u32 {
+        match self {
+            Self::Before(op) | Self::FinishingHop(op) => op,
+        }
+    }
+}
+
+/// An element of the sending shard, as much of it as the rest of the plan can read.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct CarriedElementV1 {
+    /// The vertex it is, when it is a vertex.
+    pub vertex: Option<GlobalVertexId>,
+    /// `ELEMENT_ID` of the element, as GQL value bytes.
+    pub element_id: CanonicalGqlValueBytesV1,
+    /// The vertex's labels (empty for an edge).
+    pub labels: Vec<VertexLabelId>,
+    /// The values of the properties the plan names, read where the element lives.
+    pub properties: Vec<CarriedPropertyV1>,
+    /// The element as the query returns it, as GQL value bytes.
+    pub value: CanonicalGqlValueBytesV1,
+}
+
+/// One property of a [`CarriedElementV1`].
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct CarriedPropertyV1 {
+    pub property: PropertyId,
+    pub value: CanonicalGqlValueBytesV1,
+}
+
+/// What a variable of a carried row is bound to.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum CarriedBindingV1 {
+    /// A vertex the walk has not read: the receiver's own, or a third shard's.
+    Vertex(GlobalVertexId),
+    /// An element the sender read for the receiver.
+    Element(CarriedElementV1),
+    /// A computed value, as GQL value bytes.
+    Value(CanonicalGqlValueBytesV1),
+}
+
+/// One variable of a carried row.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct CarriedVariableV1 {
+    pub variable: String,
+    pub binding: CarriedBindingV1,
+}
+
+/// Rows that resume the plan at one point on one shard.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct WalkRowsV1 {
+    pub resume: WalkResumeV1,
+    pub rows: Vec<Vec<CarriedVariableV1>>,
+}
+
+/// Rows a shard hands to another shard.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct WalkExitV1 {
+    pub shard_id: ShardId,
+    pub rows: WalkRowsV1,
+}
+
+/// The `walk_resume_blob` bytes of `rows`.
+///
+/// # Errors
+///
+/// Returns the Candid encoder's message.
+pub fn encode_walk_rows(rows: &WalkRowsV1) -> Result<Vec<u8>, String> {
+    Encode!(rows).map_err(|error| format!("walk rows encode: {error}"))
+}
+
+/// The rows of a `walk_resume_blob`.
+///
+/// # Errors
+///
+/// Returns the Candid decoder's message.
+pub fn decode_walk_rows(bytes: &[u8]) -> Result<WalkRowsV1, String> {
+    Decode!(bytes, WalkRowsV1).map_err(|error| format!("walk rows decode: {error}"))
+}
+
+/// The `walk_exits_blob` bytes of `exits`.
+///
+/// # Errors
+///
+/// Returns the Candid encoder's message.
+pub fn encode_walk_exits(exits: &Vec<WalkExitV1>) -> Result<Vec<u8>, String> {
+    Encode!(exits).map_err(|error| format!("walk exits encode: {error}"))
+}
+
+/// The exits of a `walk_exits_blob`.
+///
+/// # Errors
+///
+/// Returns the Candid decoder's message.
+pub fn decode_walk_exits(bytes: &[u8]) -> Result<Vec<WalkExitV1>, String> {
+    Decode!(bytes, Vec<WalkExitV1>).map_err(|error| format!("walk exits decode: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::federation::LocalVertexId;
+
+    #[test]
+    fn walk_exits_round_trip() {
+        let vertex = GlobalVertexId::new(ShardId::new(2), LocalVertexId::new(9));
+        let exits = vec![WalkExitV1 {
+            shard_id: ShardId::new(2),
+            rows: WalkRowsV1 {
+                resume: WalkResumeV1::FinishingHop(3),
+                rows: vec![vec![
+                    CarriedVariableV1 {
+                        variable: "b".into(),
+                        binding: CarriedBindingV1::Vertex(vertex),
+                    },
+                    CarriedVariableV1 {
+                        variable: "a".into(),
+                        binding: CarriedBindingV1::Element(CarriedElementV1 {
+                            vertex: None,
+                            element_id: vec![1],
+                            labels: vec![VertexLabelId::from_raw(4)],
+                            properties: vec![CarriedPropertyV1 {
+                                property: PropertyId::from_raw(5),
+                                value: vec![0],
+                            }],
+                            value: vec![0],
+                        }),
+                    },
+                ]],
+            },
+        }];
+        let bytes = encode_walk_exits(&exits).expect("encode");
+        assert_eq!(decode_walk_exits(&bytes).expect("decode"), exits);
+        let rows = encode_walk_rows(&exits[0].rows).expect("encode rows");
+        assert_eq!(decode_walk_rows(&rows).expect("decode rows"), exits[0].rows);
+    }
+}

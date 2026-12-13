@@ -1346,6 +1346,7 @@ async fn execute_plan_batch_internal(
                     hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                     search_chain_receipt: None,
                     next_page: None,
+                    walk_exits_blob: None,
                 }));
                 continue;
             }
@@ -1561,6 +1562,7 @@ fn replay_plan_batch(
                     hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                     search_chain_receipt: None,
                     next_page: None,
+                    walk_exits_blob: None,
                 })
             })
             .collect(),
@@ -1751,9 +1753,30 @@ async fn execute_plan_impl(
         &format!("decode hits={hits} misses={misses}"),
         _phase_t1.saturating_sub(_phase_t0),
     );
+    // ADR 0162: rows another shard's walk handed here resume mid-plan; a read from the start may
+    // hand rows on only when this shard has edges to other shards' vertices.
+    let walk = match args.walk_resume_blob {
+        Some(blob) => Some(crate::gql_run::WireWalk::Resume(
+            gleaph_graph_kernel::walk_wire::decode_walk_rows(&blob)?,
+        )),
+        None if args.mode == GqlExecutionMode::Query
+            && page.is_none()
+            && plans.len() == 1
+            && store.federation_routing().is_some()
+            && crate::facade::topology::proxy::count() > 0 =>
+        {
+            Some(crate::gql_run::WireWalk::Across)
+        }
+        None => None,
+    };
     // A label page scans this shard's own label postings (ADR 0123) instead of Router seeds, and
     // its leading op must be that scan, so it needs none; an index page is seeded (ADR 0158).
-    if page.is_none() || seeds.is_some() {
+    // Resumed rows stand for the whole prefix they already ran.
+    let resumes = matches!(walk, Some(crate::gql_run::WireWalk::Resume(_)));
+    if resumes && seeds.is_some() {
+        return Err("resumed walk rows replace the plan's seeds".into());
+    }
+    if !resumes && (page.is_none() || seeds.is_some()) {
         ensure_federated_seeds_for_index_anchors(
             seeds.as_ref(),
             store.federation_routing().is_some(),
@@ -1805,6 +1828,7 @@ async fn execute_plan_impl(
             },
             seeds,
             mutation_id: args.mutation_id,
+            walk,
         },
         plans,
         bundle_requires_write,
@@ -1853,6 +1877,13 @@ async fn execute_plan_impl(
             )
             .encode(&page_key)
         }),
+        walk_exits_blob: if run.walk_exits.is_empty() {
+            None
+        } else {
+            Some(gleaph_graph_kernel::walk_wire::encode_walk_exits(
+                &run.walk_exits,
+            )?)
+        },
     };
     let emitted_delta_first_seq = run.emitted_delta_first_seq;
     let emitted_delta_last_seq = run.emitted_delta_last_seq;
@@ -3354,6 +3385,7 @@ mod tests {
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
             next_page: None,
+            walk_exits_blob: None,
         };
         let mut low = 0usize;
         let mut high = limit;
@@ -4282,6 +4314,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
 
         let first = pollster::block_on(execute_plan_update(args.clone())).expect("first update");
@@ -4398,6 +4431,7 @@ mod tests {
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
                 page: None,
+                walk_resume_blob: None,
             };
             let first = pollster::block_on(execute_plan_update(args.clone())).expect(case);
             assert_eq!(first.row_count, expected, "{case}");
@@ -4465,6 +4499,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
         let request = ExecutePlanBatchArgs {
             operations: vec![args.clone(), args],
@@ -4560,6 +4595,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4622,6 +4658,7 @@ mod tests {
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
                 page: None,
+                walk_resume_blob: None,
             };
 
             let result =
@@ -4694,6 +4731,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4747,6 +4785,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("missing seeds");
@@ -4786,6 +4825,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("shard mismatch");

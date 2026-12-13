@@ -202,6 +202,14 @@ impl PropertyIndex {
             .get(id)
             .map(|property| property.name.as_str())
     }
+
+    /// Every resolved property as `(id, name)`, in id order.
+    pub fn iter(&self) -> impl Iterator<Item = (PropertyId, &str)> {
+        self.properties
+            .by_id
+            .iter()
+            .map(|property| (property.id, property.name.as_str()))
+    }
 }
 
 /// The vertex and edge labels the Router resolved for one call, looked up by id or by name in

@@ -1,4 +1,5 @@
 mod bindings;
+mod carried;
 mod context;
 mod distinct_edges;
 mod eval;
@@ -10,10 +11,12 @@ mod path;
 mod scan;
 mod search_chain;
 mod set_operation;
+mod walk;
 mod wcoj;
 
 pub(crate) use super::sort_keys::compare_sort_keys;
 pub use bindings::EdgeBinding;
+pub use carried::CarriedElement;
 pub use eval::ElementNames;
 pub(crate) use eval::{
     VertexProperties, binding_to_value, binding_to_value_with, eval_sort_expr, project_row,
@@ -133,6 +136,8 @@ pub enum PlanBinding {
     Path(PathBinding),
     /// Up to k shortest paths on one row (`SHORTEST k GROUP`).
     PathGroup(std::sync::Arc<[PathBinding]>),
+    /// A vertex or edge of another shard that the row's walk brought along (ADR 0162).
+    Carried(std::sync::Arc<CarriedElement>),
 }
 
 impl PlanBinding {
@@ -141,6 +146,7 @@ impl PlanBinding {
         match self {
             Self::Vertex(id) => Some(ExpandDst::Local(*id)),
             Self::RemoteVertex(id) => Some(ExpandDst::Remote(*id)),
+            Self::Carried(element) => element.vertex().map(ExpandDst::Remote),
             _ => None,
         }
     }
@@ -205,7 +211,11 @@ pub(crate) struct PlanBindingRunOutcome {
     pub search_chain_receipt: Option<SearchChainReceiptRecord>,
     /// Where a paged read's page ended when it filled its `LIMIT` (ADR 0158).
     pub next_page: Option<crate::gql_execution_context::ScanPosition>,
+    /// Rows whose walk went on to other shards (ADR 0162).
+    pub walk_exits: Vec<WalkExit>,
 }
+
+pub(crate) use walk::{WalkExit, exits_to_wire, rows_from_wire};
 
 /// Like [`execute_plan_query_bindings_with_initial_rows`] but also drains the ADR 0092
 /// chain-survivor receipt recorded by the `PlanOp::Search` arm.
@@ -230,6 +240,7 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
         }
         _ => &[],
     };
+    let walk_from = start.walk_from();
     let (ops, mut initial_rows) = start.into_parts();
     if let (scan::PageSource::Seeds(variable), false) = (source, arms_read.is_empty()) {
         // ADR 0158: an earlier arm's walk read the vertices that arm covers.
@@ -252,9 +263,15 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     super::arena::QueryArena::with(super::arena::QueryArena::reset);
     #[cfg(all(feature = "canbench", target_family = "wasm"))]
     let _scope = bench_scope("plan_query_execute_ops");
-    let (rows, next_page) = match page {
-        None => (execute_ops_from(&ctx, &ops, initial_rows).await?, None),
-        Some(start) => {
+    let mut walk_exits = Vec::new();
+    let (rows, next_page) = match (page, walk_from) {
+        (None, Some(from)) => {
+            let walked = walk::execute_walk(&ctx, &ops, from, initial_rows).await?;
+            walk_exits = walked.exits;
+            (walked.rows, None)
+        }
+        (None, None) => (execute_ops_from(&ctx, &ops, initial_rows).await?, None),
+        (Some(start), _) => {
             // ADR 0158: the page's prefix runs from where the previous page ended; the ops after
             // its `LIMIT` run over the page's rows as they would over any other.
             let resume = match start {
@@ -277,6 +294,7 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
         rows,
         search_chain_receipt: ctx.take_search_chain_receipt(),
         next_page,
+        walk_exits,
     })
 }
 

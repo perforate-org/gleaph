@@ -24,5 +24,6 @@ pub use executor::{
     materialize_plan_rows, materialize_plan_rows_for_schema,
 };
 pub(crate) use executor::{MutationRow, MutationRowReader};
+pub(crate) use executor::{WalkExit, exits_to_wire, rows_from_wire};
 pub use materialize::{PlanQueryBindings, hydrate_plan_rows};
 pub use row::{PlanQueryRow, PlanRow, empty_row_for_plan};

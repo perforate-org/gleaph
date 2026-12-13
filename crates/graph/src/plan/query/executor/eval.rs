@@ -13,7 +13,7 @@ use crate::plan::cypher_function::eval_cypher_function;
 #[cfg(feature = "cypher")]
 use crate::plan::expr_evaluator::truthy;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
+use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::path::GraphPathVertexId;
 use gleaph_graph_kernel::plan_exec::{ResolvedInlineSchema, ResolvedInlineStructField};
@@ -999,8 +999,14 @@ impl QueryExprEvaluator<'_> {
                 vertex_matches_label_expr(self.store, self.resolved_labels, *vertex_id, label)
             }
             Some(PlanBinding::Value(Value::Null)) => Ok(false),
+            Some(PlanBinding::Carried(element)) if element.vertex().is_some() => {
+                labels_match_expr(self.resolved_labels, label, &|label| {
+                    element.has_label(label)
+                })
+            }
             Some(
                 PlanBinding::Value(_)
+                | PlanBinding::Carried(_)
                 | PlanBinding::Edge(_)
                 | PlanBinding::EdgeGroup(_)
                 | PlanBinding::VertexGroup(_)
@@ -1048,6 +1054,9 @@ impl QueryExprEvaluator<'_> {
                     ),
                 }),
                 Some(PlanBinding::RemoteVertex(_)) => Ok(Value::Null),
+                Some(PlanBinding::Carried(element)) => Ok(self
+                    .resolved_property_id(property)
+                    .map_or(Value::Null, |property_id| element.property(property_id))),
                 None => Err(PlanQueryError::MissingBinding {
                     variable: name.clone(),
                 }),
@@ -1078,7 +1087,7 @@ impl QueryExprEvaluator<'_> {
     /// Reads one property of a single edge binding: inline decode first (fail-closed on
     /// malformed inline payloads), then the canonical sidecar store. Shared by direct edge
     /// bindings and indexed group elements so both paths decode identically.
-    fn read_edge_binding_property(
+    pub(super) fn read_edge_binding_property(
         &self,
         edge: &EdgeBinding,
         property: &str,
@@ -1192,6 +1201,7 @@ impl QueryExprEvaluator<'_> {
                     ),
                 }),
                 Some(PlanBinding::Value(Value::Null)) => Ok(Value::Null),
+                Some(PlanBinding::Carried(element)) => Ok(element.element_id().clone()),
                 Some(binding) => Err(PlanQueryError::InvalidExpressionValue {
                     expression: format!("ELEMENT_ID({name}) for {binding:?}"),
                 }),
@@ -1653,6 +1663,7 @@ pub(crate) fn binding_to_value_with(
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         PlanBinding::Value(value) => Ok(value.clone()),
+        PlanBinding::Carried(element) => Ok(element.value().clone()),
         PlanBinding::Path(pb) => Ok(path_binding_to_value(store, key, pb)),
         PlanBinding::PathGroup(paths) => Ok(Value::List(
             paths
@@ -1912,6 +1923,19 @@ fn vertex_matches_label_expr(
     vertex_id: VertexId,
     expr: &LabelExpr,
 ) -> Result<bool, PlanQueryError> {
+    labels_match_expr(resolved_labels, expr, &|label| match label {
+        Some(label_id) => store.vertex_has_label(vertex_id, label_id),
+        None => store.vertex_has_any_label(vertex_id),
+    })
+}
+
+/// Whether a vertex whose labels `has` answers for satisfies `expr`: `has(Some(label))` tells
+/// whether it carries `label`, `has(None)` whether it carries any.
+pub(super) fn labels_match_expr(
+    resolved_labels: Option<&LabelIndex>,
+    expr: &LabelExpr,
+    has: &dyn Fn(Option<VertexLabelId>) -> bool,
+) -> Result<bool, PlanQueryError> {
     match expr {
         LabelExpr::Name(name) => {
             // A present table is authoritative: a name it does not carry is unresolved, not an
@@ -1936,27 +1960,14 @@ fn vertex_matches_label_expr(
                     name: name.clone(),
                 });
             };
-            Ok(store.vertex_has_label(vertex_id, label_id))
+            Ok(has(Some(label_id)))
         }
-        LabelExpr::Wildcard => Ok(store.vertex_has_any_label(vertex_id)),
-        LabelExpr::And(left, right) => {
-            Ok(
-                vertex_matches_label_expr(store, resolved_labels, vertex_id, left)?
-                    && vertex_matches_label_expr(store, resolved_labels, vertex_id, right)?,
-            )
-        }
-        LabelExpr::Or(left, right) => {
-            Ok(
-                vertex_matches_label_expr(store, resolved_labels, vertex_id, left)?
-                    || vertex_matches_label_expr(store, resolved_labels, vertex_id, right)?,
-            )
-        }
-        LabelExpr::Not(inner) => Ok(!vertex_matches_label_expr(
-            store,
-            resolved_labels,
-            vertex_id,
-            inner,
-        )?),
+        LabelExpr::Wildcard => Ok(has(None)),
+        LabelExpr::And(left, right) => Ok(labels_match_expr(resolved_labels, left, has)?
+            && labels_match_expr(resolved_labels, right, has)?),
+        LabelExpr::Or(left, right) => Ok(labels_match_expr(resolved_labels, left, has)?
+            || labels_match_expr(resolved_labels, right, has)?),
+        LabelExpr::Not(inner) => Ok(!labels_match_expr(resolved_labels, inner, has)?),
     }
 }
 
