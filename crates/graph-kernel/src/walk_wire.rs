@@ -59,6 +59,10 @@ pub enum WalkResumeV1 {
     Writing(u32),
 }
 
+/// The one column of a [`WalkPurposeV1::MergeProbe`]'s rows: whether the `MERGE` pattern matched
+/// the read-prefix row on the probed shard (ADR 0170).
+pub const MERGE_PROBE_MATCHED: &str = "matched";
+
 /// What a walk's rows are read for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum WalkPurposeV1 {
@@ -67,6 +71,9 @@ pub enum WalkPurposeV1 {
     /// A write's read prefix (ADR 0168): nothing is written; rows that finish the prefix leave as
     /// [`WalkResumeV1::Writing`] for the shard that writes them.
     ReadBeforeWrite,
+    /// A vertex `MERGE`'s probe (ADR 0170): nothing is written; one result row per read-prefix
+    /// row, in order, saying whether the `MERGE` pattern matches it on this shard.
+    MergeProbe,
 }
 
 /// A join a walk's rows meet other shards at: the join at operator `op`, or for `depth` above

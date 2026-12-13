@@ -944,44 +944,49 @@ fn an_optional_pattern_walks_back_home_and_goes_on_after() {
     assert_eq!(text(&rows[0], "cn"), "eve");
 }
 
+/// One shard's run of a wire plan for `query`, as the Router asks for it.
+fn run_wire(
+    store: &GraphStore,
+    query: &str,
+    mode: crate::gql_run::GqlCanisterExecutionMode,
+    (seeds, mutation_id, walk): (
+        Option<gleaph_graph_kernel::plan_exec::SeedBindingsWire>,
+        Option<u64>,
+        Option<crate::gql_run::WireWalk>,
+    ),
+) -> Result<crate::gql_run::WirePlanRunResult, String> {
+    use crate::gql_run::{JournalMode, WirePlanRun};
+    let plan = plan_gql(query);
+    let params = params();
+    let journal = match mutation_id {
+        Some(_) => JournalMode::CompleteOnly,
+        None => JournalMode::Disabled,
+    };
+    pollster::block_on(crate::gql_run::run_wire_plans_last_read_row_count(
+        WirePlanRun {
+            store,
+            parameters: &params,
+            mode,
+            index: None,
+            execution: execution(),
+            seeds,
+            mutation_id: mutation_id.map(Into::into),
+            walk,
+        },
+        std::slice::from_ref(&plan),
+        true,
+        journal,
+    ))
+    .map_err(|error| error.to_string())
+}
+
 /// What the Router makes of a write whose read prefix walks across shards (ADR 0168): the prefix
 /// walked on every shard with nothing written, then each shard's rows written there.
 fn write_across(home: &Shard, away: &Shard, query: &'static str) -> Result<(), String> {
-    use crate::gql_run::{GqlCanisterExecutionMode, JournalMode, WirePlanRun, WireWalk};
-    fn run(
-        store: &GraphStore,
-        query: &str,
-        mode: GqlCanisterExecutionMode,
-        (seeds, mutation_id, walk): (
-            Option<gleaph_graph_kernel::plan_exec::SeedBindingsWire>,
-            Option<u64>,
-            Option<WireWalk>,
-        ),
-    ) -> Result<Vec<WalkExitV1>, String> {
-        let plan = plan_gql(query);
-        let params = params();
-        let journal = match mutation_id {
-            Some(_) => JournalMode::CompleteOnly,
-            None => JournalMode::Disabled,
-        };
-        pollster::block_on(crate::gql_run::run_wire_plans_last_read_row_count(
-            WirePlanRun {
-                store,
-                parameters: &params,
-                mode,
-                index: None,
-                execution: execution(),
-                seeds,
-                mutation_id: mutation_id.map(Into::into),
-                walk,
-            },
-            std::slice::from_ref(&plan),
-            true,
-            journal,
-        ))
-        .map(|run| run.walk_exits)
-        .map_err(|error| error.to_string())
-    }
+    use crate::gql_run::{GqlCanisterExecutionMode, WireWalk};
+    let run = |store: &GraphStore, query: &str, mode, args| {
+        run_wire(store, query, mode, args).map(|run| run.walk_exits)
+    };
     let shard_of = |id: ShardId| if id == ShardId::new(0) { home } else { away };
     let mut pending = Vec::new();
     for shard in [home, away] {
@@ -1251,4 +1256,125 @@ fn an_edge_into_this_shard_is_inserted_on_its_source_shard() {
             .len(),
         1
     );
+}
+
+/// What the Router makes of a vertex `MERGE` across `shards` (ADR 0170): every shard probed for
+/// the rows that match it, then each shard's share written there; the last shard is the latest.
+fn merge_across(shards: &[&Shard], query: &'static str) -> Result<(), String> {
+    use crate::gql_run::{GqlCanisterExecutionMode, WireWalk};
+    use gleaph_graph_kernel::plan_exec::{MergeShareV1, SeedBindingsWire};
+    let mut probes = Vec::new();
+    for (id, shard) in (0_u32..).zip(shards) {
+        let run = shard.run(move |store| {
+            run_wire(
+                store,
+                query,
+                GqlCanisterExecutionMode::CompositeQuery,
+                (None, None, Some(WireWalk::MergeProbe)),
+            )
+        })?;
+        let rows = gleaph_gql_ic::GqlWireRows::decode_blob(&run.rows_blob.ok_or("probe rows")?)
+            .map_err(|error| error.to_string())?;
+        let matched = rows
+            .rows
+            .iter()
+            .map(|row| {
+                row.columns.iter().any(|(name, value)| {
+                    name == gleaph_graph_kernel::walk_wire::MERGE_PROBE_MATCHED
+                        && *value == gleaph_gql_ic::GqlWireValue::Bool(true)
+                })
+            })
+            .collect();
+        probes.push((ShardId::new(id), matched));
+    }
+    // Each write is a mutation of its own: a repeated id replays the first one's journal.
+    static MUTATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
+    let mutation = MUTATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let latest = ShardId::new(u32::try_from(shards.len() - 1).expect("shards"));
+    for (shard, share) in MergeShareV1::shares(&probes, latest)? {
+        let index = usize::try_from(shard.raw()).expect("shard");
+        shards[index].run(move |store| {
+            run_wire(
+                store,
+                query,
+                GqlCanisterExecutionMode::Update,
+                (Some(SeedBindingsWire::Merging(share)), Some(mutation), None),
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// The ages of the people called `name` on `shard`, in no order.
+fn ages_named(shard: &Shard, name: &'static str) -> Vec<i64> {
+    let query: &'static str = match name {
+        "ann" => "MATCH (p:Person) WHERE p.name = 'ann' RETURN p.age AS age",
+        "bob" => "MATCH (p:Person) WHERE p.name = 'bob' RETURN p.age AS age",
+        _ => "MATCH (p:Person) WHERE p.name = 'cat' RETURN p.age AS age",
+    };
+    let (rows, _) = shard.run(move |store| run_query(store, query, None));
+    let mut ages: Vec<i64> = rows
+        .iter()
+        .map(|row| match row.get("age") {
+            Some(Value::Int64(age)) => *age,
+            other => panic!("expected an age, got {other:?}"),
+        })
+        .collect();
+    ages.sort_unstable();
+    ages
+}
+
+/// `ann` (30) on the older shard; the newer shard is empty.
+fn merge_fixture() -> (Shard, Shard) {
+    let old = Shard::new(0);
+    let latest = Shard::new(1);
+    old.run(|store| insert_person(store, "ann", 30));
+    (old, latest)
+}
+
+#[test]
+fn a_merge_matched_on_an_older_shard_updates_it_and_creates_nothing() {
+    let (old, latest) = merge_fixture();
+    merge_across(
+        &[&old, &latest],
+        "MERGE (p:Person {name: 'ann'}) ON CREATE SET p.age = 1 ON MATCH SET p.age = 31",
+    )
+    .expect("merge");
+    assert_eq!(ages_named(&old, "ann"), vec![31]);
+    assert_eq!(ages_named(&latest, "ann"), Vec::<i64>::new());
+}
+
+#[test]
+fn a_merge_no_shard_matched_creates_once_on_the_latest_shard() {
+    let (old, latest) = merge_fixture();
+    merge_across(
+        &[&old, &latest],
+        "MERGE (p:Person {name: 'bob'}) ON CREATE SET p.age = 1 ON MATCH SET p.age = 2",
+    )
+    .expect("merge");
+    assert_eq!(ages_named(&old, "bob"), Vec::<i64>::new());
+    assert_eq!(ages_named(&latest, "bob"), vec![1]);
+    // Merged again, it matches where it was created.
+    merge_across(
+        &[&old, &latest],
+        "MERGE (p:Person {name: 'bob'}) ON CREATE SET p.age = 1 ON MATCH SET p.age = 2",
+    )
+    .expect("merge again");
+    assert_eq!(ages_named(&latest, "bob"), vec![2]);
+}
+
+#[test]
+fn merged_rows_create_only_what_no_shard_holds_and_a_repeated_key_once() {
+    let (old, latest) = merge_fixture();
+    merge_across(
+        &[&old, &latest],
+        "FOR name IN ['ann', 'cat', 'cat'] \
+         MERGE (p:Person {name: name}) ON CREATE SET p.age = 1 ON MATCH SET p.age = p.age + 10",
+    )
+    .expect("merge");
+    assert_eq!(ages_named(&old, "ann"), vec![40]);
+    assert_eq!(ages_named(&latest, "ann"), Vec::<i64>::new());
+    // The second `cat` matches the first one's creation.
+    assert_eq!(ages_named(&latest, "cat"), vec![11]);
+    assert_eq!(ages_named(&old, "cat"), Vec::<i64>::new());
 }

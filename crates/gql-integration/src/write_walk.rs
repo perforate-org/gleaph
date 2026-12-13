@@ -80,3 +80,38 @@ pub fn walks_before_write(ops: &[PlanOp]) -> Option<usize> {
     });
     (prefix > 0 && !tail.is_empty() && crosses && writes_after_walk(tail)).then_some(prefix)
 }
+
+/// Whether a vertex `MERGE` over a graph of several shards can run across them (ADR 0170): one
+/// plan whose read prefix reads no graph (`FOR`, `LET`, `FILTER`), so every shard yields the same
+/// rows in the same order, then a single `MERGE` whose pattern is one vertex scan with filters on
+/// it. The Router asks every shard which rows match before it writes, and only the latest shard
+/// creates the rows no shard matched.
+#[must_use]
+pub fn merges_across(ops: &[PlanOp]) -> bool {
+    let (prefix, tail) = ops.split_at(read_prefix_len(ops));
+    let reads_no_graph = prefix.iter().all(|op| {
+        matches!(
+            op,
+            PlanOp::For { .. } | PlanOp::Let { .. } | PlanOp::Filter { .. }
+        )
+    });
+    let Some((
+        PlanOp::Merge {
+            matcher,
+            on_match,
+            on_create,
+        },
+        rest,
+    )) = tail.split_first()
+    else {
+        return false;
+    };
+    let one_vertex = matches!(matcher.split_first(), Some((PlanOp::NodeScan { .. }, filters))
+        if filters.iter().all(|op| matches!(op, PlanOp::PropertyFilter { .. } | PlanOp::Filter { .. })));
+    let merges_once = on_match
+        .iter()
+        .chain(on_create)
+        .chain(rest)
+        .all(|op| !matches!(op, PlanOp::Merge { .. }));
+    reads_no_graph && one_vertex && merges_once
+}

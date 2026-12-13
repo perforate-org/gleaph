@@ -2490,6 +2490,69 @@ pub enum SeedBindingsWire {
     /// ([`crate::walk_wire::WalkResumeV1::Writing`], ADR 0168): a
     /// [`crate::walk_wire::WalkRowsV1`] as [`crate::walk_wire::encode_walk_rows`] encodes it.
     Walked(Vec<u8>),
+    /// A vertex `MERGE` whose matches the Router looked up on every other shard first (ADR 0170):
+    /// which of this shard's read-prefix rows matched elsewhere, so that `ON CREATE` skips them.
+    Merging(MergeShareV1),
+}
+
+/// The share of a vertex `MERGE` across shards that one shard writes (ADR 0170). Rows are the
+/// write's read-prefix rows, numbered from zero in the order the prefix yields them; with no
+/// prefix there is one row.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum MergeShareV1 {
+    /// A shard that is not the latest: every row it writes matched here, so none may create.
+    MatchesOnly,
+    /// The latest shard: rows it may create, unless their number is listed, because another
+    /// shard matched them and writes `ON MATCH` there.
+    CreatesUnless(Vec<u32>),
+}
+
+impl MergeShareV1 {
+    /// What each shard writes of a vertex `MERGE` across shards (ADR 0170), from what each
+    /// shard's probe found: per shard, whether the pattern matched each read-prefix row. Every
+    /// shard that matched a row writes `ON MATCH` for its matches; the latest shard also creates
+    /// every row no other shard matched, and is left out only when it has nothing to do.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the probes saw different read-prefix rows.
+    pub fn shares(
+        probes: &[(ShardId, Vec<bool>)],
+        latest: ShardId,
+    ) -> Result<Vec<(ShardId, Self)>, String> {
+        let rows = probes.first().map_or(0, |(_, matched)| matched.len());
+        if probes.iter().any(|(_, matched)| matched.len() != rows) {
+            return Err("a MERGE's probes saw different read-prefix rows".into());
+        }
+        let mut elsewhere = BTreeSet::new();
+        let mut shares = Vec::new();
+        let mut latest_matched = false;
+        for (shard, matched) in probes {
+            let found = (0_u32..).zip(matched).filter(|(_, hit)| **hit);
+            if *shard == latest {
+                latest_matched |= found.count() > 0;
+                continue;
+            }
+            if matched.iter().any(|hit| *hit) {
+                elsewhere.extend(found.map(|(row, _)| row));
+                shares.push((*shard, Self::MatchesOnly));
+            }
+        }
+        let creates = u32::try_from(rows).map_err(|_| "too many MERGE rows".to_owned())?;
+        if latest_matched || u32::try_from(elsewhere.len()).is_ok_and(|done| done < creates) {
+            shares.push((latest, Self::CreatesUnless(elsewhere.into_iter().collect())));
+        }
+        Ok(shares)
+    }
+
+    /// Whether row `row` of the read prefix matched on another shard.
+    #[must_use]
+    pub fn merged_elsewhere(&self, row: u32) -> bool {
+        match self {
+            Self::MatchesOnly => true,
+            Self::CreatesUnless(rows) => rows.binary_search(&row).is_ok(),
+        }
+    }
 }
 
 impl SeedBindingsWire {
@@ -2500,6 +2563,7 @@ impl SeedBindingsWire {
         match self {
             Self::Relation(relation) => relation.complete_prefix_rows,
             Self::MutationTarget(_) | Self::Walked(_) => true,
+            Self::Merging(_) => false,
         }
     }
 }
@@ -2530,6 +2594,56 @@ mod tests {
     use super::*;
     use crate::entry::EdgeInlinePropertyEncoding;
     use crate::federation::ElementIdEncodingKey;
+
+    fn shard(id: u32) -> ShardId {
+        ShardId::new(id)
+    }
+
+    #[test]
+    fn a_merge_creates_on_the_latest_shard_only_the_rows_no_other_shard_matched() {
+        let probes = [
+            (shard(0), vec![true, false, false]),
+            (shard(1), vec![false, false, true]),
+            (shard(2), vec![false, false, false]),
+        ];
+        assert_eq!(
+            MergeShareV1::shares(&probes, shard(2)),
+            Ok(vec![
+                (shard(0), MergeShareV1::MatchesOnly),
+                (shard(1), MergeShareV1::MatchesOnly),
+                (shard(2), MergeShareV1::CreatesUnless(vec![0, 2])),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_merge_every_row_of_which_matched_elsewhere_leaves_the_latest_shard_out() {
+        let probes = [(shard(0), vec![true, true]), (shard(1), vec![false, false])];
+        assert_eq!(
+            MergeShareV1::shares(&probes, shard(1)),
+            Ok(vec![(shard(0), MergeShareV1::MatchesOnly)])
+        );
+        // Unless the latest shard matched too: it writes its own matches.
+        let probes = [(shard(0), vec![true, true]), (shard(1), vec![true, false])];
+        assert_eq!(
+            MergeShareV1::shares(&probes, shard(1)),
+            Ok(vec![
+                (shard(0), MergeShareV1::MatchesOnly),
+                (shard(1), MergeShareV1::CreatesUnless(vec![0, 1])),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_merge_of_no_rows_writes_nowhere_and_probes_that_disagree_are_refused() {
+        let probes = [(shard(0), Vec::new()), (shard(1), Vec::new())];
+        assert_eq!(MergeShareV1::shares(&probes, shard(1)), Ok(Vec::new()));
+        let probes = [(shard(0), vec![true]), (shard(1), Vec::new())];
+        assert!(MergeShareV1::shares(&probes, shard(1)).is_err());
+        let share = MergeShareV1::CreatesUnless(vec![1, 4]);
+        assert!(share.merged_elsewhere(4) && !share.merged_elsewhere(2));
+        assert!(MergeShareV1::MatchesOnly.merged_elsewhere(0));
+    }
     use candid::{Decode, Encode};
 
     #[test]

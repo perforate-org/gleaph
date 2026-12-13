@@ -8,6 +8,7 @@ mod having_filter;
 mod label_export;
 mod limits;
 mod merge;
+mod merge_across;
 mod standalone;
 mod walk;
 
@@ -34,6 +35,7 @@ pub use limits::{packed_vertices_exceed_fast_path_budget, posting_hits_exceed_fa
 pub use merge::{
     empty_execute_plan_result, merge_add_row_count, merge_execute_plan_result, merge_row_counts,
 };
+pub use merge_across::merge_dispatches;
 pub use standalone::StandaloneSharding;
 pub use walk::{WalkFollow, follow_walk_exits, take_walk_exits, walk_before_write};
 

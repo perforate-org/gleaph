@@ -45,8 +45,11 @@ impl<'a> ExecuteCtx<'a> {
         // `PropertyIndexLookup` to the read path. Acquiring an inter-canister
         // handle from inside a canonical segment would silently extend the
         // critical section across a commit point. Trap at the acquisition
-        // boundary so the whole message rolls back.
-        assert_no_canonical_segment("executor_context_new");
+        // boundary so the whole message rolls back. A read with no index (a `MERGE` pattern
+        // read inside the segment) holds no such handle.
+        if index.is_some() {
+            assert_no_canonical_segment("executor_context_new");
+        }
         Self {
             store,
             parameters,
