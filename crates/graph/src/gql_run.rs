@@ -120,6 +120,20 @@ fn read_prefix_plan(
     read_plan
 }
 
+/// What a write's walk reads (ADR 0168): its read prefix, then the pattern of a `MERGE` that
+/// creates its far end as an optional match (ADR 0172).
+fn walked_read_plan(
+    plan: &leaph_gql_planner::PhysicalPlan,
+    prefix_len: usize,
+) -> leaph_gql_planner::PhysicalPlan {
+    let mut read_plan = read_prefix_plan(plan, prefix_len);
+    let tail = plan.ops().get(prefix_len..).unwrap_or_default();
+    read_plan
+        .ops_mut()
+        .extend(gleaph_gql_integration::write_walk::walked_read_tail(tail));
+    read_plan
+}
+
 /// Execute a DML plan in two phases (ADR 0029): run the read prefix (with index access)
 /// to bind matched variables, then apply the mutation tail once per binding row in the
 /// shard-local canonical segment. `router_seed` carries router-supplied seed rows plus the
@@ -369,7 +383,7 @@ async fn read_before_write(
             "only a write's read prefix walks before the write, and it writes nothing".into(),
         ));
     }
-    let read_plan = read_prefix_plan(plan, prefix_len);
+    let read_plan = walked_read_plan(plan, prefix_len);
     let start = match (resume, seeds) {
         (Some(rows), None) => {
             let (resume, rows, carry) =
@@ -501,7 +515,7 @@ fn walked_seed_rows(
             "walked rows resume where the write's read prefix ends".into(),
         ));
     }
-    let read_plan = read_prefix_plan(plan, prefix_len);
+    let read_plan = walked_read_plan(plan, prefix_len);
     let (_, rows, _) = crate::plan::query::rows_from_wire(store, execution, &read_plan, rows)?;
     Ok(rows.iter().map(SeededMutationRow::from_row).collect())
 }

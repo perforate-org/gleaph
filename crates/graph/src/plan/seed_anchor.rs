@@ -64,6 +64,9 @@ pub(crate) struct WalkFrom {
 pub(crate) enum WalkEntry {
     /// Run the first op as written.
     Start,
+    /// Run the plan from its first op on the one empty row every shard starts from: rows that
+    /// read no graph come out the same on every shard.
+    StartAlike,
     /// The first op is an expand another shard ran into this shard's vertex: finish that hop.
     FinishingHop,
     /// The first op is a variable-length expand whose paths other shards walked here: walk on
@@ -107,7 +110,8 @@ impl<'a> SeededPlan<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`PlanQueryError::InvalidExpressionValue`] when `resume` lies past the plan.
+    /// Returns [`PlanQueryError::InvalidExpressionValue`] when `resume` lies past the plan, or at
+    /// its end other than before it.
     pub(crate) fn resumed(
         ops: &'a [PlanOp],
         resume: gleaph_graph_kernel::walk_wire::WalkResumeV1,
@@ -120,9 +124,13 @@ impl<'a> SeededPlan<'a> {
             _ => None,
         };
         let base = usize::try_from(within.unwrap_or_else(|| resume.op())).unwrap_or(usize::MAX);
+        // Rows may resume before the plan's end only when they have no op left to run: a write's
+        // walked read that ends with an optional pattern pads its unmatched rows there
+        // (ADR 0172).
+        let finished = within.is_none() && matches!(resume, WalkResumeV1::Before(_));
         let rest = ops
             .get(base..)
-            .filter(|rest| !rest.is_empty())
+            .filter(|rest| !rest.is_empty() || finished)
             .ok_or_else(|| super::query::PlanQueryError::InvalidExpressionValue {
                 expression: format!("walk resumes at op {base} of a {}-op plan", ops.len()),
             })?;
@@ -206,10 +214,18 @@ impl<'a> SeededPlan<'a> {
             // the ops are still the plan's from `base`, op for op (ADR 0166).
             Cow::Owned(_) => matches!(plan.get(base), Some(PlanOp::CartesianProduct { .. })),
         };
+        let alike = base == 0
+            && self.replaced.is_empty()
+            && matches!(self.ops, Cow::Borrowed(_))
+            && matches!(self.rows.as_slice(), [row] if row.iter().next().is_none());
         if self.walk.is_none() && suffix {
             self.walk = Some(WalkFrom {
                 base,
-                entry: WalkEntry::Start,
+                entry: if alike {
+                    WalkEntry::StartAlike
+                } else {
+                    WalkEntry::Start
+                },
             });
         }
         self

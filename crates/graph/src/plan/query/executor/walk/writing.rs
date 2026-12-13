@@ -83,11 +83,18 @@ fn writers(
             }
             Ok::<(), PlanQueryError>(())
         };
-    for op in written_ops(tail) {
+    // ADR 0172: a vertex a MERGE creates as its far end goes with the near end, so the edge
+    // between them is written on one shard.
+    let (ops, near_end) = written_ops(tail, row);
+    let new_vertex_shard = match near_end {
+        Some(near) => shard_of(row.get(near), own)?.unwrap_or(own),
+        None => own,
+    };
+    for op in ops {
         match op {
             PlanOp::InsertVertex { variable, .. } => {
                 inserts_vertex = true;
-                writers.insert(own);
+                writers.insert(new_vertex_shard);
                 if let Some(variable) = variable {
                     inserted.insert(variable.as_ref());
                 }
@@ -163,10 +170,13 @@ fn writers(
     Ok(writers)
 }
 
-/// The ops of `tail` that write, in order: an edge `MERGE` stands as the edge its pattern names,
-/// then its `ON CREATE` and `ON MATCH` items.
-fn written_ops(tail: &[PlanOp]) -> Vec<&PlanOp> {
+/// The ops of `tail` that write `row`, in order: an edge `MERGE` between bound ends stands as the
+/// edge its pattern names, then its `ON CREATE` and `ON MATCH` items (ADR 0171). A `MERGE` that
+/// creates its far end (ADR 0172) stands as `ON MATCH` when the walk matched its pattern, else as
+/// `ON CREATE`, beside the near end new vertices go with.
+fn written_ops<'p>(tail: &'p [PlanOp], row: &PlanRow) -> (Vec<&'p PlanOp>, Option<&'p str>) {
     let mut ops = Vec::with_capacity(tail.len());
+    let mut near_end = None;
     for op in tail {
         match op {
             PlanOp::Merge {
@@ -174,14 +184,33 @@ fn written_ops(tail: &[PlanOp]) -> Vec<&PlanOp> {
                 on_match,
                 on_create,
             } => {
-                ops.extend(gleaph_gql_integration::write_walk::merged_edge(matcher));
-                ops.extend(written_ops(on_create));
-                ops.extend(written_ops(on_match));
+                let new_end = gleaph_gql_integration::write_walk::merged_new_end(op)
+                    .and_then(|matcher| matcher.first())
+                    .and_then(gleaph_gql_integration::write_walk::hop);
+                let actions = match new_end {
+                    Some((_, edge, _, _)) if walk_matched(row, edge) => on_match,
+                    Some((src, _, _, _)) => {
+                        near_end = Some(src);
+                        on_create
+                    }
+                    None => {
+                        ops.extend(gleaph_gql_integration::write_walk::merged_edge(matcher));
+                        ops.extend(written_ops(on_create, row).0);
+                        on_match
+                    }
+                };
+                ops.extend(written_ops(actions, row).0);
             }
             _ => ops.push(op),
         }
     }
-    ops
+    (ops, near_end)
+}
+
+/// Whether the walk matched the pattern that binds `edge` on `row`: an unmatched optional pattern
+/// leaves it null.
+fn walk_matched(row: &PlanRow, edge: &str) -> bool {
+    !matches!(row.get(edge), None | Some(PlanBinding::Value(Value::Null)))
 }
 
 /// The shard that holds the home copy of the edge between the vertices `row` binds to `src` and

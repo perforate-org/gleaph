@@ -46,18 +46,20 @@ pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
 /// between two vertices the row binds (ADR 0171), which the edge's home shard reads and writes.
 #[must_use]
 pub fn writes_after_walk(tail: &[PlanOp]) -> bool {
-    tail.iter().all(|op| match op {
+    tail.iter().enumerate().all(|(at, op)| match op {
         PlanOp::Merge {
             matcher,
             on_match,
             on_create,
         } => {
-            merged_edge(matcher).is_some()
+            let bound_ends = merged_edge(matcher).is_some()
                 && !on_create
                     .iter()
-                    .any(|op| matches!(op, PlanOp::InsertVertex { .. }))
-                && writes_after_walk(on_match)
-                && writes_after_walk(on_create)
+                    .any(|op| matches!(op, PlanOp::InsertVertex { .. }));
+            // ADR 0172: a MERGE that creates its far end is read by the walk itself, so it
+            // must start the tail.
+            let new_end = at == 0 && merged_new_end(op).is_some();
+            (bound_ends || new_end) && writes_after_walk(on_match) && writes_after_walk(on_create)
         }
         _ => matches!(
             op,
@@ -147,7 +149,20 @@ pub fn walks_before_write(ops: &[PlanOp]) -> Option<usize> {
                 | PlanOp::HashJoin { .. }
         )
     });
+    let crosses = crosses || walked_read_tail(tail).is_some();
     (prefix > 0 && !tail.is_empty() && crosses && writes_after_walk(tail)).then_some(prefix)
+}
+
+/// Whether `ops` read no graph (`FOR`, `LET`, `FILTER`): every shard yields the same rows from
+/// them, in the same order.
+#[must_use]
+pub fn reads_no_graph(ops: &[PlanOp]) -> bool {
+    ops.iter().all(|op| {
+        matches!(
+            op,
+            PlanOp::For { .. } | PlanOp::Let { .. } | PlanOp::Filter { .. }
+        )
+    })
 }
 
 /// Whether a vertex `MERGE` over a graph of several shards can run across them (ADR 0170): one
@@ -158,12 +173,7 @@ pub fn walks_before_write(ops: &[PlanOp]) -> Option<usize> {
 #[must_use]
 pub fn merges_across(ops: &[PlanOp]) -> bool {
     let (prefix, tail) = ops.split_at(read_prefix_len(ops));
-    let reads_no_graph = prefix.iter().all(|op| {
-        matches!(
-            op,
-            PlanOp::For { .. } | PlanOp::Let { .. } | PlanOp::Filter { .. }
-        )
-    });
+    let reads_no_graph = reads_no_graph(prefix);
     let Some((
         PlanOp::Merge {
             matcher,
@@ -183,6 +193,70 @@ pub fn merges_across(ops: &[PlanOp]) -> bool {
         .chain(rest)
         .all(|op| !matches!(op, PlanOp::Merge { .. }));
     reads_no_graph && one_vertex && merges_once
+}
+
+/// The pattern of a `MERGE` of one edge from a vertex the row binds to a vertex it creates when
+/// nothing matches (ADR 0172): one hop in one direction, which may filter its far end, whose
+/// `ON CREATE` inserts that far end. The walk reads such a pattern across shards as an optional
+/// match before anything is written ([`walked_read_tail`]).
+#[must_use]
+pub fn merged_new_end(merge: &PlanOp) -> Option<&[PlanOp]> {
+    let PlanOp::Merge {
+        matcher, on_create, ..
+    } = merge
+    else {
+        return None;
+    };
+    let [op] = matcher.as_slice() else {
+        return None;
+    };
+    let plain = match op {
+        PlanOp::Expand {
+            var_len,
+            direction,
+            hop_aux_binding,
+            near_group_var,
+            far_group_var,
+            path_var,
+            ..
+        }
+        | PlanOp::ExpandFilter {
+            var_len,
+            direction,
+            hop_aux_binding,
+            near_group_var,
+            far_group_var,
+            path_var,
+            ..
+        } => {
+            var_len.is_none()
+                && matches!(
+                    direction,
+                    EdgeDirection::PointingRight
+                        | EdgeDirection::PointingLeft
+                        | EdgeDirection::Undirected
+                )
+                && [hop_aux_binding, near_group_var, far_group_var, path_var]
+                    .iter()
+                    .all(|extra| extra.is_none())
+        }
+        _ => false,
+    };
+    let (_, _, dst, _) = hop(op)?;
+    let creates_far_end = on_create.iter().any(|op| {
+        matches!(op, PlanOp::InsertVertex { variable: Some(variable), .. } if variable.as_ref() == dst)
+    });
+    (plain && creates_far_end).then_some(matcher.as_slice())
+}
+
+/// The ops a write's walk reads after its read prefix: an optional match of the pattern of a
+/// `MERGE` that creates its far end and starts the tail (ADR 0172), or none.
+#[must_use]
+pub fn walked_read_tail(tail: &[PlanOp]) -> Option<PlanOp> {
+    let matcher = merged_new_end(tail.first()?)?;
+    Some(PlanOp::OptionalMatch {
+        sub_plan: matcher.to_vec(),
+    })
 }
 
 /// The ends, edge and direction of a one-hop expand: `(src, edge, dst, direction)`.

@@ -22,4 +22,5 @@ edge and its ends and filters neither end, and `ON CREATE` must insert no vertex
 - A row whose `MERGE` writes another shard as well (an `ON CREATE SET` of the far end, say) is
   refused before anything is written: its match is read on the home shard only.
 - Like other walked writes, it needs an index anchor to be routed on a graph of several shards.
-- A `MERGE` that creates a new vertex with the edge is still refused on several shards.
+- A `MERGE` that creates a new vertex with the edge walks its pattern and creates on the near
+  end's shard instead (ADR 0172).

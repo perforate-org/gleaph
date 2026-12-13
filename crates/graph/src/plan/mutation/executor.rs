@@ -519,12 +519,34 @@ async fn apply_merge_async(
     mutation_id: MutationId,
 ) -> Result<(), PlanMutationError> {
     let merge_error = |err| PlanMutationError::Merge(Box::new(err));
-    let matcher = from_held_end(merge.matcher, bindings);
-    let matches = row_reader(store, parameters, &execution, bindings)
-        .map_err(merge_error)?
-        .matches(&matcher, execution.clone())
-        .await
-        .map_err(merge_error)?;
+    let matches = match walked_match(merge.matcher, bindings) {
+        // ADR 0172: the walk read the pattern on every shard before the write.
+        WalkedMatch::Matched => {
+            let tail = merge_tail(merge.on_match, merge.rest);
+            return Box::pin(apply_mutation_ops_async(
+                store,
+                &tail,
+                parameters,
+                execution,
+                bindings,
+                Some(mutation_id),
+            ))
+            .await;
+        }
+        WalkedMatch::Unmatched => row_reader(store, parameters, &execution, bindings)
+            .map_err(merge_error)?
+            .matches_here(merge.matcher, execution.clone())
+            .await
+            .map_err(merge_error)?,
+        WalkedMatch::NotWalked => {
+            let matcher = from_held_end(merge.matcher, bindings);
+            row_reader(store, parameters, &execution, bindings)
+                .map_err(merge_error)?
+                .matches(&matcher, execution.clone())
+                .await
+                .map_err(merge_error)?
+        }
+    };
     if matches.is_empty() {
         let tail = merge_tail(merge.on_create, merge.rest);
         return Box::pin(apply_mutation_ops_async(
@@ -563,6 +585,39 @@ async fn apply_merge_async(
         .await?;
     }
     Ok(())
+}
+
+/// What the walk before a write made of a `MERGE` that creates its far end (ADR 0172).
+enum WalkedMatch {
+    /// The walk matched the pattern on some shard and bound it on the row.
+    Matched,
+    /// No shard matched it: only this shard's own elements are left to read, at write time.
+    Unmatched,
+    /// The pattern was not read by a walk.
+    NotWalked,
+}
+
+/// What the walk made of `matcher` on the row `bindings` holds. An unmatched pattern's variables
+/// are null on the row: they are cleared for the `MERGE` to bind.
+fn walked_match(matcher: &[PlanOp], bindings: &mut PlanMutationBindings) -> WalkedMatch {
+    let Some((_, edge, dst, _)) = matcher
+        .first()
+        .and_then(gleaph_gql_integration::write_walk::hop)
+    else {
+        return WalkedMatch::NotWalked;
+    };
+    if bindings.edges.contains_key(edge) || bindings.carried.contains_key(edge) {
+        return WalkedMatch::Matched;
+    }
+    if bindings.values.get(edge) != Some(&Value::Null) {
+        return WalkedMatch::NotWalked;
+    }
+    for variable in [edge, dst] {
+        if bindings.values.get(variable) == Some(&Value::Null) {
+            bindings.values.remove(variable);
+        }
+    }
+    WalkedMatch::Unmatched
 }
 
 /// A `MERGE` pattern read from the end this shard holds: an edge `MERGE` whose pattern starts at

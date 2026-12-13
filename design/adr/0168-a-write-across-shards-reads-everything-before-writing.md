@@ -27,5 +27,7 @@ other shards carried in the row, as the prefix read them.
   end carried.
 - A write whose tail matches a pattern of its own (`MERGE`, ADR 0170), calls a procedure or uses
   another graph does not walk and stays on its anchors' shards, except an edge `MERGE` between
-  bound vertices, which walks and runs on the edge's home shard (ADR 0171).
+  bound vertices, which walks and runs on the edge's home shard (ADR 0171), and an edge `MERGE`
+  that creates its far end, which walks its pattern too and creates on the near end's shard
+  (ADR 0172).
 - A retry dispatches the rows its envelope saved instead of walking again.

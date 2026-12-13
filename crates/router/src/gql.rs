@@ -4879,13 +4879,15 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         && shards.len() > 1
         && matches!(plans, [plan] if gleaph_gql_integration::write_walk::merges_across(plan.ops()));
     // ADR 0171: an edge MERGE between two vertices the read prefix binds walks the prefix and
-    // runs on the edge's home shard.
+    // runs on the edge's home shard. ADR 0172: an edge MERGE that creates its far end walks the
+    // prefix and the pattern as an optional match, and creates on the near end's shard.
     let merges_after_walk = matches!(plans, [plan]
         if gleaph_gql_integration::write_walk::walks_before_write(plan.ops()).is_some());
     if merges && shards.len() > 1 && !merges_across && !merges_after_walk {
         return Err(RouterError::NotImplemented(
             "MERGE on a graph with more than one shard runs only for one vertex pattern after \
-             FOR, LET or FILTER (ADR 0170), or one edge between bound vertices (ADR 0171)"
+             FOR, LET or FILTER (ADR 0170), one edge between bound vertices (ADR 0171), or one \
+             edge from a bound vertex to a new one (ADR 0172)"
                 .into(),
         ));
     }
@@ -11671,9 +11673,9 @@ mod tests {
         assert!(read.dispatch_plans.is_none());
     }
 
-    /// ADR 0170, ADR 0171: on a graph of several shards a vertex MERGE after FOR/LET/FILTER and
-    /// an edge MERGE between bound vertices pass the MERGE gate; any other MERGE is refused before
-    /// dispatch.
+    /// ADR 0170, ADR 0171, ADR 0172: on a graph of several shards a vertex MERGE after
+    /// FOR/LET/FILTER, an edge MERGE between bound vertices and an edge MERGE that creates its far
+    /// end pass the MERGE gate; any other MERGE is refused before dispatch.
     #[cfg(not(target_family = "wasm"))]
     #[test]
     fn only_vertex_and_bound_edge_merges_run_across_shards() {
@@ -11695,10 +11697,10 @@ mod tests {
             ))
         };
         let refused = run(
-            "MATCH (a:Person {name: 'ann'}) MERGE (a)-[:KNOWS]->(b:Person {name: 'bob'})",
-            "merge-edge",
+            "MATCH (a:Person {name: 'ann'}) MERGE (a)-[:KNOWS]->(:Person)-[:KNOWS]->(b:Person {name: 'bob'})",
+            "merge-path",
         )
-        .expect_err("an edge MERGE across shards is refused");
+        .expect_err("a path MERGE across shards is refused");
         assert!(
             matches!(&refused, RouterError::NotImplemented(message) if message.contains("ADR 0170")),
             "got {refused:?}"
@@ -11710,6 +11712,16 @@ mod tests {
         assert!(
             matches!(&walked, RouterError::InvalidArgument(message) if message.contains("index anchor")),
             "an edge MERGE between bound vertices passes the gate: {walked:?}"
+        );
+        // An edge MERGE that creates its far end walks its read as an optional match first.
+        let created = run(
+            "MATCH (a), (c) MERGE (a)-[r:KNOWS]->(b:Person {name: 'bob'})",
+            "merge-new-end",
+        )
+        .expect_err("an unanchored write is not routed");
+        assert!(
+            matches!(&created, RouterError::InvalidArgument(message) if message.contains("index anchor")),
+            "an edge MERGE creating its far end passes the gate: {created:?}"
         );
         // Native builds reach no shard: the probe is where the vertex MERGE stops here.
         let probed = run(
