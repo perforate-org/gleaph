@@ -5,9 +5,62 @@
 
 use core::ops::ControlFlow;
 
-use lara_graph::{Direction, NodeId};
+use lara_graph::{Direction, LabelEdges, NodeId};
 
-use super::{Bucket, Store};
+use super::{Bucket, Memory, Store};
+
+/// Where a ranked read finds a bucket's edges.
+#[derive(Clone, Copy)]
+pub(super) enum Source<'a, 'g> {
+    /// The owner's bucket, looked up in the store.
+    Lookup {
+        graph: &'a Store,
+        owner: NodeId,
+        bucket: Bucket,
+    },
+    /// A bucket a walk of its owner's labels already found in `graph`, in `direction`.
+    Found {
+        graph: &'a Store,
+        edges: &'a LabelEdges<'g, Memory>,
+        direction: Direction,
+    },
+}
+
+impl Source<'_, '_> {
+    /// The bucket read.
+    pub(super) fn bucket(self) -> Bucket {
+        match self {
+            Self::Lookup { bucket, .. } => bucket,
+            Self::Found {
+                edges, direction, ..
+            } => Bucket {
+                label: edges.label(),
+                direction,
+            },
+        }
+    }
+
+    /// The width of the bucket's values, in bytes.
+    fn width(self) -> usize {
+        let graph = match self {
+            Self::Lookup { graph, .. } | Self::Found { graph, .. } => graph,
+        };
+        width(graph, self.bucket())
+    }
+
+    /// Calls `f` with each other end from `from` on, ascending, and each edge's value, until it
+    /// breaks; returns the break value.
+    fn ascend<B>(self, from: NodeId, f: impl FnMut(NodeId, &[u8]) -> ControlFlow<B>) -> Option<B> {
+        match self {
+            Self::Lookup {
+                graph,
+                owner,
+                bucket,
+            } => graph.visit_ascending(owner, bucket.label, bucket.direction, from, f),
+            Self::Found { edges, .. } => edges.visit_ascending(from, f),
+        }
+    }
+}
 
 /// The parallel edges of one bucket to one other end, ascending by value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -226,40 +279,32 @@ pub(super) fn width(graph: &Store, bucket: Bucket) -> usize {
     usize::from(graph.width(bucket.label).bytes())
 }
 
-/// Calls `f` with each other end of `owner`'s `bucket` from `from` on, ascending, and its group,
+/// Calls `f` with each other end of `source`'s bucket from `from` on, ascending, and its group,
 /// until it breaks; returns the break value.
 pub(super) fn visit_groups<B>(
-    graph: &Store,
-    owner: NodeId,
-    bucket: Bucket,
+    source: Source<'_, '_>,
     from: NodeId,
     mut f: impl FnMut(NodeId, &Group) -> ControlFlow<B>,
 ) -> Option<B> {
     let mut group = Group {
-        width: width(graph, bucket),
+        width: source.width(),
         ..Group::default()
     };
     let mut current: Option<NodeId> = None;
-    let stopped = graph.visit_ascending(
-        owner,
-        bucket.label,
-        bucket.direction,
-        from,
-        |other, value| {
-            if let Some(at) = current
-                && at != other
-            {
-                if group.count > 1 {
-                    group.rank();
-                }
-                f(at, &group)?;
-                group.clear();
+    let stopped = source.ascend(from, |other, value| {
+        if let Some(at) = current
+            && at != other
+        {
+            if group.count > 1 {
+                group.rank();
             }
-            current = Some(other);
-            group.push(value);
-            ControlFlow::Continue(())
-        },
-    );
+            f(at, &group)?;
+            group.clear();
+        }
+        current = Some(other);
+        group.push(value);
+        ControlFlow::Continue(())
+    });
     if stopped.is_some() {
         return stopped;
     }
@@ -268,38 +313,30 @@ pub(super) fn visit_groups<B>(
     f(at, &group).break_value()
 }
 
-/// Calls `f` with each other end of `owner`'s `bucket` from `from` on, ascending, and each of
+/// Calls `f` with each other end of `source`'s bucket from `from` on, ascending, and each of
 /// its edges' rank and value, ascending, until it breaks; returns the break value. The per-edge
 /// form of [`visit_groups`], with no call per group.
 pub(super) fn visit_ranked<B>(
-    graph: &Store,
-    owner: NodeId,
-    bucket: Bucket,
+    source: Source<'_, '_>,
     from: NodeId,
     mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
 ) -> Option<B> {
     let mut group = Group {
-        width: width(graph, bucket),
+        width: source.width(),
         ..Group::default()
     };
     let mut current: Option<NodeId> = None;
-    let stopped = graph.visit_ascending(
-        owner,
-        bucket.label,
-        bucket.direction,
-        from,
-        |other, value| {
-            if let Some(at) = current
-                && at != other
-            {
-                group.emit(at, &mut f)?;
-                group.clear();
-            }
-            current = Some(other);
-            group.push(value);
-            ControlFlow::Continue(())
-        },
-    );
+    let stopped = source.ascend(from, |other, value| {
+        if let Some(at) = current
+            && at != other
+        {
+            group.emit(at, &mut f)?;
+            group.clear();
+        }
+        current = Some(other);
+        group.push(value);
+        ControlFlow::Continue(())
+    });
     if stopped.is_some() {
         return stopped;
     }

@@ -9,7 +9,7 @@ use core::ops::{ControlFlow, Range};
 use gleaph_graph_kernel::entry::{Edge, EdgeOrder, EdgeOrientation, TaggedEdgeLabelId, VertexId};
 use lara_graph::{Direction, NodeId};
 
-use super::parallel::{self, Group};
+use super::parallel::{self, Group, Source};
 use super::{
     Bucket, CanonicalEdgeOccurrence, Half, Store, TopologyError, edge_of, end, node, proxy,
     vertex_of, with_graph,
@@ -27,20 +27,18 @@ const fn directed(side: EdgeOrientation) -> Direction {
     }
 }
 
-/// Calls `f` with the other end, rank and value of each edge of `owner`'s `bucket`, in `order`,
+/// Calls `f` with the other end, rank and value of each edge of `source`'s bucket, in `order`,
 /// until it breaks; returns the break value. The one walk every bucket read takes.
 fn each_edge<B>(
-    graph: &Store,
-    owner: NodeId,
-    bucket: Bucket,
+    source: Source<'_, '_>,
     order: EdgeOrder,
     mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
 ) -> Option<B> {
     match order {
-        EdgeOrder::Ascending => parallel::visit_ranked(graph, owner, bucket, NodeId::new(0), f),
+        EdgeOrder::Ascending => parallel::visit_ranked(source, NodeId::new(0), f),
         EdgeOrder::Descending => {
             let mut groups: Vec<(NodeId, Group)> = Vec::new();
-            parallel::visit_groups::<()>(graph, owner, bucket, NodeId::new(0), |other, group| {
+            parallel::visit_groups::<()>(source, NodeId::new(0), |other, group| {
                 groups.push((other, group.clone()));
                 ControlFlow::Continue(())
             });
@@ -78,9 +76,11 @@ pub(crate) fn visit_bucket(
     };
     with_graph(|graph| {
         each_edge::<()>(
-            graph,
-            node(vertex_id),
-            bucket,
+            Source::Lookup {
+                graph,
+                owner: node(vertex_id),
+                bucket,
+            },
             order,
             |other, rank, value| {
                 visit(edge_of(
@@ -189,9 +189,11 @@ where
         };
         if edge_order == EdgeOrder::Descending {
             each_edge::<()>(
-                graph,
-                node(vertex_id),
-                bucket,
+                Source::Lookup {
+                    graph,
+                    owner: node(vertex_id),
+                    bucket,
+                },
                 edge_order,
                 |other, rank, value| {
                     scratch.edges.push(edge_of(label, other, rank, &[]));
@@ -204,9 +206,11 @@ where
             );
         } else {
             parallel::visit_groups::<()>(
-                graph,
-                node(vertex_id),
-                bucket,
+                Source::Lookup {
+                    graph,
+                    owner: node(vertex_id),
+                    bucket,
+                },
                 NodeId::new(0),
                 |other, group| {
                     scratch.push_group(label, other, group, &mut emit);
@@ -252,13 +256,20 @@ pub(crate) fn visit_all(
     };
     let vertex = node(vertex_id);
     with_graph(|graph| {
-        let mut walk = buckets(graph, vertex, direction);
+        // One walk of the vertex's heads finds every label's bucket, by label ascending.
+        let mut found = Vec::new();
+        graph.label_edges(vertex, direction, &mut found);
         if edge_order == EdgeOrder::Descending {
-            walk.reverse();
+            found.reverse();
         }
-        for bucket in walk {
-            let (label, _) = bucket.tagged();
-            each_edge::<()>(graph, vertex, bucket, edge_order, |other, rank, value| {
+        for edges in &found {
+            let source = Source::Found {
+                graph,
+                edges,
+                direction,
+            };
+            let (label, _) = source.bucket().tagged();
+            each_edge::<()>(source, edge_order, |other, rank, value| {
                 visit(edge_of(label, other, rank, value));
                 ControlFlow::Continue(())
             });
@@ -307,9 +318,11 @@ pub(crate) fn visit_forward_window(
     Ok(with_graph(|graph| {
         let mut read = 0;
         let stopped = parallel::visit_ranked(
-            graph,
-            node(vertex_id),
-            bucket,
+            Source::Lookup {
+                graph,
+                owner: node(vertex_id),
+                bucket,
+            },
             from,
             |other, rank, value| {
                 if other == from && rank < start.rank {
@@ -379,29 +392,25 @@ pub(crate) fn neighbors_capped(
     let vertex = node(vertex_id);
     Ok(with_graph(|graph| {
         let mut read = 0u32;
+        let mut found = Vec::new();
         for direction in ALL_SIDES {
-            for bucket in buckets(graph, vertex, direction) {
+            graph.label_edges(vertex, direction, &mut found);
+            for edges in &found {
                 if read >= cap {
                     return read;
                 }
-                graph.visit_ascending(
-                    vertex,
-                    bucket.label,
-                    bucket.direction,
-                    NodeId::new(0),
-                    |other, _| {
-                        if proxy::is_proxy(other) {
-                            return ControlFlow::Continue(());
-                        }
-                        out.push(vertex_of(other));
-                        read += 1;
-                        if read >= cap {
-                            ControlFlow::Break(())
-                        } else {
-                            ControlFlow::Continue(())
-                        }
-                    },
-                );
+                edges.visit_ascending(NodeId::new(0), |other, _| {
+                    if proxy::is_proxy(other) {
+                        return ControlFlow::Continue(());
+                    }
+                    out.push(vertex_of(other));
+                    read += 1;
+                    if read >= cap {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                });
             }
         }
         read

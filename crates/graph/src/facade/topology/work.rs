@@ -18,8 +18,8 @@ use ic_stable_structures::storable::{Bound, Storable};
 use lara_graph::{Direction, NodeId, Progress};
 
 use super::change::{self, RemovedEdge};
-use super::parallel;
-use super::{Bucket, Half, TopologyError, node, vertex_of, with_graph_mut};
+use super::parallel::{self, Source};
+use super::{Half, TopologyError, node, vertex_of, with_graph_mut};
 use crate::facade::stable::memory::{self, Memory};
 
 /// How many edges one detach step removes, at least: it removes every edge to one other end
@@ -145,23 +145,29 @@ fn next_groups(graph: &super::Store, vertex: NodeId) -> Vec<Half> {
     let mut halves = Vec::new();
     let mut edges = 0u32;
     for direction in [Direction::Out, Direction::In, Direction::Undirected] {
-        for label in graph.edge_labels(vertex, direction) {
-            let bucket = Bucket { label, direction };
-            let full =
-                parallel::visit_groups(graph, vertex, bucket, NodeId::new(0), |other, group| {
-                    halves.push(Half {
-                        owner: vertex,
-                        bucket,
-                        other,
-                        rank: 0,
-                    });
-                    edges = edges.saturating_add(group.len());
-                    if edges >= DETACH_STEP_EDGES {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
+        let mut found = Vec::new();
+        graph.label_edges(vertex, direction, &mut found);
+        for label_edges in &found {
+            let source = Source::Found {
+                graph,
+                edges: label_edges,
+                direction,
+            };
+            let bucket = source.bucket();
+            let full = parallel::visit_groups(source, NodeId::new(0), |other, group| {
+                halves.push(Half {
+                    owner: vertex,
+                    bucket,
+                    other,
+                    rank: 0,
                 });
+                edges = edges.saturating_add(group.len());
+                if edges >= DETACH_STEP_EDGES {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            });
             if full.is_some() {
                 return halves;
             }
