@@ -1,9 +1,9 @@
-//! The store's vertices: lara-next nodes, one to one (ADR 0160). Ids are dense in
+//! The store's vertices: lara-graph nodes, one to one (ADR 0160). Ids are dense in
 //! creation order and never reused; a vertex keeps no row of its own, only a state. A proxy
 //! (ADR 0161) is a node too, and takes ids from the same sequence.
 
 use gleaph_graph_kernel::entry::VertexId;
-use lara_next::NodeState;
+use lara_graph::NodeState;
 
 use super::{Store, TopologyError, VERTEX_LIMIT, node, vertex_of, with_graph, with_graph_mut};
 

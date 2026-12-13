@@ -4,7 +4,7 @@
 //! The label's width is declared the first time a value of it is stored (Decision 7).
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
-use lara_next::{Direction, Label, MAX_WIDTH, Width};
+use lara_graph::{Direction, Label, MAX_WIDTH, Width};
 
 use super::change::{self, SlotMoves};
 use super::counterpart::CanonicalHalf;

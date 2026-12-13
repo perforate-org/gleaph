@@ -408,13 +408,13 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::SyncCoUpdate,
             ProductionCompat::Rebuildable,
         ),
-        // Topology store: lara-next's one memory (ADR 0160)
+        // Topology store: lara-graph's one memory (ADR 0160)
         region(
             "TOPOLOGY",
             12,
             StableMemoryClass::Canonical,
             "topology",
-            "The lara-next graph: vertices, their labels and columns, both halves of every edge and their inline values",
+            "The lara-graph graph: vertices, their labels and columns, both halves of every edge and their inline values",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
@@ -1656,7 +1656,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("graph layout missing {symbol}"))
                 .compat
         };
-        // The topology store survives via lara-next's header.
+        // The topology store survives via lara-graph's header.
         assert_eq!(compat_of("TOPOLOGY"), ProductionCompat::VersionedSurvivor);
         // Plan 0296 value envelope.
         assert_eq!(

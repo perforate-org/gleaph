@@ -3803,7 +3803,7 @@ dependencies = [
  "ic-stable-structures",
  "ic-stable-variable-memory-manager",
  "jiff",
- "lara-next",
+ "lara-graph",
  "leaph-gql",
  "leaph-gql-planner",
  "leaph-sql",
@@ -6002,15 +6002,9 @@ dependencies = [
 [[package]]
 name = "lara-graph"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/lara?rev=a27d838df7277c29541f52cade1fa11cdf4bbb37#a27d838df7277c29541f52cade1fa11cdf4bbb37"
-
-[[package]]
-name = "lara-next"
-version = "0.1.0"
-source = "git+https://github.com/perforate-org/lara?rev=a27d838df7277c29541f52cade1fa11cdf4bbb37#a27d838df7277c29541f52cade1fa11cdf4bbb37"
+source = "git+https://github.com/perforate-org/lara?rev=dad9f3cf18c752ebdf2b6d4097edcc3b1e6e5c91#dad9f3cf18c752ebdf2b6d4097edcc3b1e6e5c91"
 dependencies = [
  "ic-stable-structures",
- "lara-graph",
 ]
 
 [[package]]

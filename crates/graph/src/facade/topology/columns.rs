@@ -1,5 +1,5 @@
 //! Vertex columns: one fixed-width value per vertex for the vertices given one, held in
-//! lara-next's node columns. The bytes are opaque here; `facade::stable::vertex_columns` says
+//! lara-graph's node columns. The bytes are opaque here; `facade::stable::vertex_columns` says
 //! which property a column holds and how its values are encoded.
 
 use core::ops::ControlFlow;
@@ -7,7 +7,7 @@ use core::ops::ControlFlow;
 use core::ops::Bound;
 use gleaph_graph_kernel::entry::VertexId;
 
-use lara_next::{Column, Error, MAX_COLUMN_WIDTH};
+use lara_graph::{Column, Error, MAX_COLUMN_WIDTH};
 
 use super::{Store, TopologyError, node, vertex_of, with_graph, with_graph_mut};
 

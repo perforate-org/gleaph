@@ -1,5 +1,5 @@
 //! Gleaph's maintenance work list (ADR 0160): the vertices to detach, kept in their own memory
-//! because lara-next keeps no queue.
+//! because lara-graph keeps no queue.
 //!
 //! A key is 8 bytes, `[kind][node u32][0 u16][0]` big-endian, so the map's order is the order work
 //! is taken in. A key names its work, so listing the same work twice lists it once.
@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::StableBTreeMap;
 use ic_stable_structures::storable::{Bound, Storable};
-use lara_next::{Direction, NodeId, Progress};
+use lara_graph::{Direction, NodeId, Progress};
 
 use super::change::{self, RemovedEdge};
 use super::parallel;

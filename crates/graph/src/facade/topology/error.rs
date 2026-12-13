@@ -1,10 +1,10 @@
-//! What the store's operations fail with, in Gleaph's vocabulary: lara-next's errors are mapped
+//! What the store's operations fail with, in Gleaph's vocabulary: lara-graph's errors are mapped
 //! here, so nothing outside `topology` names them.
 
 use core::fmt;
 
 use gleaph_graph_kernel::entry::VertexId;
-use lara_next::Error;
+use lara_graph::Error;
 
 use super::{CanonicalEdgeOccurrence, Store};
 

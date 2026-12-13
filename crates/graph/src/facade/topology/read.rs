@@ -7,7 +7,7 @@
 use core::ops::{ControlFlow, Range};
 
 use gleaph_graph_kernel::entry::{Edge, EdgeOrder, EdgeOrientation, TaggedEdgeLabelId, VertexId};
-use lara_next::{Direction, NodeId};
+use lara_graph::{Direction, NodeId};
 
 use super::parallel::{self, Group};
 use super::{

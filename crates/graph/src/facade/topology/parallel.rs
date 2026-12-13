@@ -5,7 +5,7 @@
 
 use core::ops::ControlFlow;
 
-use lara_next::{Direction, NodeId};
+use lara_graph::{Direction, NodeId};
 
 use super::{Bucket, Store};
 
@@ -124,7 +124,7 @@ impl Group {
         bucket: Bucket,
         other: NodeId,
         value: &[u8],
-    ) -> Result<Self, lara_next::Error> {
+    ) -> Result<Self, lara_graph::Error> {
         let width = width(graph, bucket);
         let mut values = Vec::new();
         let count = match bucket.direction {

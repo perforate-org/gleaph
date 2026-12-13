@@ -41,7 +41,7 @@ const CANONICAL_EXPORT_SCOPES: MemoryId = MemoryId::new(10);
 // --- Exact ordinary derived-index pending floor (1 memory) ---
 const INDEX_PENDING_FLOOR: MemoryId = MemoryId::new(11);
 
-// --- Topology store: lara-next's one memory (ADR 0160) ---
+// --- Topology store: lara-graph's one memory (ADR 0160) ---
 const TOPOLOGY: MemoryId = MemoryId::new(12);
 
 // --- Topology maintenance work list (ADR 0160) (1 memory) ---
