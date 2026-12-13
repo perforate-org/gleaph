@@ -12,7 +12,6 @@
 //! answers from a heap count, without reading stable memory.
 
 use core::cell::RefCell;
-use core::ops::ControlFlow;
 use std::collections::BTreeSet;
 
 use gleaph_graph_kernel::entry::{RemoteVertexId, VertexId, VertexRef};
@@ -20,7 +19,7 @@ use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use ic_stable_structures::StableBTreeMap;
 use lara_graph::{Direction, NodeId};
 
-use super::{Bucket, TopologyError, node, parallel, vertex, vertex_of, with_graph};
+use super::{TopologyError, node, vertex, vertex_of, with_graph};
 use crate::facade::stable::memory::{self, Memory};
 
 thread_local! {
@@ -167,15 +166,14 @@ pub(crate) fn remote_shards_of(vertex_id: VertexId) -> BTreeSet<ShardId> {
     let vertex = node(vertex_id);
     with_graph(|graph| {
         for direction in [Direction::Out, Direction::In, Direction::Undirected] {
-            for label in graph.edge_labels(vertex, direction) {
-                let bucket = Bucket { label, direction };
-                let _ =
-                    parallel::visit_groups(graph, vertex, bucket, NodeId::new(0), |other, _| {
-                        if let Some(remote) = remote_of_vertex(vertex_of(other)) {
-                            shards.insert(remote.shard_id);
-                        }
-                        ControlFlow::<()>::Continue(())
-                    });
+            let mut found = Vec::new();
+            graph.label_edges(vertex, direction, &mut found);
+            for edges in &found {
+                edges.visit(|other| {
+                    if let Some(remote) = remote_of_vertex(vertex_of(other)) {
+                        shards.insert(remote.shard_id);
+                    }
+                });
             }
         }
     });
