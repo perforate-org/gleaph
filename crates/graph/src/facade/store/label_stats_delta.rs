@@ -83,6 +83,8 @@ impl GraphStore {
         }
         let watermark = self.retired_watermark();
         GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| m.evict_below(watermark, WATERMARK_GC_BUDGET));
+        crate::facade::stable::REMOTE_COPIES
+            .with_borrow_mut(|copies| copies.evict_applied_below(watermark, WATERMARK_GC_BUDGET));
     }
 
     /// Journal-first lookup for a request whose identity is already decoded and bounded.

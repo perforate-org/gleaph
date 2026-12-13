@@ -318,6 +318,33 @@ fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::EffectId>
     canister::handlers::ack_unique_effects(effect_ids);
 }
 
+/// Router → graph (replicated read): one page of a mutation's pinned remote-edge copies (ADR
+/// 0161), numbered past `after`. An empty page is the only end of them.
+#[update(guard = "guard_router_canister")]
+fn read_remote_copies(
+    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    after: Option<u64>,
+    limit: u32,
+) -> Vec<gleaph_graph_kernel::federation::RemoteCopyEffect> {
+    canister::handlers::read_remote_copies(mutation_id, after, limit)
+}
+
+/// Router → graph: writes the remote-edge copies shard `from` pinned for this shard, each once,
+/// and answers for each whether it is written (ADR 0161).
+#[update(guard = "guard_router_canister")]
+fn apply_remote_copies(
+    from: gleaph_graph_kernel::federation::ShardId,
+    copies: Vec<gleaph_graph_kernel::federation::RemoteCopyEffect>,
+) -> Vec<gleaph_graph_kernel::federation::RemoteCopyApplied> {
+    canister::handlers::apply_remote_copies(from, copies)
+}
+
+/// Router → graph: unpins remote-edge copies the Router has delivered (ADR 0161).
+#[update(guard = "guard_router_canister")]
+fn ack_remote_copies(ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>) {
+    canister::handlers::ack_remote_copies(ids);
+}
+
 /// Router → graph: bounded purge of a `ShardLocalGlobal` constraint's local unique entries for the
 /// DROP drain, returning whether the constraint's local table is now empty (ADR 0030). An
 /// update so the purge is replicated.

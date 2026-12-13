@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
-/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21): 22 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
+/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21), remote copies (22–24): 25 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -496,6 +496,33 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             StableMemoryClass::Canonical,
             "topology",
             "u32 -> GlobalVertexId: the remote vertex a proxy node stands for; a node with no entry is a vertex of this shard",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "REMOTE_COPIES_PINNED",
+            22,
+            StableMemoryClass::Canonical,
+            "topology",
+            "(MutationId, u64) -> (ShardId, RemoteCopy): the mirror copies of remote edges (ADR 0161) this shard owes others, pinned until the Router acks them",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "REMOTE_COPIES_NEXT",
+            23,
+            StableMemoryClass::Canonical,
+            "topology",
+            "u64 cell: the next remote copy number; it only grows, so no two pinned copies share an id",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "REMOTE_COPIES_APPLIED",
+            24,
+            StableMemoryClass::Canonical,
+            "topology",
+            "(MutationId, ShardId, u64) -> (): the remote copies other shards sent that this shard wrote, until their mutation is below the retired watermark (16)",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
@@ -1540,8 +1567,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 22);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(21));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 25);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(24));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1572,6 +1599,9 @@ mod tests {
                 "VERTEX_COLUMN_STRAYS",
                 "PROXY_NODES",
                 "PROXY_TARGETS",
+                "REMOTE_COPIES_PINNED",
+                "REMOTE_COPIES_NEXT",
+                "REMOTE_COPIES_APPLIED",
             ]
         );
         assert_eq!(

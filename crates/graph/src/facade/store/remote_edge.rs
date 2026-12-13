@@ -11,7 +11,10 @@
 use gleaph_graph_kernel::entry::{
     EdgeDirectedness, EdgeLabelId, EdgeOrientation, PropertyId, RemoteVertexId, VertexId,
 };
-use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
+use gleaph_graph_kernel::federation::{
+    GlobalVertexId, RemoteCopy, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
+    ShardId,
+};
 use gleaph_graph_kernel::plan_exec::MutationId;
 use leaph_gql::Value;
 
@@ -21,6 +24,7 @@ use super::handle::EdgeHandle;
 use super::helpers::{
     edge_storage_label, lara_label, validate_edge_inline_property_bytes_for_label,
 };
+use crate::facade::stable::REMOTE_COPIES;
 use crate::facade::topology::insert::EdgeEnds;
 use crate::facade::topology::{CanonicalEdgeOccurrence, change, proxy};
 
@@ -56,6 +60,44 @@ impl RemoteEdgeEnds {
         match self {
             Self::Outgoing { target, .. } => target,
             Self::Incoming { source, .. } | Self::Undirected { remote: source, .. } => source,
+        }
+    }
+
+    /// The edge's ends by global id, `local` being this shard's end: `(source, target)` of a
+    /// directed edge, `(local, remote)` of an undirected one.
+    fn global(self, local: GlobalVertexId) -> (GlobalVertexId, GlobalVertexId) {
+        match self {
+            Self::Outgoing { target, .. } => (local, target),
+            Self::Incoming { source, .. } => (source, local),
+            Self::Undirected { remote, .. } => (local, remote),
+        }
+    }
+
+    /// The ends `copy` names as `shard` sees them; `None` unless exactly one end is on `shard`.
+    fn of_copy(copy: &RemoteCopy, shard: ShardId) -> Option<Self> {
+        let local = |end: GlobalVertexId| VertexId::from(end.local_vertex_id.raw());
+        match (
+            copy.directedness,
+            copy.source.shard_id == shard,
+            copy.target.shard_id == shard,
+        ) {
+            (_, true, true) | (_, false, false) => None,
+            (EdgeDirectedness::Directed, true, false) => Some(Self::Outgoing {
+                source: local(copy.source),
+                target: copy.target,
+            }),
+            (EdgeDirectedness::Directed, false, true) => Some(Self::Incoming {
+                source: copy.source,
+                target: local(copy.target),
+            }),
+            (EdgeDirectedness::Undirected, true, false) => Some(Self::Undirected {
+                local: local(copy.source),
+                remote: copy.target,
+            }),
+            (EdgeDirectedness::Undirected, false, true) => Some(Self::Undirected {
+                local: local(copy.target),
+                remote: copy.source,
+            }),
         }
     }
 
@@ -232,12 +274,47 @@ impl GraphStore {
             }
         };
         match inserted {
-            Ok(handle) => Ok((handle, copy)),
+            Ok(handle) => {
+                if copy == EdgeCopy::Home {
+                    self.pin_mirror(
+                        ends,
+                        RemoteCopyOp::Insert,
+                        catalog_label,
+                        inline_property_bytes,
+                        mutation_id,
+                    );
+                }
+                Ok((handle, copy))
+            }
             Err(error) => {
                 proxy::release_if_bare(proxy)?;
                 Err(error)
             }
         }
+    }
+
+    /// Pins, for the other shard of `ends`, the mirror copy of the home copy just written or
+    /// removed here, in the same canonical segment.
+    fn pin_mirror(
+        &self,
+        ends: RemoteEdgeEnds,
+        op: RemoteCopyOp,
+        label: Option<EdgeLabelId>,
+        inline_property_bytes: &[u8],
+        mutation_id: MutationId,
+    ) {
+        let local = GlobalVertexId::from_posting_hit(self.own_shard(), u32::from(ends.local()));
+        let (source, target) = ends.global(local);
+        let copy = RemoteCopy {
+            op,
+            source,
+            target,
+            directedness: ends.directedness(),
+            label,
+            inline_property_bytes: inline_property_bytes.to_vec(),
+        };
+        REMOTE_COPIES
+            .with_borrow_mut(|copies| copies.pin(mutation_id, ends.remote().shard_id, copy));
     }
 
     /// Deletes this shard's copy of the edge between `ends` of `catalog_label` at `rank` among
@@ -278,7 +355,16 @@ impl GraphStore {
             EdgeCopy::Home => match self
                 .commit_delete_edge_by_handle(EdgeHandle::of_canonical(canonical), mutation_id)
             {
-                Ok(()) => true,
+                Ok(()) => {
+                    self.pin_mirror(
+                        ends,
+                        RemoteCopyOp::Delete { rank },
+                        catalog_label,
+                        &[],
+                        mutation_id,
+                    );
+                    true
+                }
                 Err(GraphStoreError::EdgeNotFound { .. }) => false,
                 Err(error) => return Err(error),
             },
@@ -289,6 +375,108 @@ impl GraphStore {
         };
         proxy::release_if_bare(proxy)?;
         Ok(removed)
+    }
+}
+
+/// What a shard did with one copy another shard sent it.
+#[derive(Debug)]
+enum CopyOutcome {
+    /// Written now.
+    Applied,
+    /// Written before: a redelivery.
+    AlreadyApplied,
+    /// Not written, for good: the copy names no vertex of this shard, its local end is gone, or
+    /// it would be a home copy. It stays pinned on the sending shard.
+    Refused(GraphStoreError),
+}
+
+impl CopyOutcome {
+    /// Whether the sending shard may unpin the copy.
+    #[cfg(test)]
+    const fn is_written(&self) -> bool {
+        matches!(self, Self::Applied | Self::AlreadyApplied)
+    }
+
+    fn wire(self) -> RemoteCopyApplied {
+        match self {
+            Self::Applied | Self::AlreadyApplied => RemoteCopyApplied::Written,
+            Self::Refused(error) => RemoteCopyApplied::Refused {
+                detail: error.to_string(),
+            },
+        }
+    }
+}
+
+impl GraphStore {
+    /// Up to `limit` of `mutation_id`'s pinned copies numbered past `after`. Only an empty page
+    /// ends them.
+    pub(crate) fn remote_copies_page(
+        &self,
+        mutation_id: MutationId,
+        after: Option<u64>,
+        limit: usize,
+    ) -> Vec<RemoteCopyEffect> {
+        REMOTE_COPIES.with_borrow(|copies| copies.page(mutation_id, after, limit))
+    }
+
+    /// Unpins the copies `ids`, which the Router has delivered.
+    pub(crate) fn ack_remote_copies(&self, ids: impl IntoIterator<Item = RemoteCopyId>) {
+        REMOTE_COPIES.with_borrow_mut(|copies| {
+            for id in ids {
+                copies.ack(id);
+            }
+        });
+    }
+
+    /// Writes the copies `effects` that shard `from` sent, each once, and answers for each.
+    pub(crate) fn apply_remote_copies(
+        &self,
+        from: ShardId,
+        effects: &[RemoteCopyEffect],
+    ) -> Vec<RemoteCopyApplied> {
+        effects
+            .iter()
+            .map(|effect| self.apply_remote_copy(from, effect).wire())
+            .collect()
+    }
+
+    /// Writes the copy `effect` that shard `from` sent, once: a copy already written is not
+    /// written again.
+    fn apply_remote_copy(&self, from: ShardId, effect: &RemoteCopyEffect) -> CopyOutcome {
+        let shard = self.own_shard();
+        let Some(ends) = RemoteEdgeEnds::of_copy(&effect.copy, shard)
+            .filter(|ends| effect.to_shard == shard && ends.remote().shard_id == from)
+        else {
+            return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
+        };
+        if REMOTE_COPIES.with_borrow(|copies| copies.was_applied(from, effect.id)) {
+            return CopyOutcome::AlreadyApplied;
+        }
+        if self.copy_of(ends) == EdgeCopy::Home {
+            return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
+        }
+        let copy = &effect.copy;
+        let written = match copy.op {
+            RemoteCopyOp::Insert => self
+                .insert_remote_edge(
+                    ends,
+                    copy.label,
+                    &copy.inline_property_bytes,
+                    Vec::new(),
+                    effect.id.mutation_id,
+                )
+                .map(|_| ()),
+            RemoteCopyOp::Delete { rank } => self
+                .delete_remote_edge(ends, copy.label, rank, effect.id.mutation_id)
+                .map(|_| ()),
+        };
+        match written {
+            Ok(()) => {
+                REMOTE_COPIES.with_borrow_mut(|copies| copies.record_applied(from, effect.id));
+                CopyOutcome::Applied
+            }
+            Err(error) => CopyOutcome::Refused(error),
+        }
     }
 }
 
@@ -511,5 +699,136 @@ mod tests {
         let read =
             crate::facade::topology::read::neighbors_capped(a, 10, &mut out).expect("neighbors");
         assert_eq!((read, out), (1, vec![b]));
+    }
+
+    #[test]
+    fn a_home_copy_pins_the_mirror_the_other_shard_owes() {
+        use gleaph_graph_kernel::entry::EdgeDirectedness;
+        use gleaph_graph_kernel::federation::RemoteCopyOp;
+        use gleaph_graph_kernel::plan_exec::MutationId;
+
+        let store = GraphStore::new();
+        let source = store.insert_vertex().expect("source");
+        let ends = RemoteEdgeEnds::Outgoing {
+            source,
+            target: remote(7),
+        };
+        store
+            .insert_remote_edge(ends, None, &[], Vec::new(), MutationId::new(9))
+            .expect("insert");
+        let pinned = store.remote_copies_page(MutationId::new(9), None, 8);
+        assert_eq!(pinned.len(), 1);
+        assert_eq!(pinned[0].to_shard, ShardId::new(1));
+        assert_eq!(pinned[0].copy.op, RemoteCopyOp::Insert);
+        assert_eq!(pinned[0].copy.directedness, EdgeDirectedness::Directed);
+        assert_eq!(
+            (pinned[0].copy.source, pinned[0].copy.target),
+            (
+                GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(source))),
+                remote(7)
+            )
+        );
+
+        assert!(
+            store
+                .delete_remote_edge(ends, None, 0, MutationId::new(10))
+                .expect("delete")
+        );
+        let pinned = store.remote_copies_page(MutationId::new(10), None, 8);
+        assert_eq!(pinned[0].copy.op, RemoteCopyOp::Delete { rank: 0 });
+
+        store.ack_remote_copies(
+            store
+                .remote_copies_page(MutationId::new(9), None, 8)
+                .into_iter()
+                .map(|effect| effect.id),
+        );
+        assert!(
+            store
+                .remote_copies_page(MutationId::new(9), None, 8)
+                .is_empty()
+        );
+    }
+
+    /// A copy shard 1 sends this shard (0) of an edge from its vertex `source` to `target` here.
+    fn sent(
+        target: VertexId,
+        op: gleaph_graph_kernel::federation::RemoteCopyOp,
+        sequence: u64,
+    ) -> gleaph_graph_kernel::federation::RemoteCopyEffect {
+        use gleaph_graph_kernel::federation::{RemoteCopy, RemoteCopyEffect, RemoteCopyId};
+        RemoteCopyEffect {
+            id: RemoteCopyId {
+                mutation_id: gleaph_graph_kernel::plan_exec::MutationId::new(4),
+                sequence,
+            },
+            to_shard: ShardId::new(0),
+            copy: RemoteCopy {
+                op,
+                source: remote(3),
+                target: GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(target))),
+                directedness: gleaph_graph_kernel::entry::EdgeDirectedness::Directed,
+                label: None,
+                inline_property_bytes: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_sent_copy_is_written_once() {
+        use super::CopyOutcome;
+        use gleaph_graph_kernel::federation::RemoteCopyOp;
+
+        let store = GraphStore::new();
+        let target = store.insert_vertex().expect("target");
+        let insert = sent(target, RemoteCopyOp::Insert, 0);
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(1), &insert),
+            CopyOutcome::Applied
+        ));
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(1), &insert),
+            CopyOutcome::AlreadyApplied
+        ));
+        assert_eq!(store.directed_in_edges(target).expect("in").len(), 1);
+        assert!(
+            store
+                .remote_copies_page(insert.id.mutation_id, None, 8)
+                .is_empty(),
+            "a mirror pins nothing"
+        );
+
+        let delete = sent(target, RemoteCopyOp::Delete { rank: 0 }, 1);
+        assert!(
+            store
+                .apply_remote_copy(ShardId::new(1), &delete)
+                .is_written()
+        );
+        assert!(store.directed_in_edges(target).expect("in").is_empty());
+        assert_eq!(proxy::count(), 0);
+    }
+
+    #[test]
+    fn a_misaddressed_copy_is_refused() {
+        use super::CopyOutcome;
+        use gleaph_graph_kernel::federation::RemoteCopyOp;
+
+        let store = GraphStore::new();
+        let target = store.insert_vertex().expect("target");
+        let insert = sent(target, RemoteCopyOp::Insert, 0);
+        // Sent by a shard that is not the remote end's.
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(2), &insert),
+            CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed)
+        ));
+        // A home copy (the source is here) is never sent.
+        let mut home = insert.clone();
+        core::mem::swap(&mut home.copy.source, &mut home.copy.target);
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(1), &home),
+            CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed)
+        ));
+        assert!(store.directed_in_edges(target).expect("in").is_empty());
+        assert!(store.directed_out_edges(target).expect("out").is_empty());
     }
 }

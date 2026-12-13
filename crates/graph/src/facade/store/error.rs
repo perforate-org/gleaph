@@ -49,6 +49,9 @@ pub enum GraphStoreError {
     RemoteEndOnThisShard(gleaph_graph_kernel::federation::GlobalVertexId),
     /// Properties were given to the mirror copy of a remote edge, which carries none.
     MirrorEdgeProperties,
+    /// A remote-edge copy sent to this shard is not a mirror copy of an edge between one of its
+    /// vertices and one of the sending shard's.
+    RemoteCopyMisaddressed,
     /// Federated expand returned or attempted to send invalid edge-inline-property-bytes bytes.
     FederatedExpandPayload {
         /// Human-readable decode or encode failure.
@@ -128,6 +131,12 @@ impl fmt::Display for GraphStoreError {
             Self::MirrorEdgeProperties => {
                 write!(f, "the mirror copy of a remote edge carries no properties")
             }
+            Self::RemoteCopyMisaddressed => {
+                write!(
+                    f,
+                    "the remote-edge copy is not a mirror copy owed by this shard"
+                )
+            }
             Self::FederatedExpandPayload { detail } => {
                 write!(
                     f,
@@ -174,6 +183,7 @@ impl std::error::Error for GraphStoreError {
             | Self::EdgeInlinePropertyBytesWidthMismatch { .. }
             | Self::RemoteEndOnThisShard(_)
             | Self::MirrorEdgeProperties
+            | Self::RemoteCopyMisaddressed
             | Self::FederatedExpandPayload { .. }
             | Self::VertexTombstoned => None,
             Self::IndexBuildAdmission(error) => Some(error),

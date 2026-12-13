@@ -73,6 +73,14 @@ const PROXY_NODES: MemoryId = MemoryId::new(20);
 /// Proxy node to the remote vertex it stands for.
 const PROXY_TARGETS: MemoryId = MemoryId::new(21);
 
+// --- Remote-edge copies (ADR 0161) (3 memories) ---
+/// The mirror copies this shard's home copies leave for other shards, until the Router acks them.
+const REMOTE_COPIES_PINNED: MemoryId = MemoryId::new(22);
+/// The next remote copy number.
+const REMOTE_COPIES_NEXT: MemoryId = MemoryId::new(23);
+/// The copies other shards sent that this shard wrote.
+const REMOTE_COPIES_APPLIED: MemoryId = MemoryId::new(24);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -127,6 +135,8 @@ pub(crate) type StableCanonicalExportScopes = CanonicalExportScopeStore<Memory>;
 pub(crate) type StableIndexPendingFloor = super::index_pending_floor::IndexPendingFloor<Memory>;
 /// Default fills and the vertices written during them (ADR 0149).
 pub(crate) type StableDefaultFills = super::default_fills::DefaultFills<Memory>;
+/// The remote-edge copies owed and received (ADR 0161).
+pub(crate) type StableRemoteCopies = super::remote_copies::RemoteCopies<Memory>;
 /// The properties kept in vertex columns.
 pub(crate) type StableVertexColumns = super::vertex_columns::VertexColumns<Memory>;
 
@@ -202,6 +212,9 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("vertex_column_strays", 19, VERTEX_COLUMN_STRAYS),
         ("proxy_nodes", 20, PROXY_NODES),
         ("proxy_targets", 21, PROXY_TARGETS),
+        ("remote_copies_pinned", 22, REMOTE_COPIES_PINNED),
+        ("remote_copies_next", 23, REMOTE_COPIES_NEXT),
+        ("remote_copies_applied", 24, REMOTE_COPIES_APPLIED),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -326,6 +339,14 @@ pub(crate) fn init_vertex_columns() -> StableVertexColumns {
     super::vertex_columns::VertexColumns::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_COLUMNS)),
         MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_COLUMN_STRAYS)),
+    )
+}
+
+pub(crate) fn init_remote_copies() -> StableRemoteCopies {
+    super::remote_copies::RemoteCopies::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(REMOTE_COPIES_PINNED)),
+        MEMORY_MANAGER.with(|m| m.borrow().get(REMOTE_COPIES_NEXT)),
+        MEMORY_MANAGER.with(|m| m.borrow().get(REMOTE_COPIES_APPLIED)),
     )
 }
 
@@ -525,13 +546,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 22);
+        assert_eq!(stats.regions.len(), 25);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((21, "proxy_targets"))
+            Some((24, "remote_copies_applied"))
         );
     }
 }
