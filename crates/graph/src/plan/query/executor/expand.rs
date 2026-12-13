@@ -528,4 +528,7 @@ mod label_expr;
 mod var_len;
 pub(crate) use execute::execute_expand;
 pub(crate) use label_expr::edge_binding_matches_label_expr;
-pub(crate) use var_len::{VarLenEnv, collect_var_len_expand_rows, execute_var_len_expand};
+pub(crate) use var_len::{
+    Crossing, Trail, VarLenCrossings, VarLenEnv, VarLenSink, VarLenStart,
+    collect_var_len_expand_rows, continue_var_len_expand, execute_var_len_expand,
+};

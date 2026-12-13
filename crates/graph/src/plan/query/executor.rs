@@ -36,6 +36,7 @@ pub(crate) fn param_map_key(name: &str) -> &str {
 }
 
 pub(crate) use expand::ExpandDst;
+pub(crate) use expand::Trail;
 #[cfg(test)]
 pub(crate) use expand::edge_binding_for_expand;
 
@@ -240,7 +241,8 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
         }
         _ => &[],
     };
-    let walk_from = start.walk_from();
+    let mut start = start;
+    let walk_from = start.take_walk();
     let (ops, mut initial_rows) = start.into_parts();
     if let (scan::PageSource::Seeds(variable), false) = (source, arms_read.is_empty()) {
         // ADR 0158: an earlier arm's walk read the vertices that arm covers.

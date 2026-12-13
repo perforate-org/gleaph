@@ -22,6 +22,10 @@ pub enum WalkResumeV1 {
     /// This expand reached a vertex of the receiver: finish the hop there (the destination's
     /// filter) and run the plan from the next operator.
     FinishingHop(u32),
+    /// This variable-length expand reached a vertex of the receiver part-way along its paths:
+    /// each row carries the path so far ([`WalkTrailV1`]); the receiver finishes the hop that
+    /// arrived and walks on from there, then runs the plan from the next operator.
+    Extending(u32),
 }
 
 impl WalkResumeV1 {
@@ -29,7 +33,7 @@ impl WalkResumeV1 {
     #[must_use]
     pub const fn op(self) -> u32 {
         match self {
-            Self::Before(op) | Self::FinishingHop(op) => op,
+            Self::Before(op) | Self::FinishingHop(op) | Self::Extending(op) => op,
         }
     }
 }
@@ -74,11 +78,39 @@ pub struct CarriedVariableV1 {
     pub binding: CarriedBindingV1,
 }
 
+/// The part of a variable-length path a sender walked before it reached the receiver.
+///
+/// The path runs `vertices[0]`, `hops[0]`, `vertices[1]`, ... and its last hop arrives at
+/// `arrival`, the receiver's vertex; each of the optional fields is there when the expand binds
+/// what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct WalkTrailV1 {
+    /// The vertex the path reached on the receiver.
+    pub arrival: GlobalVertexId,
+    /// The vertices before `arrival`, from the path's start (no vertex repeats on the path).
+    pub vertices: Vec<GlobalVertexId>,
+    /// The vertices before `arrival` as the query returns them (a GQL list).
+    pub vertex_values: Option<CanonicalGqlValueBytesV1>,
+    /// Every hop's edge as the expand binds it (a GQL list).
+    pub edges: Option<CanonicalGqlValueBytesV1>,
+    /// Every hop's edge inline bytes, as the expand's per-hop auxiliary binding (a GQL list).
+    pub hop_aux: Option<CanonicalGqlValueBytesV1>,
+    /// The path up to and including the last hop's edge (a GQL path without its last vertex).
+    pub path: Option<CanonicalGqlValueBytesV1>,
+}
+
+/// One carried row: its variables, and for [`WalkResumeV1::Extending`] the path it is on.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct WalkRowV1 {
+    pub variables: Vec<CarriedVariableV1>,
+    pub trail: Option<WalkTrailV1>,
+}
+
 /// Rows that resume the plan at one point on one shard.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct WalkRowsV1 {
     pub resume: WalkResumeV1,
-    pub rows: Vec<Vec<CarriedVariableV1>>,
+    pub rows: Vec<WalkRowV1>,
 }
 
 /// Rows a shard hands to another shard.
@@ -136,25 +168,35 @@ mod tests {
             shard_id: ShardId::new(2),
             rows: WalkRowsV1 {
                 resume: WalkResumeV1::FinishingHop(3),
-                rows: vec![vec![
-                    CarriedVariableV1 {
-                        variable: "b".into(),
-                        binding: CarriedBindingV1::Vertex(vertex),
-                    },
-                    CarriedVariableV1 {
-                        variable: "a".into(),
-                        binding: CarriedBindingV1::Element(CarriedElementV1 {
-                            vertex: None,
-                            element_id: vec![1],
-                            labels: vec![VertexLabelId::from_raw(4)],
-                            properties: vec![CarriedPropertyV1 {
-                                property: PropertyId::from_raw(5),
+                rows: vec![WalkRowV1 {
+                    variables: vec![
+                        CarriedVariableV1 {
+                            variable: "b".into(),
+                            binding: CarriedBindingV1::Vertex(vertex),
+                        },
+                        CarriedVariableV1 {
+                            variable: "a".into(),
+                            binding: CarriedBindingV1::Element(CarriedElementV1 {
+                                vertex: None,
+                                element_id: vec![1],
+                                labels: vec![VertexLabelId::from_raw(4)],
+                                properties: vec![CarriedPropertyV1 {
+                                    property: PropertyId::from_raw(5),
+                                    value: vec![0],
+                                }],
                                 value: vec![0],
-                            }],
-                            value: vec![0],
-                        }),
-                    },
-                ]],
+                            }),
+                        },
+                    ],
+                    trail: Some(WalkTrailV1 {
+                        arrival: vertex,
+                        vertices: vec![GlobalVertexId::new(ShardId::new(1), LocalVertexId::new(3))],
+                        vertex_values: None,
+                        edges: Some(vec![2]),
+                        hop_aux: None,
+                        path: Some(vec![3]),
+                    }),
+                }],
             },
         }];
         let bytes = encode_walk_exits(&exits).expect("encode");

@@ -52,7 +52,7 @@ pub struct SeededPlan<'a> {
 }
 
 /// Where a read that may cross to another shard (ADR 0162) starts in its plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WalkFrom {
     /// Index in the whole plan of the first op the run starts from.
     pub(crate) base: usize,
@@ -60,12 +60,15 @@ pub(crate) struct WalkFrom {
 }
 
 /// How a walk enters its first op.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum WalkEntry {
     /// Run the first op as written.
     Start,
     /// The first op is an expand another shard ran into this shard's vertex: finish that hop.
     FinishingHop,
+    /// The first op is a variable-length expand whose paths other shards walked here: walk on
+    /// from where each row's trail arrived (ADR 0163), one trail per row.
+    Extending(Vec<super::query::Trail>),
 }
 
 impl<'a> SeededPlan<'a> {
@@ -88,6 +91,7 @@ impl<'a> SeededPlan<'a> {
         ops: &'a [PlanOp],
         resume: gleaph_graph_kernel::walk_wire::WalkResumeV1,
         rows: Vec<PlanRow>,
+        trails: Vec<super::query::Trail>,
     ) -> Result<Self, super::query::PlanQueryError> {
         use gleaph_graph_kernel::walk_wire::WalkResumeV1;
         let base = usize::try_from(resume.op()).unwrap_or(usize::MAX);
@@ -100,6 +104,7 @@ impl<'a> SeededPlan<'a> {
         let entry = match resume {
             WalkResumeV1::Before(_) => WalkEntry::Start,
             WalkResumeV1::FinishingHop(_) => WalkEntry::FinishingHop,
+            WalkResumeV1::Extending(_) => WalkEntry::Extending(trails),
         };
         Ok(Self {
             ops: Cow::Borrowed(rest),
@@ -130,8 +135,8 @@ impl<'a> SeededPlan<'a> {
     }
 
     /// Where the run starts in its plan when it may cross shards; `None` when it stays here.
-    pub(crate) fn walk_from(&self) -> Option<WalkFrom> {
-        self.walk
+    pub(crate) fn take_walk(&mut self) -> Option<WalkFrom> {
+        self.walk.take()
     }
 
     /// Router seed rows: the leading seedable anchors they bind are replaced by the rows.

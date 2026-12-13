@@ -15,7 +15,7 @@ use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
     CarriedBindingV1, CarriedElementV1, CarriedPropertyV1, CarriedVariableV1, WalkExitV1,
-    WalkResumeV1, WalkRowsV1,
+    WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
 };
 use leaph_gql::Value;
 use leaph_gql_planner::PhysicalPlan;
@@ -24,7 +24,10 @@ use leaph_gql_planner::plan::PlanOp;
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
 use super::context::ExecuteCtx;
-use super::expand::{ForeignDsts, execute_expand, expand_common};
+use super::expand::{
+    ForeignDsts, Trail, VarLenCrossings, continue_var_len_expand, execute_expand,
+    execute_var_len_expand, expand_common,
+};
 use super::{CarriedElement, PlanBinding, execute_ops_from, row_matches_all};
 use crate::facade::GraphStore;
 use crate::plan::seed_anchor::{WalkEntry, WalkFrom};
@@ -35,6 +38,8 @@ pub(crate) struct WalkExit {
     pub(crate) shard: ShardId,
     pub(crate) resume: WalkResumeV1,
     pub(crate) row: PlanRow,
+    /// The path so far, for [`WalkResumeV1::Extending`].
+    pub(crate) trail: Option<Trail>,
 }
 
 /// What a walk left on this shard and what it handed on.
@@ -63,18 +68,40 @@ pub(crate) async fn execute_walk(
     let mut rows = rows;
     let mut exits = Vec::new();
     let mut done = 0;
-    if from.entry == WalkEntry::FinishingHop {
-        let op = ops
-            .first()
-            .ok_or(PlanQueryError::UnsupportedOp("walk resumes past the plan"))?;
-        rows = finish_hop(ctx, op, rows)?;
-        done = 1;
+    let first = || {
+        ops.first()
+            .ok_or(PlanQueryError::UnsupportedOp("walk resumes past the plan"))
+    };
+    match from.entry {
+        WalkEntry::Start => {}
+        WalkEntry::FinishingHop => {
+            rows = finish_hop(ctx, first()?, rows)?;
+            done = 1;
+        }
+        WalkEntry::Extending(trails) => {
+            let op = first()?;
+            if !extends(op) || trails.len() != rows.len() {
+                return Err(PlanQueryError::UnsupportedOp(
+                    "walk extends paths at an op that is no variable-length expand",
+                ));
+            }
+            let mut crossings = Vec::new();
+            rows = continue_var_len_expand(
+                op,
+                ctx,
+                rows.into_iter().zip(trails).collect(),
+                dst_filter(op),
+                VarLenCrossings::HandOff(&mut crossings),
+            )?;
+            exits.extend(crossed(ctx, op_index(from.base)?, crossings)?);
+            done = 1;
+        }
     }
     let mut at = done;
     // A scan pairs rows with this shard's vertices, so it runs only before the walk can stop a row.
     let mut scans = Scans::Lead;
     while let Some(op) = ops.get(at) {
-        if walks_from_source(op) {
+        if walks_from_source(op) || extends(op) {
             scans = Scans::Behind;
             rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
             let resume_at = op_index(from.base + at)?;
@@ -87,9 +114,25 @@ pub(crate) async fn execute_walk(
                         vertex.shard_id,
                         WalkResumeV1::Before(resume_at),
                         &row,
+                        None,
                     )?),
                     None => here.push(row),
                 }
+            }
+            if extends(op) {
+                let mut crossings = Vec::new();
+                rows = execute_var_len_expand(
+                    op,
+                    ctx,
+                    here,
+                    dst_filter(op),
+                    VarLenCrossings::HandOff(&mut crossings),
+                )
+                .await?;
+                exits.extend(crossed(ctx, resume_at, crossings)?);
+                done = at + 1;
+                at += 1;
+                continue;
             }
             let mut arrived = Vec::new();
             rows = execute_expand(
@@ -110,6 +153,7 @@ pub(crate) async fn execute_walk(
                     vertex.shard_id,
                     WalkResumeV1::FinishingHop(resume_at),
                     &row,
+                    None,
                 )?);
             }
             done = at + 1;
@@ -153,6 +197,7 @@ fn carry_out(
     shard: ShardId,
     resume: WalkResumeV1,
     row: &PlanRow,
+    trail: Option<Trail>,
 ) -> Result<WalkExit, PlanQueryError> {
     let evaluator = ctx.expr_evaluator(None);
     let mut carried = PlanRow::new();
@@ -163,7 +208,28 @@ fn carry_out(
         shard,
         resume,
         row: carried,
+        trail,
     })
+}
+
+/// The exits of paths a variable-length expand at `op` walked to other shards' vertices.
+fn crossed(
+    ctx: &ExecuteCtx<'_>,
+    op: u32,
+    crossings: Vec<super::expand::Crossing>,
+) -> Result<Vec<WalkExit>, PlanQueryError> {
+    crossings
+        .into_iter()
+        .map(|crossing| {
+            carry_out(
+                ctx,
+                crossing.trail.arrival.shard_id,
+                WalkResumeV1::Extending(op),
+                &crossing.row,
+                Some(crossing.trail),
+            )
+        })
+        .collect()
 }
 
 /// The vertex `binding` names when it lives on a shard other than `own`.
@@ -187,6 +253,20 @@ fn walks_from_source(op: &PlanOp) -> bool {
         } => var_len.is_none() && path_var.is_none(),
         _ => false,
     }
+}
+
+/// A variable-length expand: its paths go on where they reach another shard (ADR 0163).
+fn extends(op: &PlanOp) -> bool {
+    matches!(
+        op,
+        PlanOp::Expand {
+            var_len: Some(_),
+            ..
+        } | PlanOp::ExpandFilter {
+            var_len: Some(_),
+            ..
+        }
+    )
 }
 
 /// Whether the walk has stopped a row yet: until then its scans are the plan's leading ones.
@@ -237,12 +317,11 @@ fn op_index(index: usize) -> Result<u32, PlanQueryError> {
 /// and [`PlanQueryError::UnsupportedOp`] for a binding [`super::QueryExprEvaluator::carry`]
 /// would have read.
 pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, PlanQueryError> {
-    let mut grouped: BTreeMap<(ShardId, WalkResumeV1), Vec<Vec<CarriedVariableV1>>> =
-        BTreeMap::new();
+    let mut grouped: BTreeMap<(ShardId, WalkResumeV1), Vec<WalkRowV1>> = BTreeMap::new();
     for exit in exits {
-        let mut row = Vec::new();
+        let mut variables = Vec::new();
         for (variable, binding) in exit.row.iter() {
-            row.push(CarriedVariableV1 {
+            variables.push(CarriedVariableV1 {
                 variable: variable.to_owned(),
                 binding: binding_to_wire(binding)?,
             });
@@ -250,7 +329,10 @@ pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, Pla
         grouped
             .entry((exit.shard, exit.resume))
             .or_default()
-            .push(row);
+            .push(WalkRowV1 {
+                variables,
+                trail: exit.trail.map(trail_to_wire).transpose()?,
+            });
     }
     Ok(grouped
         .into_iter()
@@ -259,6 +341,56 @@ pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, Pla
             rows: WalkRowsV1 { resume, rows },
         })
         .collect())
+}
+
+fn trail_to_wire(trail: Trail) -> Result<WalkTrailV1, PlanQueryError> {
+    let list = |values: Option<Vec<Value>>| {
+        values
+            .map(|values| value_bytes(&Value::List(values)))
+            .transpose()
+    };
+    Ok(WalkTrailV1 {
+        arrival: trail.arrival,
+        vertices: trail.vertices,
+        vertex_values: list(trail.vertex_values)?,
+        edges: list(trail.edges)?,
+        hop_aux: list(trail.hop_aux)?,
+        path: trail
+            .path
+            .map(|path| value_bytes(&Value::Path(path)))
+            .transpose()?,
+    })
+}
+
+fn trail_from_wire(trail: WalkTrailV1) -> Result<Trail, PlanQueryError> {
+    let list = |bytes: Option<Vec<u8>>| -> Result<Option<Vec<Value>>, PlanQueryError> {
+        bytes
+            .map(|bytes| match value_from_bytes(&bytes)? {
+                Value::List(values) => Ok(values),
+                _ => Err(not_a_trail()),
+            })
+            .transpose()
+    };
+    Ok(Trail {
+        arrival: trail.arrival,
+        vertices: trail.vertices,
+        vertex_values: list(trail.vertex_values)?,
+        edges: list(trail.edges)?,
+        hop_aux: list(trail.hop_aux)?,
+        path: trail
+            .path
+            .map(|bytes| match value_from_bytes(&bytes)? {
+                Value::Path(path) => Ok(path),
+                _ => Err(not_a_trail()),
+            })
+            .transpose()?,
+    })
+}
+
+fn not_a_trail() -> PlanQueryError {
+    PlanQueryError::InvalidExpressionValue {
+        expression: "walk carries a trail part of the wrong shape".into(),
+    }
 }
 
 fn binding_to_wire(binding: &PlanBinding) -> Result<CarriedBindingV1, PlanQueryError> {
@@ -294,7 +426,8 @@ fn binding_to_wire(binding: &PlanBinding) -> Result<CarriedBindingV1, PlanQueryE
     })
 }
 
-/// Rows another shard handed to this one, as rows of `plan`, with where they resume.
+/// Rows another shard handed to this one, as rows of `plan`, with where they resume and, for
+/// [`WalkResumeV1::Extending`], each row's trail.
 ///
 /// A vertex of this shard becomes a vertex binding again; a row whose vertex is gone here is
 /// dropped, as a walk drops a row whose vertex it cannot read. When the rows finish a hop, its
@@ -309,7 +442,7 @@ pub(crate) fn rows_from_wire(
     execution: &crate::gql_execution_context::GqlExecutionContext,
     plan: &PhysicalPlan,
     walk: WalkRowsV1,
-) -> Result<(WalkResumeV1, Vec<PlanRow>), PlanQueryError> {
+) -> Result<(WalkResumeV1, Vec<PlanRow>, Vec<Trail>), PlanQueryError> {
     let own = store.federation_routing().map(|routing| routing.shard_id);
     let hop = match walk.resume {
         WalkResumeV1::FinishingHop(op) => {
@@ -323,10 +456,21 @@ pub(crate) fn rows_from_wire(
             let common = expand_common(op);
             Some((common.dst, common.dst_property_projection))
         }
-        WalkResumeV1::Before(_) => None,
+        WalkResumeV1::Before(_) | WalkResumeV1::Extending(_) => None,
     };
+    let extending = matches!(walk.resume, WalkResumeV1::Extending(_));
     let mut rows = Vec::with_capacity(walk.rows.len());
-    'rows: for variables in walk.rows {
+    let mut trails = Vec::new();
+    'rows: for WalkRowV1 { variables, trail } in walk.rows {
+        let trail = match (extending, trail) {
+            (true, Some(trail)) => Some(trail_from_wire(trail)?),
+            (false, None) => None,
+            _ => {
+                return Err(PlanQueryError::InvalidExpressionValue {
+                    expression: "walk rows carry trails only when they extend paths".into(),
+                });
+            }
+        };
         let mut row = super::super::row::empty_row_for_plan(plan);
         for CarriedVariableV1 { variable, binding } in variables {
             let here = |vertex: GlobalVertexId| {
@@ -356,8 +500,9 @@ pub(crate) fn rows_from_wire(
             row.introduce(variable, binding)?;
         }
         rows.push(row);
+        trails.extend(trail);
     }
-    Ok((walk.resume, rows))
+    Ok((walk.resume, rows, trails))
 }
 
 fn element_from_wire(element: CarriedElementV1) -> Result<CarriedElement, PlanQueryError> {

@@ -15,8 +15,8 @@ names, and what `RETURN` gives for it. A row that comes back to a vertex's shard
 vertex in place again.
 
 A row stops only while every operator before it takes rows one at a time: the plan's leading
-scans, single-hop expands, filters and `LET`. The first operator that needs every row at once (an
-aggregate, a sort, a limit, a join, a variable-length expand) ends the walk; rows reach it on the
+scans, expands, filters and `LET`. The first operator that needs every row at once (an
+aggregate, a sort, a limit, a join, a shortest path) ends the walk; rows reach it on the
 shard they ended on, and the Router merges per-shard results as it does for a fan-out.
 
 ## Considered Options
@@ -31,9 +31,11 @@ shard they ended on, and the Router merges per-shard results as it does for a fa
 
 ## Consequences
 - Each hop that leaves a shard costs one Router round to that shard and none back. A resumed row
-  runs past the operator it stopped at, so the rounds end within the plan's length.
+  runs past the operator it stopped at, so the rounds end within the plan's length (a
+  variable-length expand can take several rounds; ADR 0163).
 - A carried element reads as it was where it was stored, when the row left; a federated read has
   no shared snapshot (ADR 0029). An edge reached through its mirror carries only what the mirror
   holds (topology and its inline value).
 - Only a one-statement read crosses shards; writes and paged reads still stay on their shard.
-- Variable-length expands, paths and joins that cross shards wait for a later step.
+- Variable-length expands that cross shards come in ADR 0163; shortest paths and joins wait for a
+  later step.

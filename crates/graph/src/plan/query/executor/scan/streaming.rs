@@ -610,10 +610,13 @@ fn stream_var_len_expand(
             caller: execution.caller,
         },
         &row,
-        src_id,
+        crate::plan::query::executor::expand::VarLenStart::Source(src_id),
         label_id,
         dst_filter,
-        &mut expanded_rows,
+        crate::plan::query::executor::expand::VarLenSink {
+            rows: &mut expanded_rows,
+            crossings: crate::plan::query::executor::expand::VarLenCrossings::Stop,
+        },
     )?;
     let mut any = false;
     for expanded in expanded_rows {
