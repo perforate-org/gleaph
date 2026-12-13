@@ -173,9 +173,12 @@ impl<'a> SeededPlan<'a> {
                     _ => None,
                 },
             },
-            WalkResumeV1::Candidate(_) | WalkResumeV1::Padding(_) | WalkResumeV1::Matched(_) => {
+            WalkResumeV1::Candidate(_)
+            | WalkResumeV1::Padding(_)
+            | WalkResumeV1::Matched(_)
+            | WalkResumeV1::Writing(_) => {
                 return Err(super::query::PlanQueryError::InvalidExpressionValue {
-                    expression: "the Router settles candidates, paddings and matches; none is a point to resume at".into(),
+                    expression: "candidates, paddings and matches are the Router's to settle, and rows to write come as seeds; none is a point to resume at".into(),
                 });
             }
         };

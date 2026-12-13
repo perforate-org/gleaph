@@ -12,11 +12,13 @@ use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::validate_and_decode_inline_struct;
 use crate::property::{ensure_persistable, ensure_property_id};
 use gleaph_gql_ic::{UniqueKeyOutcome, encode_unique_value};
+use gleaph_gql_integration::write_walk::is_mutation_op;
+pub use gleaph_gql_integration::write_walk::read_prefix_len;
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::{ConstraintNameId, EdgeLabelId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::entry::{Edge, VertexId};
 use gleaph_graph_kernel::entry::{EdgeOrder, EdgeOrientation};
-use gleaph_graph_kernel::federation::ElementIdEncodingKey;
+use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
 use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, LabelStatsDelta, MutationId, ResolvedEdgeLabel,
     ResolvedInlineSchema, ResolvedInlineStructField,
@@ -71,6 +73,9 @@ pub struct PlanMutationBindings {
     /// Other variables of the current row (`LET`, projected values), by variable name: what a
     /// written value or a `FILTER` may read besides the elements.
     pub values: BTreeMap<String, Value>,
+    /// Elements of other shards the row's read prefix walked through (ADR 0168), by variable
+    /// name: what a written value may read, never what the segment writes.
+    pub carried: BTreeMap<String, crate::plan::query::PlanBinding>,
     /// Net per-label vertex and edge count changes of the segment.
     pub label_stats_delta: LabelStatsDelta,
     /// `CALL ... YIELD` columns from Gleaph finalize procedures in this plan.
@@ -230,16 +235,8 @@ pub(crate) async fn apply_mutation_ops_async(
                 labels,
                 properties,
             } => {
-                let src_id = *bindings.vertices.get(src.as_ref()).ok_or_else(|| {
-                    PlanMutationError::MissingVertexBinding {
-                        variable: src.to_string(),
-                    }
-                })?;
-                let dst_id = *bindings.vertices.get(dst.as_ref()).ok_or_else(|| {
-                    PlanMutationError::MissingVertexBinding {
-                        variable: dst.to_string(),
-                    }
-                })?;
+                let src_end = edge_end(bindings, src)?;
+                let dst_end = edge_end(bindings, dst)?;
                 let properties =
                     assignments_read(store, parameters, &execution, bindings, properties)?;
                 let properties = evaluator.resolve_assignments(&properties)?;
@@ -247,6 +244,41 @@ pub(crate) async fn apply_mutation_ops_async(
                 let property_ids = resolve_mutation_properties(&execution, properties)?;
                 let (inline_property, sidecar_properties) =
                     classify_edge_assignments(&execution, resolved_label, property_ids)?;
+                let (src_id, dst_id) = match (src_end, dst_end) {
+                    (EdgeEnd::Local(src_id), EdgeEnd::Local(dst_id)) => (src_id, dst_id),
+                    (src_end, dst_end) => {
+                        // ADR 0168: an end another shard holds, which the read prefix walked to.
+                        let (from, to) = match direction {
+                            EdgeDirection::PointingLeft => (dst_end, src_end),
+                            EdgeDirection::PointingRight | EdgeDirection::Undirected => {
+                                (src_end, dst_end)
+                            }
+                            other => return Err(PlanMutationError::UnsupportedDirection(*other)),
+                        };
+                        let Some(handle) = insert_edge_across(
+                            store,
+                            &execution,
+                            EdgeAcross {
+                                ends: (from, to),
+                                undirected: Directedness::of(*direction),
+                                label: resolved_label,
+                                inline_property: inline_property.as_ref(),
+                            },
+                            sidecar_properties,
+                            mutation_id,
+                        )?
+                        else {
+                            continue;
+                        };
+                        if let Some(label_id) = resolved_label {
+                            bindings.add_edge_label_delta(label_id, 1);
+                        }
+                        if let Some(variable) = variable {
+                            bindings.edges.insert(variable.to_string(), handle);
+                        }
+                        continue;
+                    }
+                };
                 let (from, to) = match direction {
                     EdgeDirection::PointingLeft => (dst_id, src_id),
                     EdgeDirection::PointingRight | EdgeDirection::Undirected => (src_id, dst_id),
@@ -310,7 +342,8 @@ pub(crate) async fn apply_mutation_ops_async(
                 .await?;
             }
             PlanOp::SetProperties { items } => {
-                let items = &*set_items_read(store, parameters, &execution, bindings, items)?;
+                let items = written_here(items, bindings, set_item_variable);
+                let items = &*set_items_read(store, parameters, &execution, bindings, &items)?;
                 let mut at = 0;
                 while at < items.len() {
                     let end = set_property_run_end(items, at, &execution, bindings);
@@ -338,10 +371,15 @@ pub(crate) async fn apply_mutation_ops_async(
                 }
             }
             PlanOp::RemoveProperties { items } => {
-                for item in items {
+                for item in written_here(items, bindings, remove_item_variable).iter() {
                     execute_remove_item(store, item, &execution, bindings, mutation_id)?;
                 }
             }
+            // ADR 0168: another shard deletes its own element of the row.
+            PlanOp::DeleteVertex { variable }
+            | PlanOp::DetachDeleteVertex { variable }
+            | PlanOp::DeleteEdge { variable }
+                if bindings.carried.contains_key(variable.as_ref()) => {}
             PlanOp::DeleteVertex { variable } => {
                 let vertex_id = *bindings.vertices.get(variable.as_ref()).ok_or_else(|| {
                     PlanMutationError::MissingVertexBinding {
@@ -502,6 +540,7 @@ async fn apply_merge_async(
         vertices: bindings.vertices.clone(),
         edges: bindings.edges.clone(),
         values: bindings.values.clone(),
+        carried: bindings.carried.clone(),
     };
     let tail = merge_tail(merge.on_match, merge.rest);
     for found in &matches {
@@ -566,6 +605,7 @@ fn row_reader<'a>(
             vertices: &bindings.vertices,
             edges: &bindings.edges,
             values: &bindings.values,
+            carried: &bindings.carried,
         },
     )
 }
@@ -711,6 +751,8 @@ pub struct SeededMutationRow {
     pub edges: BTreeMap<String, EdgeHandle>,
     /// Other variables bound by the read phase (`LET`, projected values), by variable name.
     pub values: BTreeMap<String, Value>,
+    /// Elements of other shards the read phase walked through (ADR 0168), by variable name.
+    pub carried: BTreeMap<String, crate::plan::query::PlanBinding>,
 }
 
 impl SeededMutationRow {
@@ -729,31 +771,15 @@ impl SeededMutationRow {
                 crate::plan::query::PlanBinding::Value(value) => {
                     seed.values.insert(name.to_string(), value.clone());
                 }
+                crate::plan::query::PlanBinding::RemoteVertex(_)
+                | crate::plan::query::PlanBinding::Carried(_) => {
+                    seed.carried.insert(name.to_string(), binding.clone());
+                }
                 _ => {}
             }
         }
         seed
     }
-}
-
-/// Number of leading read-prefix ops in a DML plan: everything before the first op the
-/// mutation executor owns (a mutation op, a Gleaph-finalize `CALL`, or a `USE GRAPH`
-/// sub-plan). Those tail ops must run in the mutation executor, not the read phase.
-#[must_use]
-pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
-    ops.iter()
-        .position(|op| {
-            is_mutation_op(op)
-                || matches!(
-                    op,
-                    PlanOp::CallProcedure { .. }
-                        | PlanOp::UseGraph {
-                            sub_plan: Some(_),
-                            ..
-                        }
-                )
-        })
-        .unwrap_or(ops.len())
 }
 
 /// Run a plan's mutation tail once per read-phase seed row (ADR 0029 canonical segment).
@@ -795,6 +821,7 @@ pub async fn execute_mutation_tail_async(
             bindings.vertices = row.vertices.clone();
             bindings.edges = row.edges.clone();
             bindings.values = row.values.clone();
+            bindings.carried = row.carried.clone();
             Box::pin(apply_mutation_ops_async(
                 store,
                 mutation_ops,
@@ -1343,20 +1370,6 @@ fn procedure_yield_projection_value(
             property: "CALL YIELD".to_owned(),
         }),
     }
-}
-
-fn is_mutation_op(op: &PlanOp) -> bool {
-    matches!(
-        op,
-        PlanOp::InsertVertex { .. }
-            | PlanOp::InsertEdge { .. }
-            | PlanOp::SetProperties { .. }
-            | PlanOp::RemoveProperties { .. }
-            | PlanOp::DeleteVertex { .. }
-            | PlanOp::DetachDeleteVertex { .. }
-            | PlanOp::DeleteEdge { .. }
-            | PlanOp::Merge { .. }
-    )
 }
 
 fn plan_op_name(op: &PlanOp) -> &'static str {
@@ -2075,6 +2088,153 @@ fn resolve_vertex_labels(
 
 /// Refuses an edge with `label` from `from` to `to` that the graph type does not let the label
 /// connect (the endpoints the Router resolved into the label's entry).
+/// An end of an edge a row inserts: a vertex of this shard, or a vertex of another shard the
+/// write's read prefix walked to (ADR 0168), with the labels it carried when it carried them.
+enum EdgeEnd<'a> {
+    Local(VertexId),
+    Remote(GlobalVertexId, Option<&'a [VertexLabelId]>),
+}
+
+fn edge_end<'a>(
+    bindings: &'a PlanMutationBindings,
+    variable: &str,
+) -> Result<EdgeEnd<'a>, PlanMutationError> {
+    if let Some(vertex) = bindings.vertices.get(variable) {
+        return Ok(EdgeEnd::Local(*vertex));
+    }
+    match bindings.carried.get(variable) {
+        Some(crate::plan::query::PlanBinding::RemoteVertex(vertex)) => {
+            Ok(EdgeEnd::Remote(*vertex, None))
+        }
+        Some(crate::plan::query::PlanBinding::Carried(element)) => element
+            .vertex()
+            .map(|vertex| EdgeEnd::Remote(vertex, Some(element.labels())))
+            .ok_or_else(|| PlanMutationError::MissingVertexBinding {
+                variable: variable.to_owned(),
+            }),
+        _ => Err(PlanMutationError::MissingVertexBinding {
+            variable: variable.to_owned(),
+        }),
+    }
+}
+
+/// Whether an inserted edge has a direction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directedness {
+    Directed,
+    Undirected,
+}
+
+impl Directedness {
+    const fn of(direction: EdgeDirection) -> Self {
+        match direction {
+            EdgeDirection::Undirected => Self::Undirected,
+            _ => Self::Directed,
+        }
+    }
+}
+
+/// An edge a row inserts between a vertex of this shard and one of another shard.
+struct EdgeAcross<'a> {
+    /// Its source and target (its two ends when undirected).
+    ends: (EdgeEnd<'a>, EdgeEnd<'a>),
+    undirected: Directedness,
+    label: Option<EdgeLabelId>,
+    inline_property: Option<&'a InlineScalarProperty>,
+}
+
+/// Insert the home copy of an edge across shards here, pinning its mirror for the other shard
+/// (ADR 0161). The write's rows come to the shard of the edge's home copy (ADR 0168).
+fn insert_edge_across(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    edge: EdgeAcross<'_>,
+    sidecar_properties: Vec<(PropertyId, Value)>,
+    mutation_id: MutationId,
+) -> Result<Option<EdgeHandle>, PlanMutationError> {
+    use crate::facade::RemoteEdgeEnds;
+    let (from, to) = edge.ends;
+    let labels = |end: &EdgeEnd<'_>| match end {
+        EdgeEnd::Local(vertex) => Some(store.vertex_labels(*vertex)),
+        EdgeEnd::Remote(_, labels) => labels.map(<[VertexLabelId]>::to_vec),
+    };
+    if let Some(entry) = edge
+        .label
+        .and_then(|label| execution.resolved_edge_label(label))
+        && !entry.endpoints.is_empty()
+    {
+        let (Some(from_labels), Some(to_labels)) = (labels(&from), labels(&to)) else {
+            return Err(PlanMutationError::UnsupportedOp(
+                "an edge whose label constrains its ends needs the labels of the end on another \
+                 shard",
+            ));
+        };
+        if !entry.admits(&from_labels, &to_labels) {
+            return Err(PlanMutationError::EdgeEndpointLabels {
+                edge_label: entry.name.clone(),
+            });
+        }
+    }
+    let ends = match (edge.undirected, from, to) {
+        (Directedness::Directed, EdgeEnd::Local(source), EdgeEnd::Remote(target, _)) => {
+            RemoteEdgeEnds::Outgoing { source, target }
+        }
+        (Directedness::Directed, EdgeEnd::Remote(source, _), EdgeEnd::Local(target)) => {
+            RemoteEdgeEnds::Incoming { source, target }
+        }
+        (Directedness::Undirected, EdgeEnd::Local(local), EdgeEnd::Remote(remote, _))
+        | (Directedness::Undirected, EdgeEnd::Remote(remote, _), EdgeEnd::Local(local)) => {
+            RemoteEdgeEnds::Undirected { local, remote }
+        }
+        // Both ends live elsewhere: the shard of its home copy inserts it.
+        _ => return Ok(None),
+    };
+    if !store.holds_home_copy(ends) {
+        // The shard of its home copy, which the row also went to, inserts it.
+        return Ok(None);
+    }
+    let bytes = edge
+        .inline_property
+        .map_or(&[][..], |property| &property.inline_property_bytes[..]);
+    let (handle, _) =
+        store.insert_remote_edge(ends, edge.label, bytes, sidecar_properties, mutation_id)?;
+    Ok(Some(handle))
+}
+
+/// The items of a write that change elements of this shard: another shard the row went to
+/// writes the elements it carried here (ADR 0168).
+fn written_here<'i, T: Clone>(
+    items: &'i [T],
+    bindings: &PlanMutationBindings,
+    variable: fn(&T) -> &str,
+) -> Cow<'i, [T]> {
+    if items
+        .iter()
+        .all(|item| !bindings.carried.contains_key(variable(item)))
+    {
+        return Cow::Borrowed(items);
+    }
+    Cow::Owned(
+        items
+            .iter()
+            .filter(|item| !bindings.carried.contains_key(variable(item)))
+            .cloned()
+            .collect(),
+    )
+}
+
+fn set_item_variable(item: &SetPlanItem) -> &str {
+    let (SetPlanItem::Property { variable, .. }
+    | SetPlanItem::AllProperties { variable, .. }
+    | SetPlanItem::Label { variable, .. }) = item;
+    variable.as_ref()
+}
+
+fn remove_item_variable(item: &RemovePlanItem) -> &str {
+    let (RemovePlanItem::Property { variable, .. } | RemovePlanItem::Label { variable, .. }) = item;
+    variable.as_ref()
+}
+
 fn check_edge_endpoints(
     store: &GraphStore,
     execution: &GqlExecutionContext,

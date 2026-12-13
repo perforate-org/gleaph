@@ -3489,6 +3489,7 @@ pub(crate) async fn dispatch_search_read_plan(
                 page: None,
                 walk_resume_blob: None,
                 other_live_shards: None,
+                walk_purpose: None,
             },
         )
         .await

@@ -93,7 +93,7 @@ fn seeds_are_effective(seeds: Option<&SeedBindingsWire>) -> bool {
                     !entry.local_vertex_ids.is_empty() || !entry.local_edge_postings.is_empty()
                 })
         }
-        SeedBindingsWire::MutationTarget(_) => true,
+        SeedBindingsWire::MutationTarget(_) | SeedBindingsWire::Walked(_) => true,
     })
 }
 

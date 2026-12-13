@@ -26,7 +26,6 @@ pub use stable::vertex_properties::VertexPropertyStoreError;
 pub(crate) use ic_budget::delete_maintenance_budget;
 pub use ic_budget::{bulk_ingest_finalize_maintenance_budget, timer_lara_maintenance_budget};
 pub use ic_gql_extensions::{ic_extension_type_names, init_ic_gql_extensions};
-#[cfg(test)]
 pub(crate) use store::remote_edge::RemoteEdgeEnds;
 pub(crate) use store::vertex_hidden_by_pending_purge;
 pub use store::{

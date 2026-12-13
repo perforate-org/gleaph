@@ -1359,6 +1359,7 @@ fn bench_execute_args(
         page: None,
         walk_resume_blob: None,
         other_live_shards: None,
+        walk_purpose: None,
     }
 }
 

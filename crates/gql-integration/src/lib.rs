@@ -16,3 +16,4 @@
 )]
 
 pub mod path_extension;
+pub mod write_walk;

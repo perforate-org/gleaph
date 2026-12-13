@@ -350,6 +350,9 @@ pub struct ExecutePlanArgs {
     /// How many other live shards the graph has, for a read: rows of a join may meet their
     /// vertices (ADR 0166). `None` when the Router does not say.
     pub other_live_shards: Option<u32>,
+    /// What a walk reads for: `None` is [`crate::walk_wire::WalkPurposeV1::Read`]. A write's read
+    /// prefix walks before anything is written (ADR 0168).
+    pub walk_purpose: Option<crate::walk_wire::WalkPurposeV1>,
 }
 
 /// A bounded group of independent plan executions sent in one Router → Graph call.
@@ -2483,6 +2486,10 @@ pub enum SeedBindingsWire {
     /// if this target is unavailable. Its completed scalar journal counts applied targets (0 or
     /// 1), not RETURN projection rows.
     MutationTarget(SeedVertexBinding),
+    /// Rows that finished a write's read prefix on any shard, for this shard to write
+    /// ([`crate::walk_wire::WalkResumeV1::Writing`], ADR 0168): a
+    /// [`crate::walk_wire::WalkRowsV1`] as [`crate::walk_wire::encode_walk_rows`] encodes it.
+    Walked(Vec<u8>),
 }
 
 impl SeedBindingsWire {
@@ -2492,7 +2499,7 @@ impl SeedBindingsWire {
     pub fn completes_read_prefix(&self) -> bool {
         match self {
             Self::Relation(relation) => relation.complete_prefix_rows,
-            Self::MutationTarget(_) => true,
+            Self::MutationTarget(_) | Self::Walked(_) => true,
         }
     }
 }
@@ -3323,6 +3330,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
@@ -3395,6 +3403,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");

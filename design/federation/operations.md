@@ -12,7 +12,9 @@
 ## Placement of new elements
 
 The Router, not the shard, decides placement. A write anchored on existing data runs on the
-anchor's shard or shards ([ADR 0029](../adr/0029-shard-local-atomicity-and-cross-canister-consistency.md)).
+anchor's shard or shards ([ADR 0029](../adr/0029-shard-local-atomicity-and-cross-canister-consistency.md)),
+or, when its read prefix walks to other shards, on the shards of the elements each row changes
+([ADR 0168](../adr/0168-a-write-across-shards-reads-everything-before-writing.md)).
 A write that only inserts (no operator reads existing graph state) runs whole on the graph's
 latest shard, the live shard with the greatest shard id, which keeps it atomic and gives it
 read-your-own-writes between its statements. New elements therefore collect on the newest shard

@@ -43,6 +43,52 @@ pub fn take_walk_exits(result: &mut ExecutePlanResult) -> Result<Vec<WalkExitV1>
         })
 }
 
+/// Rows that finished a write's read prefix (ADR 0168), by the shard that writes them, with the
+/// op the prefix ends before.
+#[derive(Debug, Default)]
+pub struct Writes(BTreeMap<ShardId, (u32, Vec<WalkRowV1>)>);
+
+impl Writes {
+    /// Whether no row is left to write.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// One dispatch per shard that writes rows, seeded with them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::ShardNotRegistered`] for an unknown shard and
+    /// [`RouterError::InvalidArgument`] when the rows do not encode.
+    pub fn into_dispatches(
+        self,
+        store: &RouterStore,
+        graph_id: GraphId,
+    ) -> Result<Vec<ShardDispatch>, RouterError> {
+        self.0
+            .into_iter()
+            .map(|(shard_id, (at, rows))| {
+                let shard = store.resolve_shard(graph_id, shard_id)?;
+                let rows = encode_walk_rows(&WalkRowsV1 {
+                    resume: WalkResumeV1::Writing(at),
+                    rows,
+                    within: None,
+                })
+                .map_err(RouterError::InvalidArgument)?;
+                Ok(ShardDispatch {
+                    shard_id,
+                    graph_canister: shard.graph_canister,
+                    seed_bindings_blob: Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(
+                        &gleaph_graph_kernel::plan_exec::SeedBindingsWire::Walked(rows),
+                    )),
+                    resolved_search_blob: None,
+                })
+            })
+            .collect()
+    }
+}
+
 /// What a plan run across shards needs to follow its exits.
 pub struct WalkFollow<'a, F> {
     pub store: &'a RouterStore,
@@ -231,6 +277,8 @@ struct Candidates {
     pads: Vec<(ShardId, u32, WalkRowV1)>,
     /// The `(op, origin)` of every optional match some shard matched.
     matched: HashSet<(u32, Vec<u8>)>,
+    /// Rows that finished a write's read prefix, by the shard that writes them (ADR 0168).
+    writes: Writes,
 }
 
 impl Candidates {
@@ -244,6 +292,19 @@ impl Candidates {
         let mut run = Vec::with_capacity(exits.len());
         for mut exit in exits {
             match exit.rows.resume {
+                WalkResumeV1::Writing(op) => {
+                    let (at, rows) = self
+                        .writes
+                        .0
+                        .entry(exit.shard_id)
+                        .or_insert_with(|| (op, Vec::new()));
+                    if *at != op {
+                        return Err(RouterError::Conflict(
+                            "a write's read prefix ends at one op on every shard".into(),
+                        ));
+                    }
+                    rows.extend(exit.rows.rows);
+                }
                 WalkResumeV1::Padding(op) => {
                     let shard = exit.shard_id;
                     self.pads
@@ -453,7 +514,8 @@ fn progress(exit: &WalkExitV1) -> (u32, u8, u32, u8, usize) {
         | WalkResumeV1::Searching(op)
         | WalkResumeV1::Candidate(op)
         | WalkResumeV1::Padding(op)
-        | WalkResumeV1::Matched(op) => (op, 1),
+        | WalkResumeV1::Matched(op)
+        | WalkResumeV1::Writing(op) => (op, 1),
     };
     let path = exit
         .rows
@@ -482,7 +544,7 @@ pub async fn follow_walk_exits<F>(
     follow: WalkFollow<'_, F>,
     mut exits: Vec<WalkExitV1>,
     merged: &mut ExecutePlanResult,
-) -> Result<(), RouterError>
+) -> Result<Writes, RouterError>
 where
     F: Fn(&ShardDispatch) -> ExecutePlanArgs,
 {
@@ -531,7 +593,47 @@ where
             )?;
         }
     }
-    Ok(())
+    Ok(candidates.writes)
+}
+
+/// Walk a write's read prefix from `dispatches` with nothing written (ADR 0168), following every
+/// exit: the rows each shard writes. `follow.build_args` asks each shard for
+/// [`gleaph_graph_kernel::walk_wire::WalkPurposeV1::ReadBeforeWrite`].
+///
+/// # Errors
+///
+/// As [`follow_walk_exits`].
+pub async fn walk_before_write<F>(
+    follow: WalkFollow<'_, F>,
+    dispatches: &[ShardDispatch],
+) -> Result<Writes, RouterError>
+where
+    F: Fn(&ShardDispatch) -> ExecutePlanArgs,
+{
+    let calls = dispatches.iter().map(|dispatch| {
+        execute_plan_on_graph(dispatch.graph_canister, (follow.build_args)(dispatch))
+    });
+    let mut exits = Vec::new();
+    // A write's read prefix returns no rows of its own: only where its rows go.
+    let mut read = ExecutePlanResult {
+        row_count: 0,
+        rows_blob: None,
+        hot_forward_vertices: Default::default(),
+        search_chain_receipt: None,
+        next_page: None,
+        walk_exits_blob: None,
+    };
+    for reply in futures::future::join_all(calls).await {
+        let mut result = reply.map_err(RouterError::InvalidArgument)?;
+        exits.extend(take_walk_exits(&mut result)?);
+        merge_execute_plan_result(
+            &mut read,
+            result,
+            follow.merge_mode.clone(),
+            follow.mode.reply_execution(),
+        )?;
+    }
+    follow_walk_exits(follow, exits, &mut read).await
 }
 
 #[cfg(test)]
@@ -883,6 +985,42 @@ mod tests {
         assert_eq!(settled[0].rows.rows.len(), 1, "origin 1 matched on shard 1");
         assert!(settled[0].rows.rows[0].optional_origin.is_none());
         assert!(candidates.settle(&[]).expect("settle").is_empty());
+    }
+
+    #[test]
+    fn rows_to_write_wait_for_the_write_by_the_shard_that_writes_them() {
+        let row = || WalkRowV1 {
+            variables: Vec::new(),
+            trail: None,
+            candidate: None,
+            optional_origin: None,
+        };
+        let mut candidates = Candidates::default();
+        let run = candidates
+            .sort(
+                &[],
+                vec![
+                    exit(1, WalkResumeV1::Writing(3), vec![row(), row()]),
+                    exit(0, WalkResumeV1::Writing(3), vec![row()]),
+                    exit(1, WalkResumeV1::Writing(3), vec![row()]),
+                ],
+            )
+            .expect("sort");
+        assert!(run.is_empty(), "nothing is written while the prefix walks");
+        assert!(candidates.settle(&[]).expect("settle").is_empty());
+        let writes: Vec<(u32, u32, usize)> = candidates
+            .writes
+            .0
+            .iter()
+            .map(|(shard, (at, rows))| (shard.raw(), *at, rows.len()))
+            .collect();
+        assert_eq!(writes, vec![(0, 3, 1), (1, 3, 3)]);
+        assert!(
+            candidates
+                .sort(&[], vec![exit(0, WalkResumeV1::Writing(4), vec![row()])])
+                .is_err(),
+            "the prefix ends at one op"
+        );
     }
 
     #[test]
