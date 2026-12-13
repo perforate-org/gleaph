@@ -9,8 +9,9 @@
 - Intersection happens inside graph-index on `(shard_id, vertex_id)`, with no Graph calls.
 - A read with no index anchor runs only on a single-shard graph; on a multi-shard graph it is
   rejected. (An insert-only write is placed instead; see [operations.md](operations.md).)
-- Each shard executes against its own vertices and edges. A traversal that would leave the shard
-  fails with `UnsupportedOp`, and a property of a vertex on another shard cannot be projected.
+- Each shard executes against its own vertices and edges. A hop across a remote edge binds the
+  vertex on the other shard as a remote vertex; a further hop from it fails with `UnsupportedOp`,
+  and a property of a vertex on another shard cannot be projected.
 - The Router merges shard results: independent row batches are unioned and partial aggregates
   merged by group key ([ADR 0003](../adr/0003-federated-aggregate-merge.md)).
 - A federated read has no shared snapshot; each shard and projection is read at its own point,
