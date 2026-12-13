@@ -522,7 +522,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             24,
             StableMemoryClass::Canonical,
             "topology",
-            "(MutationId, ShardId, u64) -> (): the remote copies other shards sent that this shard wrote, until their mutation is below the retired watermark (16)",
+            "(MutationId, ShardId, u64) -> (): the remote copies other shards sent that this shard wrote, until the Router forgets them after the sending shard unpinned them",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),

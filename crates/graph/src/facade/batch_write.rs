@@ -17,8 +17,9 @@ use gleaph_graph_kernel::plan_exec::{
 use std::collections::BTreeMap;
 
 use super::GraphStore;
-use super::batch_placement::{BatchEdgeInput, BatchPlacementError};
+use super::batch_placement::{BatchEdgeInput, BatchEdgeTarget, BatchPlacementError};
 use super::mutation_executor::GraphMutationExecutor;
+use super::store::remote_edge::RemoteEdgeEnds;
 use crate::facade::GraphStoreError;
 
 #[derive(Debug)]
@@ -71,33 +72,54 @@ impl GraphStore {
     ) {
         for edge in edges {
             let properties = edge.initial_edge_properties.iter().cloned();
-            if edge.directed {
-                GraphMutationExecutor::insert_directed_edge_with_inline_property_bytes(
-                    self,
-                    edge.source_vertex_id,
-                    edge.target_vertex_id,
-                    edge.catalog_label,
-                    &edge.inline_property_bytes,
-                    properties,
-                    mutation_id,
-                )
-                .unwrap_or_else(|error| {
-                    panic!("ordered Graph scalar fallback failed after preflight: {error}")
-                });
-            } else {
-                GraphMutationExecutor::insert_undirected_edge_with_inline_property_bytes(
-                    self,
-                    edge.source_vertex_id,
-                    edge.target_vertex_id,
-                    edge.catalog_label,
-                    &edge.inline_property_bytes,
-                    properties,
-                    mutation_id,
-                )
-                .unwrap_or_else(|error| {
-                    panic!("ordered Graph scalar fallback failed after preflight: {error}")
-                });
-            }
+            let written = match (edge.target, edge.directed) {
+                (BatchEdgeTarget::Local(target), true) => {
+                    GraphMutationExecutor::insert_directed_edge_with_inline_property_bytes(
+                        self,
+                        edge.source_vertex_id,
+                        target,
+                        edge.catalog_label,
+                        &edge.inline_property_bytes,
+                        properties,
+                        mutation_id,
+                    )
+                    .map(drop)
+                }
+                (BatchEdgeTarget::Local(target), false) => {
+                    GraphMutationExecutor::insert_undirected_edge_with_inline_property_bytes(
+                        self,
+                        edge.source_vertex_id,
+                        target,
+                        edge.catalog_label,
+                        &edge.inline_property_bytes,
+                        properties,
+                        mutation_id,
+                    )
+                    .map(drop)
+                }
+                (BatchEdgeTarget::Remote(target), directed) => self
+                    .insert_remote_edge(
+                        if directed {
+                            RemoteEdgeEnds::Outgoing {
+                                source: edge.source_vertex_id,
+                                target,
+                            }
+                        } else {
+                            RemoteEdgeEnds::Undirected {
+                                local: edge.source_vertex_id,
+                                remote: target,
+                            }
+                        },
+                        edge.catalog_label,
+                        &edge.inline_property_bytes,
+                        properties.collect(),
+                        mutation_id,
+                    )
+                    .map(drop),
+            };
+            written.unwrap_or_else(|error| {
+                panic!("ordered Graph scalar fallback failed after preflight: {error}")
+            });
         }
     }
 

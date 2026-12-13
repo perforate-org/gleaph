@@ -555,6 +555,16 @@ pub async fn apply_remote_copies(
     call_graph_args(graph, "apply_remote_copies", &(from, copies)).await
 }
 
+/// Forgets on `graph` that copies `from` sent were written, once `from` has unpinned them (ADR
+/// 0161).
+pub async fn forget_remote_copies(
+    graph: Principal,
+    from: gleaph_graph_kernel::federation::ShardId,
+    ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>,
+) -> Result<(), String> {
+    call_graph_args(graph, "forget_remote_copies", &(from, ids)).await
+}
+
 /// Unpins remote-edge copies the Router has delivered (ADR 0161).
 pub async fn ack_remote_copies(
     graph: Principal,

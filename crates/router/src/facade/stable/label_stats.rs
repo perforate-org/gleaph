@@ -1736,7 +1736,7 @@ mod tests {
             resolved_properties: ResolvedPropertyTable::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: 10.into(),
-                target_local_vertex_id: 11.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(11.into()),
                 directed: true,
                 catalog_edge_label_id: None,
                 inline_property_bytes: Vec::new(),

@@ -2608,11 +2608,11 @@ async fn execute_ordered_edge_batch_classified(
     }
     let encoding_key = store.graph_element_id_encoding_key(graph_id)?;
     let endpoints = request
-        .decode_same_shard_endpoints(&encoding_key)
+        .decode_home_shard_endpoints(&encoding_key)
         .map_err(RouterError::InvalidArgument)?;
     let target_shard_id = endpoints
         .first()
-        .map(|(source, _)| source.shard_id)
+        .map(|(home, _)| home.shard_id)
         .ok_or_else(|| {
             RouterError::InvalidArgument("ordered edge batch has no endpoints".into())
         })?;
@@ -2693,6 +2693,21 @@ async fn execute_ordered_edge_batch_classified(
         store.abandon_router_mutation_routing_reservation(&mutation_key, mutation_id)?;
         return Err(error);
     }
+    // ADR 0161: the home shard pins a mirror copy of every remote edge it writes. Register the
+    // discovery row before the dispatch `await`, so it co-commits with the transition and effect
+    // recovery can always find the pinned copies and deliver them to the other shard.
+    let crosses_shards = endpoints
+        .iter()
+        .any(|(home, other)| home.shard_id != other.shard_id);
+    if crosses_shards {
+        store.register_pending_unique_effect(
+            graph_id,
+            mutation_id,
+            target_shard_id,
+            target_shard.graph_canister,
+            mutation_key,
+        );
+    }
 
     let graph_request = match store
         .router_mutation_record(&mutation_key)
@@ -2726,8 +2741,11 @@ async fn execute_ordered_edge_batch_classified(
             },
         ),
     )
-    .await
-    .map_err(RouterError::Internal)?;
+    .await;
+    if crosses_shards {
+        crate::recovery::arm_if_needed();
+    }
+    let graph_result = graph_result.map_err(RouterError::Internal)?;
     let receipt = match graph_result {
         GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) => {
             receipt
@@ -8302,7 +8320,7 @@ mod tests {
             resolved_properties: Default::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: 10.into(),
-                target_local_vertex_id: 11.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(11.into()),
                 directed: true,
                 catalog_edge_label_id: None,
                 inline_property_bytes: Vec::new(),
@@ -8798,42 +8816,16 @@ mod tests {
             let (store, request, expected_error) = match family {
                 OrderedTestFamily::Edge => {
                     let store = store_with_one_shard();
-                    let encoding_key = store
-                        .graph_element_id_encoding_key(tenant_main_graph_id())
-                        .expect("edge endpoint encoding key");
                     let mut request = ordered_public_request(family, &client_key);
                     let AtomicInsertRequest::V1(request_v1) = &mut request;
                     let AtomicInsertOperationV1::Edge(edge) = &mut request_v1.operations[0] else {
                         unreachable!()
                     };
-                    edge.source = AtomicInsertEndpointV1::Existing(
-                        gleaph_graph_kernel::federation::encode_global_vertex_id(
-                            &encoding_key,
-                            gleaph_graph_kernel::federation::GlobalVertexId::new(
-                                ShardId::new(0),
-                                10.into(),
-                            ),
-                        )
-                        .0
-                        .to_vec(),
-                    );
-                    edge.target = AtomicInsertEndpointV1::Existing(
-                        gleaph_graph_kernel::federation::encode_global_vertex_id(
-                            &encoding_key,
-                            gleaph_graph_kernel::federation::GlobalVertexId::new(
-                                ShardId::new(1),
-                                11.into(),
-                            ),
-                        )
-                        .0
-                        .to_vec(),
-                    );
+                    edge.edge_label_name = Some("missing-edge-label".into());
                     (
                         store,
                         request,
-                        RouterError::InvalidArgument(
-                            "ordered edge item 0 endpoints resolve to different shards".into(),
-                        ),
+                        RouterError::NotFound("missing-edge-label".into()),
                     )
                 }
                 OrderedTestFamily::Vertex => (

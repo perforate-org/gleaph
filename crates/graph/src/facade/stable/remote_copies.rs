@@ -4,8 +4,8 @@
 //!   [`RemoteCopyId`], until the Router acks it, having delivered it.
 //! - **Next**: the next copy number. It only grows, so an acked copy's id is never given again.
 //! - **Applied**: each copy another shard sent that this shard wrote, by sending shard and id, so
-//!   a redelivered copy is written once. An entry goes once its mutation is below the Router's
-//!   retired watermark: the Router retires a mutation only after delivering all its copies.
+//!   a redelivered copy is written once. The Router forgets an entry here only after the sending
+//!   shard has unpinned the copy, so no copy can arrive again once its entry is gone.
 
 use std::borrow::Cow;
 use std::ops::Bound as RangeBound;
@@ -218,23 +218,9 @@ impl<M: Memory> RemoteCopies<M> {
         self.applied.insert(AppliedKey::of(from, id), ());
     }
 
-    /// Removes up to `budget` applied entries of mutations below `watermark`, returning how many.
-    pub fn evict_applied_below(&mut self, watermark: MutationId, budget: usize) -> u32 {
-        let end = AppliedKey {
-            mutation: watermark.raw(),
-            from: 0,
-            sequence: 0,
-        };
-        let settled: Vec<AppliedKey> = self
-            .applied
-            .range(..end)
-            .take(budget)
-            .map(|entry| entry.into_pair().0)
-            .collect();
-        for key in &settled {
-            self.applied.remove(key);
-        }
-        u32::try_from(settled.len()).unwrap_or(u32::MAX)
+    /// Forgets that the copy `id` from `from` was written, once `from` has unpinned it.
+    pub fn forget_applied(&mut self, from: ShardId, id: RemoteCopyId) {
+        self.applied.remove(&AppliedKey::of(from, id));
     }
 }
 
@@ -298,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_applied_once_until_its_mutation_retires() {
+    fn a_copy_is_applied_once_until_forgotten() {
         let mut copies = copies();
         let id = gleaph_graph_kernel::federation::RemoteCopyId {
             mutation_id: MutationId::new(5),
@@ -312,8 +298,8 @@ mod tests {
             "another sender's copy"
         );
         copies.record_applied(ShardId::new(2), id);
-        assert_eq!(copies.evict_applied_below(MutationId::new(5), 8), 0);
-        assert_eq!(copies.evict_applied_below(MutationId::new(6), 8), 2);
+        copies.forget_applied(ShardId::new(1), id);
         assert!(!copies.was_applied(ShardId::new(1), id));
+        assert!(copies.was_applied(ShardId::new(2), id));
     }
 }

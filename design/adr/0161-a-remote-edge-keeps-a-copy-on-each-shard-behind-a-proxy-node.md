@@ -17,7 +17,10 @@ The two copies are written by a Router saga keyed by `mutation_id`, each copy on
 canonical segment (ADR 0029), never by a two-phase commit. The shard that writes the first copy
 pins the other, in the same segment, as an effect in its outbox (as ADR 0030's unique-effect
 outbox does); the Router delivers it to the other shard, which applies it idempotently by effect
-id, and then acks it. The recovery timer delivers what a client left behind, so a copy never stays
+id, and then acks it; only after the ack does the Router tell the other shard to forget the
+id, so a copy whose ack was lost is never written twice. The first public path is the ordered
+edge batch: the Router sends it to the home shard, whose items may name a remote target, and an
+edge label that constrains its endpoints does not yet join two shards. The recovery timer delivers what a client left behind, so a copy never stays
 alone for good although the driver never re-dispatches canonical DML.
 
 ## Considered Options
