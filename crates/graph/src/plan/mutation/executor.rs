@@ -519,9 +519,10 @@ async fn apply_merge_async(
     mutation_id: MutationId,
 ) -> Result<(), PlanMutationError> {
     let merge_error = |err| PlanMutationError::Merge(Box::new(err));
+    let matcher = from_held_end(merge.matcher, bindings);
     let matches = row_reader(store, parameters, &execution, bindings)
         .map_err(merge_error)?
-        .matches(merge.matcher, execution.clone())
+        .matches(&matcher, execution.clone())
         .await
         .map_err(merge_error)?;
     if matches.is_empty() {
@@ -562,6 +563,45 @@ async fn apply_merge_async(
         .await?;
     }
     Ok(())
+}
+
+/// A `MERGE` pattern read from the end this shard holds: an edge `MERGE` whose pattern starts at
+/// a vertex another shard carried, while its other end is this shard's, is read from that other
+/// end, against the edge (ADR 0171). The edge's home shard writes it and holds one of its ends.
+fn from_held_end<'p>(matcher: &'p [PlanOp], bindings: &PlanMutationBindings) -> Cow<'p, [PlanOp]> {
+    let Some((src, _, dst, _)) = gleaph_gql_integration::write_walk::merged_edge(matcher)
+        .and_then(gleaph_gql_integration::write_walk::hop)
+    else {
+        return Cow::Borrowed(matcher);
+    };
+    if !bindings.carried.contains_key(src) || bindings.carried.contains_key(dst) {
+        return Cow::Borrowed(matcher);
+    }
+    let mut flipped = matcher.to_vec();
+    if let Some(
+        PlanOp::Expand {
+            src,
+            dst,
+            direction,
+            ..
+        }
+        | PlanOp::ExpandFilter {
+            src,
+            dst,
+            direction,
+            ..
+        },
+    ) = flipped.first_mut()
+    {
+        std::mem::swap(src, dst);
+        // `merged_edge` admits only right, left and undirected.
+        *direction = match *direction {
+            EdgeDirection::PointingLeft => EdgeDirection::PointingRight,
+            EdgeDirection::PointingRight => EdgeDirection::PointingLeft,
+            other => other,
+        };
+    }
+    Cow::Owned(flipped)
 }
 
 /// The ops a `MERGE` row runs: its `actions`, then the rest of the statement.

@@ -4878,10 +4878,14 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     let merges_across = merges
         && shards.len() > 1
         && matches!(plans, [plan] if gleaph_gql_integration::write_walk::merges_across(plan.ops()));
-    if merges && shards.len() > 1 && !merges_across {
+    // ADR 0171: an edge MERGE between two vertices the read prefix binds walks the prefix and
+    // runs on the edge's home shard.
+    let merges_after_walk = matches!(plans, [plan]
+        if gleaph_gql_integration::write_walk::walks_before_write(plan.ops()).is_some());
+    if merges && shards.len() > 1 && !merges_across && !merges_after_walk {
         return Err(RouterError::NotImplemented(
             "MERGE on a graph with more than one shard runs only for one vertex pattern after \
-             FOR, LET or FILTER (ADR 0170)"
+             FOR, LET or FILTER (ADR 0170), or one edge between bound vertices (ADR 0171)"
                 .into(),
         ));
     }
@@ -11667,11 +11671,12 @@ mod tests {
         assert!(read.dispatch_plans.is_none());
     }
 
-    /// ADR 0170: on a graph of several shards a vertex MERGE after FOR/LET/FILTER passes the
-    /// MERGE gate and goes on to probe the shards; any other MERGE is refused before dispatch.
+    /// ADR 0170, ADR 0171: on a graph of several shards a vertex MERGE after FOR/LET/FILTER and
+    /// an edge MERGE between bound vertices pass the MERGE gate; any other MERGE is refused before
+    /// dispatch.
     #[cfg(not(target_family = "wasm"))]
     #[test]
-    fn only_a_vertex_merge_runs_across_shards() {
+    fn only_vertex_and_bound_edge_merges_run_across_shards() {
         let store = store_with_shards();
         let fake_index = FakeIndex::new(vec![]);
         let run = |gql: &str, key: &str| {
@@ -11697,6 +11702,14 @@ mod tests {
         assert!(
             matches!(&refused, RouterError::NotImplemented(message) if message.contains("ADR 0170")),
             "got {refused:?}"
+        );
+        // Past the MERGE gate, an unanchored write over several shards stops at routing, as any
+        // walked write does.
+        let walked = run("MATCH (a), (b) MERGE (a)-[r]->(b)", "merge-bound-edge")
+            .expect_err("an unanchored write is not routed");
+        assert!(
+            matches!(&walked, RouterError::InvalidArgument(message) if message.contains("index anchor")),
+            "an edge MERGE between bound vertices passes the gate: {walked:?}"
         );
         // Native builds reach no shard: the probe is where the vertex MERGE stops here.
         let probed = run(
