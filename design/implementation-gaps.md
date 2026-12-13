@@ -436,38 +436,6 @@ decision before code, not a repair; (3) the entry states the condition that woul
   if ever demanded; until then no action.
 - **Trigger to promote back to a defect:** a multi-shard deployment that must traverse across shards. Single-shard execution is the only exercised topology, and cross-shard expand fails closed rather than returning a partial answer.
 
-### GAP-2026-08-25-003 — Cross-shard global order for ordered-delivery and plain ORDER BY results (merge-aware union deferred)
-
-- **Status:** Open — non-blocking follow-up recorded while landing ADR 0081 Slice A
-  (2026-08-25). Not a regression introduced by that slice: Federation v1 already merged
-  shard-local `ORDER BY` fragments by concatenation.
-- **Owner:** Router federation merge (`crates/router/src/federation/merge.rs`
-  `FederatedMergeMode::UnionRows` → `GqlWireRows::merge_optional_batch_blobs`)
-  together with the future per-shard cursor-stream fan-out described in
-  ADR 0081 §Decision 3.
-- **Observed behavior:** Every current index read path delivers one globally ordered
-  hit stream (native single posting map; single index canister per logical graph via
-  `RouterIndexLookup::require_single_target`), so ADR 0081's R-way merge degenerates to
-  identity and shards return ascending fragments. When a query fans out over multiple
-  graph shards, the router concatenates those sorted fragments (`UnionRows`), so global
-  cross-shard ordering is not guaranteed — both for the new ordered-delivery plans and,
-  unchanged, for every pre-existing `Sort`/`TopK` plan executed per shard.
-- **Evidence:** `design/gql/plan-format.md` §"IndexScan ordered-delivery intent";
-  `crates/router/src/index_lookup.rs:315` (`require_single_target`);
-  `crates/router/src/federation/merge.rs` UnionRows branch.
-- **Expected or needed behavior:** When per-shard cursor streams exist, the federation
-  bind boundary should run an R-way heap merge of the ascending streams (ADR 0081 §3)
-  or, at the router, a merge-aware union for batches whose plans carry
-  `IndexScan { ordered_by_sort }`.
-- **Impact:** Multi-shard deployments cannot rely on router-level result ordering for
-  `ORDER BY` queries; single-shard execution (the only mode exercised by native stores
-  and current canister topologies) is unaffected.
-- **Next decision:** Fold merge-aware union into the slice that introduces per-shard
-  cursor fan-out; until then no action.
-- **Status detail:** Blocked on the cursor-stream fan-out prerequisite; revisit when
-  sharded postings land.
-- **Trigger to promote back to a defect:** per-shard cursor streams landing (ADR 0081's merge-aware union). Until those exist there is nothing to order, and no result is unordered today.
-
 ### GAP-2026-07-29-007 — Edge uniqueness and index-canister sharding remain design work
 
 - **Status:** Planned

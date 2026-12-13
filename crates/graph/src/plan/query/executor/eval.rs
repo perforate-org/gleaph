@@ -12,6 +12,7 @@ use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar
 use crate::plan::cypher_function::eval_cypher_function;
 #[cfg(feature = "cypher")]
 use crate::plan::expr_evaluator::truthy;
+use gleaph_gql_integration::column_name::{expression_name, project_column_name};
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
@@ -1469,10 +1470,7 @@ pub(crate) fn project_row(
 
     let mut out = PlanRow::new();
     for column in columns {
-        let name = column
-            .alias
-            .as_ref()
-            .map_or_else(|| expression_name(&column.expr), Str::to_string);
+        let name = project_column_name(column);
         // Preserve typed graph bindings when the column is a plain variable
         // reference.  Converting every projected column to Value would lose
         // vertex/edge identity, which breaks chained DML statements that reuse
@@ -1489,16 +1487,6 @@ pub(crate) fn project_row(
         out.introduce(name, binding)?;
     }
     Ok(out)
-}
-
-pub(crate) fn expression_name(expr: &Expr) -> String {
-    match &expr.kind {
-        ExprKind::Variable(name) => name.clone(),
-        ExprKind::PropertyAccess { expr, property } => {
-            format!("{}.{}", expression_name(expr), property)
-        }
-        _ => "expr".to_owned(),
-    }
 }
 
 /// A row's bindings as GQL values, with its vertices' properties from `properties` (read ahead

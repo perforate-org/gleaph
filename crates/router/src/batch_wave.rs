@@ -17,6 +17,8 @@ pub(crate) struct PreparedMutation {
     pub has_dml: bool,
     /// Merge mode for federated results.
     pub merge_mode: crate::federation::FederatedMergeMode,
+    /// What the Router does to the merged rows of a read across shards (ADR 0169).
+    pub finish: Option<Box<crate::federation::Finish>>,
     /// Shards this mutation was dispatched to.
     pub dispatches: Vec<crate::federation::ShardDispatch>,
     /// Mutation id if this mutation reserved one.

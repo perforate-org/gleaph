@@ -162,14 +162,12 @@ use crate::facade::store::uniqueness::{
 use crate::facade::store::{ClientMutationReservation, RouterStore};
 use crate::federation::{
     AggregateIndexFastPath, FederatedMergeMode, SeedHits, ShardDispatch, ShardingPolicy,
-    apply_federated_aggregate_having, collect_label_hits_for_shards,
-    collect_label_intersection_hits_for_shards, empty_execute_plan_result,
-    federated_dispatch_plan_blob, federated_merge_mode_from_plans,
-    gql_query_result_from_label_live_count, gql_query_result_from_posting_counts,
-    group_dispatches_by_graph, merge_execute_plan_result, packed_vertices_exceed_fast_path_budget,
-    posting_hits_exceed_fast_path_budget, routings_to_dispatches, sharding_policy_for,
-    split_label_and_property_anchors, try_aggregate_index_fast_path,
-    try_label_count_telemetry_fast_path, vertex_label_live_count,
+    collect_label_hits_for_shards, collect_label_intersection_hits_for_shards,
+    empty_execute_plan_result, federated_read, gql_query_result_from_label_live_count,
+    gql_query_result_from_posting_counts, group_dispatches_by_graph, merge_execute_plan_result,
+    packed_vertices_exceed_fast_path_budget, posting_hits_exceed_fast_path_budget,
+    routings_to_dispatches, sharding_policy_for, split_label_and_property_anchors,
+    try_aggregate_index_fast_path, try_label_count_telemetry_fast_path, vertex_label_live_count,
 };
 
 use crate::graph_client::{
@@ -4902,9 +4900,22 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         }
     }
     _instr_logger.mark("classify");
-    let merge_mode = federated_merge_mode_from_plans(plans);
-    let dispatch_plan_blob = federated_dispatch_plan_blob(shards.len(), plan_blob, plans, has_dml)
-        .map_err(RouterError::InvalidArgument)?;
+    // ADR 0169: a read over several shards is finished on the Router; each shard runs a plan
+    // whose rows can still be finished there.
+    let (merge_mode, finish, dispatch_plan_blob) = if has_dml {
+        (FederatedMergeMode::UnionRows, None, plan_blob.to_vec())
+    } else {
+        let read = federated_read(shards.len(), plans, pmap)?;
+        let blob = read
+            .dispatch_plans
+            .as_deref()
+            .map_or_else(
+                || Ok(plan_blob.to_vec()),
+                |dispatch| encode_block_plans(dispatch, false),
+            )
+            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+        (read.merge_mode, read.finish, blob)
+    };
     let mutation_reservation = if has_dml {
         if let Some(reservation) = pre_reserved_mutation {
             Some(reservation)
@@ -5610,6 +5621,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             vertex_columns_blob,
             has_dml,
             merge_mode,
+            finish,
             dispatches,
             mutation_id,
             unique_claims: dispatch_unique_claims.clone(),
@@ -5882,6 +5894,7 @@ async fn execute_prepared_mutation(
     let constrained_properties = prepared.constrained_properties.clone().unwrap_or_default();
     let unique_release_targets = prepared.unique_release_targets.clone();
     let merge_mode = prepared.merge_mode.clone();
+    let finish = prepared.finish.clone();
     let plans = prepared.plans.clone();
     let pmap = prepared.pmap.clone();
     let element_id_encoding_key = prepared.element_id_encoding_key.0;
@@ -6198,8 +6211,9 @@ async fn execute_prepared_mutation(
         reconcile_unique_releases(store, graph_id, mutation_id, &unique_release_targets).await;
     }
 
-    if let FederatedMergeMode::Aggregate(spec) = &merge_mode {
-        apply_federated_aggregate_having(&mut merged, spec, &pmap)
+    if let Some(finish) = &finish {
+        finish
+            .apply(&mut merged, &pmap)
             .map_err(RouterError::InvalidArgument)?;
     }
 
@@ -11556,12 +11570,9 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_plan_blob_decodes_for_multi_shard_seeded_read() {
+    fn a_plain_read_over_several_shards_runs_the_request_plan_and_unions_rows() {
         use leaph_gql::ast::Expr;
         use leaph_gql_planner::plan::ProjectColumn;
-        use leaph_gql_planner::wire::decode_plan_bundle;
-
-        use crate::federation::federated_dispatch_plan_blob;
 
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::IndexScan {
@@ -11580,18 +11591,15 @@ mod tests {
                 distinct: false,
             },
         ]);
-        let plan_blob = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode");
-        let dispatch =
-            federated_dispatch_plan_blob(2, &plan_blob, std::slice::from_ref(&plan), false)
-                .expect("dispatch");
-        let (_, decoded) = decode_plan_bundle(&dispatch).expect("decode dispatch blob");
-        assert_eq!(decoded.len(), 1);
-        assert!(
-            decoded[0]
-                .ops()
-                .iter()
-                .any(|op| matches!(op, PlanOp::IndexScan { .. }))
+        let read =
+            crate::federation::federated_read(2, std::slice::from_ref(&plan), &BTreeMap::new())
+                .expect("federated read");
+        assert_eq!(
+            read.merge_mode,
+            crate::federation::FederatedMergeMode::UnionRows
         );
+        assert!(read.finish.is_none());
+        assert!(read.dispatch_plans.is_none());
     }
 
     #[test]

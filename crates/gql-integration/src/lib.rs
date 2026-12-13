@@ -15,5 +15,7 @@
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
+pub mod column_name;
 pub mod path_extension;
+pub mod sort_order;
 pub mod write_walk;

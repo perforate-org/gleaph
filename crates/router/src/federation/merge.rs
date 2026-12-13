@@ -52,7 +52,12 @@ pub fn merge_execute_plan_result(
         acc.next_page = shard.next_page;
     }
     acc.rows_blob = match &mode {
-        FederatedMergeMode::UnionRows => {
+        FederatedMergeMode::OneShard if acc.rows_blob.is_some() && shard.rows_blob.is_some() => {
+            return Err(RouterError::NotImplemented(
+                "this aggregate does not merge across shards: anchor the query on one shard".into(),
+            ));
+        }
+        FederatedMergeMode::UnionRows | FederatedMergeMode::OneShard => {
             acc.row_count = merge_add_row_count(acc.row_count, shard.row_count);
             merge_hot_forward_vertices(&mut acc.hot_forward_vertices, &shard.hot_forward_vertices);
             GqlWireRows::merge_optional_batch_blobs(acc.rows_blob.take(), shard.rows_blob)
