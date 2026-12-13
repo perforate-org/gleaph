@@ -12,13 +12,15 @@
 //! answers from a heap count, without reading stable memory.
 
 use core::cell::RefCell;
+use core::ops::ControlFlow;
+use std::collections::BTreeSet;
 
 use gleaph_graph_kernel::entry::{RemoteVertexId, VertexId, VertexRef};
-use gleaph_graph_kernel::federation::GlobalVertexId;
+use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use ic_stable_structures::StableBTreeMap;
-use lara_next::NodeId;
+use lara_next::{Direction, NodeId};
 
-use super::{TopologyError, vertex, vertex_of};
+use super::{Bucket, TopologyError, node, parallel, vertex, vertex_of, with_graph};
 use crate::facade::stable::memory::{self, Memory};
 
 thread_local! {
@@ -33,6 +35,10 @@ thread_local! {
     /// A proxy is the newest node when it is added, so it is pushed at the end.
     static PROXIES: RefCell<Vec<u32>> =
         RefCell::new(PROXY_TARGETS.with_borrow(|targets| targets.keys().collect()));
+    /// The remote vertices whose `DETACH DELETE` reached this shard. Their ids are never given
+    /// again, so the set only grows.
+    static GONE: RefCell<StableBTreeMap<GlobalVertexId, (), Memory>> =
+        RefCell::new(StableBTreeMap::init(memory::gone_remote_vertices_memory()));
 }
 
 /// Whether `node` is a proxy.
@@ -122,9 +128,19 @@ pub(crate) fn release_if_bare(proxy: VertexId) -> Result<bool, TopologyError> {
     let Some(remote) = remote_of_vertex(proxy) else {
         return Ok(false);
     };
+    // A proxy that is detaching (its vertex is gone) leaves through its own work list entry.
+    if vertex::state(proxy) != Some(vertex::VertexState::Proxy) {
+        return Ok(false);
+    }
     if !super::change::delete_detached_vertex(proxy)? {
         return Ok(false);
     }
+    forget(raw, remote);
+    Ok(true)
+}
+
+/// Drops the proxy `raw` for `remote` from the maps, its node being deleted.
+fn forget(raw: u32, remote: GlobalVertexId) {
     PROXY_NODES.with_borrow_mut(|nodes| nodes.remove(&remote));
     PROXY_TARGETS.with_borrow_mut(|targets| targets.remove(&raw));
     PROXIES.with_borrow_mut(|proxies| {
@@ -132,7 +148,48 @@ pub(crate) fn release_if_bare(proxy: VertexId) -> Result<bool, TopologyError> {
             proxies.remove(at);
         }
     });
-    Ok(true)
+}
+
+/// Drops `vertex_id` from the maps once a detach has deleted its node; does nothing for a local
+/// vertex.
+pub(crate) fn forget_deleted(vertex_id: VertexId) {
+    if let Some(remote) = remote_of_vertex(vertex_id) {
+        forget(u32::from(vertex_id), remote);
+    }
+}
+
+/// The shards whose vertices `vertex_id` has an edge to, through their proxies here.
+pub(crate) fn remote_shards_of(vertex_id: VertexId) -> BTreeSet<ShardId> {
+    let mut shards = BTreeSet::new();
+    if PROXIES.with_borrow(Vec::is_empty) {
+        return shards;
+    }
+    let vertex = node(vertex_id);
+    with_graph(|graph| {
+        for direction in [Direction::Out, Direction::In, Direction::Undirected] {
+            for label in graph.edge_labels(vertex, direction) {
+                let bucket = Bucket { label, direction };
+                let _ =
+                    parallel::visit_groups(graph, vertex, bucket, NodeId::new(0), |other, _| {
+                        if let Some(remote) = remote_of_vertex(vertex_of(other)) {
+                            shards.insert(remote.shard_id);
+                        }
+                        ControlFlow::<()>::Continue(())
+                    });
+            }
+        }
+    });
+    shards
+}
+
+/// Records that `remote` is gone, so no copy delivered later writes an edge to it.
+pub(crate) fn mark_gone(remote: GlobalVertexId) {
+    GONE.with_borrow_mut(|gone| gone.insert(remote, ()));
+}
+
+/// Whether `remote`'s `DETACH DELETE` has reached this shard.
+pub(crate) fn is_gone(remote: GlobalVertexId) -> bool {
+    GONE.with_borrow(|gone| gone.contains_key(&remote))
 }
 
 /// How many proxies the shard holds.

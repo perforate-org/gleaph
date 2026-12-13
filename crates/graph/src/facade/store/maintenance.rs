@@ -11,6 +11,7 @@ use gleaph_graph_kernel::entry::VertexId;
 use super::GraphStore;
 use super::error::GraphStoreError;
 use super::helpers::clear_removed_edge;
+use super::index_build_admission::trap_post_fence_commit;
 use super::vertex_values::Swept;
 
 /// How much maintenance one pass may do.
@@ -135,9 +136,33 @@ impl GraphStore {
     /// traps and rolls the whole message back.
     fn apply_work_step(&self, step: WorkStep) {
         match step {
-            WorkStep::Detached { removed, .. } => {
+            WorkStep::Detached {
+                vertex,
+                removed,
+                deleted,
+            } => {
                 for edge in &removed {
                     clear_removed_edge(*self, edge);
+                }
+                // ADR 0161: a proxy goes with its last edge, and a detached proxy leaves the maps.
+                for edge in &removed {
+                    let target = edge.canonical.target;
+                    let target = if target.is_remote() {
+                        VertexId::from(target.remote_vertex_id().raw())
+                    } else {
+                        target.local_id()
+                    };
+                    for end in [edge.canonical.owner_vertex_id, target]
+                        .into_iter()
+                        .filter(|end| *end != vertex)
+                    {
+                        crate::facade::topology::proxy::release_if_bare(end)
+                            .map_err(GraphStoreError::from)
+                            .unwrap_or_else(trap_post_fence_commit);
+                    }
+                }
+                if let Some(deleted) = deleted {
+                    crate::facade::topology::proxy::forget_deleted(deleted);
                 }
             }
         }

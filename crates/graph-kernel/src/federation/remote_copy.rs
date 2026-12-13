@@ -32,10 +32,21 @@ pub enum RemoteCopyOp {
     Delete { rank: u32 },
 }
 
+/// What one shard owes another of the remote edges between them.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum RemoteCopy {
+    /// The mirror copy of one edge whose home copy the sending shard wrote or removed.
+    Edge(RemoteEdgeCopy),
+    /// The vertex of the sending shard is gone (`DETACH DELETE`): the receiving shard removes
+    /// every edge of the vertex's proxy, the home copies among them with what they carry, then
+    /// the proxy, and writes no later copy that names the vertex.
+    Detach(GlobalVertexId),
+}
+
 /// One copy of a remote edge, by its global ends: `source` and `target` of a directed edge, the
 /// two ends of an undirected one.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
-pub struct RemoteCopy {
+pub struct RemoteEdgeCopy {
     pub op: RemoteCopyOp,
     pub source: GlobalVertexId,
     pub target: GlobalVertexId,

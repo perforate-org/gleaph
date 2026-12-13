@@ -73,6 +73,8 @@ impl GraphStore {
         self.assert_local_vertex_writable(vertex_id)?;
         self.ensure_vertex_id(vertex_id)
             .map_err(GraphStoreError::from)?;
+        // ADR 0161: the shards holding a proxy of this vertex, found before any write.
+        let remote_shards = crate::facade::topology::proxy::remote_shards_of(vertex_id);
         // The fence is work only when a Building/Sealing membership exists: every transition is
         // derived from catalog memberships, so with none the plans are empty and there is nothing
         // to reject or commit. Plan (pure) every affected transition (the vertex's own property
@@ -98,6 +100,7 @@ impl GraphStore {
         crate::facade::topology::change::begin_vertex_delete(vertex_id)
             .map_err(GraphStoreError::from)
             .unwrap_or_else(trap_post_fence_commit);
+        self.pin_detach(vertex_id, remote_shards, mutation_id);
         self.drain_deferred_maintenance()
             .unwrap_or_else(trap_post_fence_commit);
         Ok(())

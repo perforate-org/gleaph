@@ -665,7 +665,7 @@ mod tests {
     fn sent_copy(to: u32, sequence: u64) -> RemoteCopyEffect {
         use gleaph_graph_kernel::entry::EdgeDirectedness;
         use gleaph_graph_kernel::federation::{
-            GlobalVertexId, LocalVertexId, RemoteCopy, RemoteCopyOp,
+            GlobalVertexId, LocalVertexId, RemoteCopy, RemoteCopyOp, RemoteEdgeCopy,
         };
         RemoteCopyEffect {
             id: RemoteCopyId {
@@ -673,14 +673,14 @@ mod tests {
                 sequence,
             },
             to_shard: ShardId::new(to),
-            copy: RemoteCopy {
+            copy: RemoteCopy::Edge(RemoteEdgeCopy {
                 op: RemoteCopyOp::Insert,
                 source: GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(1)),
                 target: GlobalVertexId::new(ShardId::new(to), LocalVertexId::new(2)),
                 directedness: EdgeDirectedness::Directed,
                 label: None,
                 inline_property_bytes: Vec::new(),
-            },
+            }),
         }
     }
 

@@ -747,6 +747,18 @@ pub(crate) fn plan_can_release(plans: &[PhysicalPlan]) -> bool {
     })
 }
 
+/// Whether `plans` can remove a remote edge (ADR 0161): a deleted edge or a detached vertex. Such
+/// a mutation can pin copies other shards owe, which effect recovery delivers from the same
+/// discovery row as unique effects.
+pub(crate) fn plan_can_unlink_remote(plans: &[PhysicalPlan]) -> bool {
+    plans.iter().flat_map(|plan| plan.ops().iter()).any(|op| {
+        matches!(
+            op,
+            PlanOp::DetachDeleteVertex { .. } | PlanOp::DeleteEdge { .. }
+        )
+    })
+}
+
 fn describe_rejection(reason: UniqueKeyRejection) -> String {
     match reason {
         UniqueKeyRejection::NonFinite => "non-finite float (NaN/±∞) has no stable equality".into(),
@@ -925,6 +937,22 @@ mod tests {
             )
             .expect("admitted");
         assert!(claims.is_empty());
+    }
+
+    #[test]
+    fn plan_can_unlink_remote_detects_edge_delete_and_detach() {
+        assert!(plan_can_unlink_remote(&plans_for(
+            "MATCH (n:User) DETACH DELETE n"
+        )));
+        assert!(plan_can_unlink_remote(&plans_for(
+            "MATCH (:User)-[e]->() DELETE e"
+        )));
+        assert!(!plan_can_unlink_remote(&plans_for(
+            "MATCH (n:User) DELETE n"
+        )));
+        assert!(!plan_can_unlink_remote(&plans_for(
+            "MATCH (n:User) REMOVE n.email"
+        )));
     }
 
     #[test]

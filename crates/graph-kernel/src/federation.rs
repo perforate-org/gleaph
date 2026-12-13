@@ -56,7 +56,7 @@ pub use posting_backfill::{
     PostingBackfillArgs, PostingBackfillResult, VertexPropertyBackfillRequest,
 };
 pub use remote_copy::{
-    RemoteCopy, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
+    RemoteCopy, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp, RemoteEdgeCopy,
 };
 pub use router_error::{
     RouterError, UNIQUENESS_VIOLATION_WIRE_PREFIX, VectorActivationBlockReason,
