@@ -130,9 +130,10 @@ pub(super) fn list_detach(vertex_id: VertexId) {
 #[derive(Debug)]
 #[must_use = "a work step's changes must be applied to the sidecars and indexes"]
 pub(crate) enum WorkStep {
-    /// A detach step removed these edges, both halves of each; `deleted` is the vertex once it
-    /// has no edges left and is deleted.
+    /// A detach step of `vertex` removed these edges, both halves of each; `deleted` is the
+    /// vertex once it has no edges left and is deleted.
     Detached {
+        vertex: VertexId,
         removed: Vec<RemovedEdge>,
         deleted: Option<VertexId>,
     },
@@ -189,7 +190,14 @@ pub(crate) fn step() -> Result<Option<WorkStep>, TopologyError> {
             Progress::Remaining
         };
         let deleted = (progress == Progress::Done).then(|| vertex_of(vertex));
-        Ok::<_, TopologyError>((WorkStep::Detached { removed, deleted }, progress))
+        Ok::<_, TopologyError>((
+            WorkStep::Detached {
+                vertex: vertex_of(vertex),
+                removed,
+                deleted,
+            },
+            progress,
+        ))
     })?;
     if progress == Progress::Done {
         WORK.with_borrow_mut(|list| list.remove(&key));

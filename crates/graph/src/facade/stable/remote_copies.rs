@@ -228,7 +228,7 @@ impl<M: Memory> RemoteCopies<M> {
 mod tests {
     use gleaph_graph_kernel::entry::EdgeDirectedness;
     use gleaph_graph_kernel::federation::{
-        GlobalVertexId, LocalVertexId, RemoteCopy, RemoteCopyOp, ShardId,
+        GlobalVertexId, LocalVertexId, RemoteCopy, RemoteCopyOp, RemoteEdgeCopy, ShardId,
     };
     use gleaph_graph_kernel::plan_exec::MutationId;
     use ic_stable_structures::DefaultMemoryImpl;
@@ -247,14 +247,14 @@ mod tests {
     }
 
     fn copy(target: u32) -> RemoteCopy {
-        RemoteCopy {
+        RemoteCopy::Edge(RemoteEdgeCopy {
             op: RemoteCopyOp::Insert,
             source: GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(1)),
             target: GlobalVertexId::new(ShardId::new(1), LocalVertexId::new(target)),
             directedness: EdgeDirectedness::Directed,
             label: None,
             inline_property_bytes: vec![7],
-        }
+        })
     }
 
     #[test]

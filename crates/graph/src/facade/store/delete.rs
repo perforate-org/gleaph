@@ -36,7 +36,7 @@ impl GraphStore {
     /// [`GraphStoreError::Graph`] when the handle or its owner vertex is invalid, and
     /// [`GraphStoreError::FederatedExpandPayload`] when the stored inline bytes cannot be decoded.
     pub fn delete_edge_by_handle(&self, handle: EdgeHandle) -> Result<(), GraphStoreError> {
-        self.commit_delete_edge_by_handle(handle, 0.into())
+        self.delete_edge_at(handle, 0.into())
     }
 
     /// Delete a vertex under an explicit canonical mutation identity for the fence.
@@ -63,6 +63,6 @@ impl GraphStore {
         handle: EdgeHandle,
         mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
     ) -> Result<(), GraphStoreError> {
-        self.commit_delete_edge_by_handle(handle, mutation_id)
+        self.delete_edge_at(handle, mutation_id)
     }
 }

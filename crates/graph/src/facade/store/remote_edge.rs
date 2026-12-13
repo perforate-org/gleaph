@@ -13,7 +13,7 @@ use gleaph_graph_kernel::entry::{
 };
 use gleaph_graph_kernel::federation::{
     GlobalVertexId, RemoteCopy, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
-    ShardId,
+    RemoteEdgeCopy, ShardId,
 };
 use gleaph_graph_kernel::plan_exec::MutationId;
 use leaph_gql::Value;
@@ -26,6 +26,7 @@ use super::helpers::{
 };
 use crate::facade::stable::REMOTE_COPIES;
 use crate::facade::topology::insert::EdgeEnds;
+use crate::facade::topology::vertex::VertexState;
 use crate::facade::topology::{CanonicalEdgeOccurrence, change, proxy};
 
 /// An edge with one end on this shard and the other on another, as this shard sees it.
@@ -74,7 +75,7 @@ impl RemoteEdgeEnds {
     }
 
     /// The ends `copy` names as `shard` sees them; `None` unless exactly one end is on `shard`.
-    fn of_copy(copy: &RemoteCopy, shard: ShardId) -> Option<Self> {
+    fn of_copy(copy: &RemoteEdgeCopy, shard: ShardId) -> Option<Self> {
         let local = |end: GlobalVertexId| VertexId::from(end.local_vertex_id.raw());
         match (
             copy.directedness,
@@ -162,10 +163,16 @@ impl GraphStore {
 
     /// Which copy of its edge the canonical half `canonical` is.
     pub(crate) fn copy_at(&self, canonical: CanonicalEdgeOccurrence) -> EdgeCopy {
+        self.remote_ends_at(canonical)
+            .map_or(EdgeCopy::Home, |ends| self.copy_of(ends))
+    }
+
+    /// The ends of the canonical half `canonical` when one of them is a proxy.
+    fn remote_ends_at(&self, canonical: CanonicalEdgeOccurrence) -> Option<RemoteEdgeEnds> {
         let owner = canonical.owner_vertex_id;
         let target = canonical.target;
         let undirected = canonical.label_id.is_undirected();
-        let ends = if target.is_remote() {
+        if target.is_remote() {
             self.remote_vertex(target.remote_vertex_id()).map(|remote| {
                 if undirected {
                     RemoteEdgeEnds::Undirected {
@@ -193,8 +200,7 @@ impl GraphStore {
                     }
                 }
             })
-        };
-        ends.map_or(EdgeCopy::Home, |ends| self.copy_of(ends))
+        }
     }
 
     fn copy_of(&self, ends: RemoteEdgeEnds) -> EdgeCopy {
@@ -305,14 +311,14 @@ impl GraphStore {
     ) {
         let local = GlobalVertexId::from_posting_hit(self.own_shard(), u32::from(ends.local()));
         let (source, target) = ends.global(local);
-        let copy = RemoteCopy {
+        let copy = RemoteCopy::Edge(RemoteEdgeCopy {
             op,
             source,
             target,
             directedness: ends.directedness(),
             label,
             inline_property_bytes: inline_property_bytes.to_vec(),
-        };
+        });
         REMOTE_COPIES
             .with_borrow_mut(|copies| copies.pin(mutation_id, ends.remote().shard_id, copy));
     }
@@ -457,31 +463,33 @@ impl GraphStore {
     /// written again.
     fn apply_remote_copy(&self, from: ShardId, effect: &RemoteCopyEffect) -> CopyOutcome {
         let shard = self.own_shard();
-        let Some(ends) = RemoteEdgeEnds::of_copy(&effect.copy, shard)
-            .filter(|ends| effect.to_shard == shard && ends.remote().shard_id == from)
-        else {
-            return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
-        };
-        if REMOTE_COPIES.with_borrow(|copies| copies.was_applied(from, effect.id)) {
-            return CopyOutcome::AlreadyApplied;
-        }
-        if self.copy_of(ends) == EdgeCopy::Home {
+        if effect.to_shard != shard {
             return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
         }
-        let copy = &effect.copy;
-        let written = match copy.op {
-            RemoteCopyOp::Insert => self
-                .insert_remote_edge(
-                    ends,
-                    copy.label,
-                    &copy.inline_property_bytes,
-                    Vec::new(),
-                    effect.id.mutation_id,
-                )
-                .map(|_| ()),
-            RemoteCopyOp::Delete { rank } => self
-                .delete_remote_edge(ends, copy.label, rank, effect.id.mutation_id)
-                .map(|_| ()),
+        let written = match &effect.copy {
+            RemoteCopy::Edge(copy) => {
+                let Some(ends) = RemoteEdgeEnds::of_copy(copy, shard)
+                    .filter(|ends| ends.remote().shard_id == from)
+                else {
+                    return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
+                };
+                if REMOTE_COPIES.with_borrow(|copies| copies.was_applied(from, effect.id)) {
+                    return CopyOutcome::AlreadyApplied;
+                }
+                if self.copy_of(ends) == EdgeCopy::Home {
+                    return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
+                }
+                self.apply_edge_copy(ends, copy, effect.id.mutation_id)
+            }
+            RemoteCopy::Detach(remote) => {
+                if remote.shard_id != from {
+                    return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
+                }
+                if REMOTE_COPIES.with_borrow(|copies| copies.was_applied(from, effect.id)) {
+                    return CopyOutcome::AlreadyApplied;
+                }
+                self.detach_proxy(*remote)
+            }
         };
         match written {
             Ok(()) => {
@@ -490,6 +498,101 @@ impl GraphStore {
             }
             Err(error) => CopyOutcome::Refused(error),
         }
+    }
+}
+
+impl GraphStore {
+    /// Writes the mirror copy `copy` between `ends`. A copy that names a remote vertex already
+    /// gone writes nothing: the vertex's detach removed, or will remove, the home copy too.
+    fn apply_edge_copy(
+        &self,
+        ends: RemoteEdgeEnds,
+        copy: &RemoteEdgeCopy,
+        mutation_id: MutationId,
+    ) -> Result<(), GraphStoreError> {
+        if proxy::is_gone(ends.remote()) {
+            return Ok(());
+        }
+        match copy.op {
+            RemoteCopyOp::Insert => self
+                .insert_remote_edge(
+                    ends,
+                    copy.label,
+                    &copy.inline_property_bytes,
+                    Vec::new(),
+                    mutation_id,
+                )
+                .map(drop),
+            RemoteCopyOp::Delete { rank } => self
+                .delete_remote_edge(ends, copy.label, rank, mutation_id)
+                .map(drop),
+        }
+    }
+
+    /// Takes the gone vertex `remote` off this shard: records it gone and begins the detach of
+    /// its proxy, which removes the proxy's edges in steps (the home copies among them with what
+    /// they carry) and then the proxy.
+    fn detach_proxy(&self, remote: GlobalVertexId) -> Result<(), GraphStoreError> {
+        proxy::mark_gone(remote);
+        if let Some(found) = proxy::proxy_of(remote)
+            && self.vertex_state(found) == Some(VertexState::Proxy)
+        {
+            change::begin_vertex_delete(found)?;
+            self.drain_deferred_maintenance()?;
+        }
+        Ok(())
+    }
+
+    /// Pins, for every other shard `vertex_id` has an edge to, the copy that says the vertex is
+    /// gone. Call it in the canonical write that begins the vertex's `DETACH DELETE`, with the
+    /// shards [`proxy::remote_shards_of`] found before that write began.
+    pub(crate) fn pin_detach(
+        &self,
+        vertex_id: VertexId,
+        shards: impl IntoIterator<Item = ShardId>,
+        mutation_id: MutationId,
+    ) {
+        let vertex = GlobalVertexId::from_posting_hit(self.own_shard(), u32::from(vertex_id));
+        REMOTE_COPIES.with_borrow_mut(|copies| {
+            for shard in shards {
+                copies.pin(mutation_id, shard, RemoteCopy::Detach(vertex));
+            }
+        });
+    }
+
+    /// Deletes the edge `canonical` names, and pins its mirror's removal for the other shard when
+    /// one end is a proxy. A mirror copy is the other shard's to delete, through its home copy.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphStoreError::MirrorEdgeDelete`] for a mirror copy, and what deleting an edge fails
+    /// with.
+    pub(crate) fn delete_edge_at(
+        &self,
+        handle: EdgeHandle,
+        mutation_id: MutationId,
+    ) -> Result<(), GraphStoreError> {
+        if proxy::count() == 0 {
+            return self.commit_delete_edge_by_handle(handle, mutation_id);
+        }
+        let canonical = self
+            .scan_only_canonical_edge_handle(handle, EdgeOrientation::Forward)
+            .map_err(GraphStoreError::from)?;
+        let Some(ends) = self.remote_ends_at(canonical.occurrence(EdgeOrientation::Forward)) else {
+            return self.commit_delete_edge_by_handle(handle, mutation_id);
+        };
+        if self.copy_of(ends) == EdgeCopy::Mirror {
+            return Err(GraphStoreError::MirrorEdgeDelete);
+        }
+        let label = super::helpers::catalog_edge_label_from_wire(canonical.label_id);
+        let rank = canonical.slot_index.raw();
+        let proxy = proxy::proxy_of(ends.remote());
+        self.commit_delete_edge_by_handle(handle, mutation_id)?;
+        self.pin_mirror(ends, RemoteCopyOp::Delete { rank }, label, &[], mutation_id);
+        if let Some(proxy) = proxy {
+            proxy::release_if_bare(proxy)?;
+        }
+        Ok(())
     }
 }
 
@@ -717,7 +820,7 @@ mod tests {
     #[test]
     fn a_home_copy_pins_the_mirror_the_other_shard_owes() {
         use gleaph_graph_kernel::entry::EdgeDirectedness;
-        use gleaph_graph_kernel::federation::RemoteCopyOp;
+        use gleaph_graph_kernel::federation::{RemoteCopy, RemoteCopyOp};
         use gleaph_graph_kernel::plan_exec::MutationId;
 
         let store = GraphStore::new();
@@ -732,10 +835,13 @@ mod tests {
         let pinned = store.remote_copies_page(MutationId::new(9), None, 8);
         assert_eq!(pinned.len(), 1);
         assert_eq!(pinned[0].to_shard, ShardId::new(1));
-        assert_eq!(pinned[0].copy.op, RemoteCopyOp::Insert);
-        assert_eq!(pinned[0].copy.directedness, EdgeDirectedness::Directed);
+        let RemoteCopy::Edge(copy) = &pinned[0].copy else {
+            panic!("an edge copy");
+        };
+        assert_eq!(copy.op, RemoteCopyOp::Insert);
+        assert_eq!(copy.directedness, EdgeDirectedness::Directed);
         assert_eq!(
-            (pinned[0].copy.source, pinned[0].copy.target),
+            (copy.source, copy.target),
             (
                 GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(source))),
                 remote(7)
@@ -748,7 +854,10 @@ mod tests {
                 .expect("delete")
         );
         let pinned = store.remote_copies_page(MutationId::new(10), None, 8);
-        assert_eq!(pinned[0].copy.op, RemoteCopyOp::Delete { rank: 0 });
+        assert!(matches!(
+            &pinned[0].copy,
+            RemoteCopy::Edge(copy) if copy.op == RemoteCopyOp::Delete { rank: 0 }
+        ));
 
         store.ack_remote_copies(
             store
@@ -769,21 +878,23 @@ mod tests {
         op: gleaph_graph_kernel::federation::RemoteCopyOp,
         sequence: u64,
     ) -> gleaph_graph_kernel::federation::RemoteCopyEffect {
-        use gleaph_graph_kernel::federation::{RemoteCopy, RemoteCopyEffect, RemoteCopyId};
+        use gleaph_graph_kernel::federation::{
+            RemoteCopy, RemoteCopyEffect, RemoteCopyId, RemoteEdgeCopy,
+        };
         RemoteCopyEffect {
             id: RemoteCopyId {
                 mutation_id: gleaph_graph_kernel::plan_exec::MutationId::new(4),
                 sequence,
             },
             to_shard: ShardId::new(0),
-            copy: RemoteCopy {
+            copy: RemoteCopy::Edge(RemoteEdgeCopy {
                 op,
                 source: remote(3),
                 target: GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(target))),
                 directedness: gleaph_graph_kernel::entry::EdgeDirectedness::Directed,
                 label: None,
                 inline_property_bytes: Vec::new(),
-            },
+            }),
         }
     }
 
@@ -836,12 +947,180 @@ mod tests {
         ));
         // A home copy (the source is here) is never sent.
         let mut home = insert.clone();
-        core::mem::swap(&mut home.copy.source, &mut home.copy.target);
+        if let gleaph_graph_kernel::federation::RemoteCopy::Edge(copy) = &mut home.copy {
+            core::mem::swap(&mut copy.source, &mut copy.target);
+        }
         assert!(matches!(
             store.apply_remote_copy(ShardId::new(1), &home),
             CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed)
         ));
         assert!(store.directed_in_edges(target).expect("in").is_empty());
         assert!(store.directed_out_edges(target).expect("out").is_empty());
+    }
+
+    #[test]
+    fn detaching_a_vertex_tells_each_remote_shard_once_and_frees_its_proxies() {
+        use gleaph_graph_kernel::federation::RemoteCopy;
+        use gleaph_graph_kernel::plan_exec::MutationId;
+
+        let store = GraphStore::new();
+        let a = store.insert_vertex().expect("a");
+        let elsewhere = GlobalVertexId::new(ShardId::new(2), LocalVertexId::new(4));
+        outgoing(&store, a, remote(7));
+        outgoing(&store, a, remote(8));
+        outgoing(&store, a, elsewhere);
+        assert_eq!(proxy::count(), 3);
+
+        let mutation_id = MutationId::new(21);
+        store
+            .detach_delete_vertex_with_mutation_id(a, mutation_id)
+            .expect("detach delete");
+        let gone = GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(a)));
+        let pinned: Vec<_> = store
+            .remote_copies_page(mutation_id, None, 8)
+            .into_iter()
+            .map(|effect| (effect.to_shard, effect.copy))
+            .collect();
+        assert_eq!(
+            pinned,
+            vec![
+                (ShardId::new(1), RemoteCopy::Detach(gone)),
+                (ShardId::new(2), RemoteCopy::Detach(gone)),
+            ]
+        );
+        assert_eq!(proxy::count(), 0, "a proxy goes with its last edge");
+    }
+
+    #[test]
+    fn a_detach_copy_frees_the_proxy_and_stops_late_copies() {
+        use super::CopyOutcome;
+        use gleaph_graph_kernel::federation::{
+            RemoteCopy, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
+        };
+
+        let store = GraphStore::new();
+        let target = store.insert_vertex().expect("target");
+        assert!(
+            store
+                .apply_remote_copy(ShardId::new(1), &sent(target, RemoteCopyOp::Insert, 0))
+                .is_written()
+        );
+        assert_eq!(store.directed_in_edges(target).expect("in").len(), 1);
+
+        let detach = RemoteCopyEffect {
+            id: RemoteCopyId {
+                mutation_id: gleaph_graph_kernel::plan_exec::MutationId::new(5),
+                sequence: 1,
+            },
+            to_shard: ShardId::new(0),
+            copy: RemoteCopy::Detach(remote(3)),
+        };
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(1), &detach),
+            CopyOutcome::Applied
+        ));
+        assert!(store.directed_in_edges(target).expect("in").is_empty());
+        assert_eq!(proxy::count(), 0);
+
+        // An insert pinned before the detach but delivered after it writes nothing.
+        assert!(
+            store
+                .apply_remote_copy(ShardId::new(1), &sent(target, RemoteCopyOp::Insert, 2))
+                .is_written()
+        );
+        assert!(store.directed_in_edges(target).expect("in").is_empty());
+        assert_eq!(proxy::count(), 0);
+    }
+
+    #[test]
+    fn deleting_a_remote_edge_pins_its_mirror_removal_and_refuses_a_mirror() {
+        use gleaph_graph_kernel::federation::{RemoteCopy, RemoteCopyOp};
+        use gleaph_graph_kernel::plan_exec::MutationId;
+
+        let store = GraphStore::new();
+        let source = store.insert_vertex().expect("source");
+        let (home, _) = store
+            .insert_remote_edge(
+                RemoteEdgeEnds::Outgoing {
+                    source,
+                    target: remote(7),
+                },
+                None,
+                &[],
+                Vec::new(),
+                MutationId::new(30),
+            )
+            .expect("home copy");
+        let (mirror, copy) = store
+            .insert_remote_edge(
+                RemoteEdgeEnds::Incoming {
+                    source: remote(9),
+                    target: source,
+                },
+                None,
+                &[],
+                Vec::new(),
+                MutationId::new(31),
+            )
+            .expect("mirror copy");
+        assert_eq!(copy, EdgeCopy::Mirror);
+
+        assert!(matches!(
+            store.delete_edge_by_handle_with_mutation_id(mirror, MutationId::new(32)),
+            Err(GraphStoreError::MirrorEdgeDelete)
+        ));
+        store
+            .delete_edge_by_handle_with_mutation_id(home, MutationId::new(33))
+            .expect("delete home copy");
+        let pinned = store.remote_copies_page(MutationId::new(33), None, 8);
+        assert!(matches!(
+            &pinned[..],
+            [effect] if matches!(
+                &effect.copy,
+                RemoteCopy::Edge(copy) if copy.op == RemoteCopyOp::Delete { rank: 0 }
+            )
+        ));
+        assert!(proxy::proxy_of(remote(7)).is_none(), "the bare proxy goes");
+        assert!(proxy::proxy_of(remote(9)).is_some());
+    }
+
+    #[test]
+    fn a_detaching_proxy_is_not_released_by_another_vertex_detach() {
+        use gleaph_graph_kernel::federation::{
+            RemoteCopy, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
+        };
+        use gleaph_graph_kernel::plan_exec::MutationId;
+
+        let store = GraphStore::new();
+        let a = store.insert_vertex().expect("a");
+        let b = store.insert_vertex().expect("b");
+        for target in [a, b] {
+            assert!(
+                store
+                    .apply_remote_copy(
+                        ShardId::new(1),
+                        &sent(target, RemoteCopyOp::Insert, u64::from(u32::from(target)))
+                    )
+                    .is_written()
+            );
+        }
+        let detach = RemoteCopyEffect {
+            id: RemoteCopyId {
+                mutation_id: MutationId::new(6),
+                sequence: 9,
+            },
+            to_shard: ShardId::new(0),
+            copy: RemoteCopy::Detach(remote(3)),
+        };
+        assert!(
+            store
+                .apply_remote_copy(ShardId::new(1), &detach)
+                .is_written()
+        );
+        store
+            .detach_delete_vertex_with_mutation_id(a, MutationId::new(7))
+            .expect("detach a");
+        assert!(store.directed_in_edges(b).expect("in").is_empty());
+        assert_eq!(proxy::count(), 0);
     }
 }

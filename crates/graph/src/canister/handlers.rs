@@ -5253,7 +5253,10 @@ mod tests {
         let copies = store.remote_copies_page(mutation_id, None, 16);
         assert_eq!(copies.len(), 1, "the home shard pins one mirror copy");
         assert_eq!(copies[0].to_shard, ShardId::new(5));
-        assert_eq!(copies[0].copy.target, target);
+        assert!(matches!(
+            &copies[0].copy,
+            gleaph_graph_kernel::federation::RemoteCopy::Edge(copy) if copy.target == target
+        ));
     }
 
     #[test]

@@ -67,7 +67,7 @@ const VERTEX_COLUMNS: MemoryId = MemoryId::new(18);
 /// The vertices whose value of a property with a column stays in the rows.
 const VERTEX_COLUMN_STRAYS: MemoryId = MemoryId::new(19);
 
-// --- Proxies (ADR 0161) (2 memories) ---
+// --- Proxies (ADR 0161) (3 memories: 20, 21, 25) ---
 /// Remote vertex to the proxy node that stands for it on this shard.
 const PROXY_NODES: MemoryId = MemoryId::new(20);
 /// Proxy node to the remote vertex it stands for.
@@ -80,6 +80,8 @@ const REMOTE_COPIES_PINNED: MemoryId = MemoryId::new(22);
 const REMOTE_COPIES_NEXT: MemoryId = MemoryId::new(23);
 /// The copies other shards sent that this shard wrote.
 const REMOTE_COPIES_APPLIED: MemoryId = MemoryId::new(24);
+/// The vertices of other shards that are gone (`DETACH DELETE`), so no late copy names them.
+const GONE_REMOTE_VERTICES: MemoryId = MemoryId::new(25);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
@@ -176,6 +178,11 @@ pub(crate) fn proxy_targets_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(PROXY_TARGETS))
 }
 
+/// The memory of the set of vertices of other shards that are gone.
+pub(crate) fn gone_remote_vertices_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(GONE_REMOTE_VERTICES))
+}
+
 /// The topology store's maintenance work list memory.
 pub(crate) fn work_list_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY_WORK_LIST))
@@ -215,6 +222,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("remote_copies_pinned", 22, REMOTE_COPIES_PINNED),
         ("remote_copies_next", 23, REMOTE_COPIES_NEXT),
         ("remote_copies_applied", 24, REMOTE_COPIES_APPLIED),
+        ("gone_remote_vertices", 25, GONE_REMOTE_VERTICES),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -546,13 +554,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 25);
+        assert_eq!(stats.regions.len(), 26);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((24, "remote_copies_applied"))
+            Some((25, "gone_remote_vertices"))
         );
     }
 }

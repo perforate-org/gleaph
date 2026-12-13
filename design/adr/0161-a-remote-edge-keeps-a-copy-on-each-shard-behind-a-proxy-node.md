@@ -43,8 +43,13 @@ alone for good although the driver never re-dispatches canonical DML.
   mutation waits for both.
 - Proxies take node ids, which lara-next never reuses; a shard that churns remote edges spends
   ids faster than one that only adds them.
-- DETACH DELETE of a vertex finds every shard holding a proxy of it from its own edges, and the
-  saga removes the copies there; the detaching gate (ADR 0021) hides them until then.
+- DETACH DELETE of a vertex finds every shard holding a proxy of it from its own edges and pins
+  one copy for each that says the vertex is gone. There the proxy detaches like a vertex, in
+  steps, the home copies among its edges taking their sidecars and postings with them; the
+  detaching gate (ADR 0021) hides its edges until then. The shard remembers the vertex as gone,
+  so a copy that names it and arrives late writes nothing. A proxy goes with its last edge.
+- Deleting a remote edge deletes its home copy and pins its mirror's removal; a request that
+  names the mirror copy is refused, since the home shard owns the edge.
 - A traversal that reaches a proxy continues on the proxy's shard: the Router collects the remote
   frontier of each hop by shard and sends each shard only its own vertices, as it does for index
   seeds. A shard still never calls another shard; a walk confined to one shard passes proxies by.

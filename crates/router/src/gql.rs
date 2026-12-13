@@ -5102,6 +5102,10 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     };
     let constrained_properties = constrained_split.federated;
     let local_constrained_properties = constrained_split.local;
+    // ADR 0161: on a graph of several shards, deleting an edge or detaching a vertex can pin
+    // copies the other shards owe (a mirror's removal, or that the vertex is gone).
+    let can_pin_remote_copies = crate::facade::store::uniqueness::plan_can_unlink_remote(plans)
+        && store.list_shards_for_graph_id(graph_id)?.len() > 1;
 
     // The batch preflight above awaits other mutations in the same ingress. A retry or a
     // duplicate in-flight path can complete this client key while this future is suspended, so
@@ -5489,7 +5493,9 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // removes a row only after the shard re-enumerates empty).
     if let Some(mutation_id) = mutation_id
         && let Some(key) = client_mutation_key
-        && (!unique_claims.is_empty() || !constrained_properties.is_empty())
+        && (!unique_claims.is_empty()
+            || !constrained_properties.is_empty()
+            || can_pin_remote_copies)
     {
         let client_key = mutation_key_for(graph_id, key);
         for dispatch in &dispatches {
@@ -5500,6 +5506,10 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                 dispatch.graph_canister,
                 client_key,
             );
+        }
+        if can_pin_remote_copies {
+            // No inline pass delivers remote copies after this DML; the recovery timer does.
+            crate::recovery::arm_if_needed();
         }
     }
 
