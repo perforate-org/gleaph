@@ -203,6 +203,12 @@ impl GraphStore {
         }
     }
 
+    /// Whether this shard holds the home copy of an edge between `ends`: the copy a write that
+    /// inserts the edge writes here, pinning the mirror for the other shard.
+    pub(crate) fn holds_home_copy(&self, ends: RemoteEdgeEnds) -> bool {
+        self.copy_of(ends) == EdgeCopy::Home
+    }
+
     fn copy_of(&self, ends: RemoteEdgeEnds) -> EdgeCopy {
         let local = GlobalVertexId::from_posting_hit(self.own_shard(), u32::from(ends.local()));
         EdgeCopy::of(ends, local)

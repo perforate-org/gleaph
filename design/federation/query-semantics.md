@@ -35,8 +35,8 @@
 
 ## Open
 
-- Writes across shards beyond one shard's elements per row: inserting an edge between shards from
-  a matched row, a row that writes elements of several shards, an edge another shard carried.
+- Writes across shards beyond one shard's elements per row: a row that writes elements of several
+  shards, or an edge another shard carried.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered

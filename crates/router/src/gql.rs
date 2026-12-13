@@ -5135,6 +5135,13 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         && resolved_search.is_none()
         && has_dml
         && matches!(plans, [plan] if gleaph_gql_integration::write_walk::walks_before_write(plan.ops()).is_some());
+    // ADR 0168: an edge a walked row inserts between shards pins the mirror its home copy owes.
+    let can_pin_remote_copies = can_pin_remote_copies
+        || (walks_before_write
+            && plans
+                .iter()
+                .flat_map(PhysicalPlan::ops)
+                .any(|op| matches!(op, PlanOp::InsertEdge { .. })));
     let mut dispatches: Vec<ShardDispatch> = if let Some(record) = saved_record.as_ref()
         && !record.shards().unwrap_or_default().is_empty()
     {

@@ -1004,6 +1004,18 @@ fn write_across(home: &Shard, away: &Shard, query: &'static str) -> Result<(), S
                 .extend(exit.rows.rows);
             continue;
         }
+        // What the Router makes of spread rows: joining rows for the other shard.
+        let exit = match exit.rows.resume {
+            WalkResumeV1::Spread(join) => WalkExitV1 {
+                shard_id: ShardId::new(1 - exit.shard_id.raw()),
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Joining(join),
+                    rows: exit.rows.rows,
+                    within: None,
+                },
+            },
+            _ => exit,
+        };
         rounds += 1;
         assert!(rounds < 16, "a walk ends");
         let rows = exit.rows;
@@ -1136,5 +1148,74 @@ fn only_a_write_whose_prefix_may_cross_and_whose_tail_takes_rows_walks_first() {
     assert!(
         !walks("MATCH (a)-[e]->(b) MERGE (b)-[:KNOWS]->(:Person {name: 'zed'})"),
         "a tail that matches a pattern of its own stays on its shard"
+    );
+}
+
+#[test]
+fn an_edge_inserted_between_shards_is_written_home_and_mirrored() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    write_across(
+        &home,
+        &away,
+        "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' INSERT (a)-[:KNOWS]->(b)",
+    )
+    .expect("write");
+    // What the Router delivers after the write: the mirror the home copy pinned.
+    let copies = home.run(|store| store.remote_copies_page(7.into(), None, 16));
+    assert_eq!(copies.len(), 1, "the home copy pins one mirror");
+    away.run(move |store| {
+        let applied = store.apply_remote_copies(ShardId::new(0), &copies);
+        assert!(
+            applied.iter().all(|applied| matches!(
+                applied,
+                gleaph_graph_kernel::federation::RemoteCopyApplied::Written
+            )),
+            "{applied:?}"
+        );
+    });
+    let forward: Vec<String> = follow(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' RETURN b.name AS bn",
+    )
+    .iter()
+    .map(|row| text(row, "bn"))
+    .collect();
+    assert_eq!(forward, vec!["bob".to_owned()]);
+    let backward: Vec<String> = follow(
+        &home,
+        &away,
+        "MATCH (b)<-[e]-(a) WHERE b.name = 'bob' RETURN a.name AS an",
+    )
+    .iter()
+    .map(|row| text(row, "an"))
+    .collect();
+    assert_eq!(backward, vec!["ann".to_owned()]);
+}
+
+#[test]
+fn an_edge_into_this_shard_is_inserted_on_its_source_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    write_across(
+        &home,
+        &away,
+        "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' INSERT (a)<-[:KNOWS]-(b)",
+    )
+    .expect("write");
+    assert!(
+        home.run(|store| store.remote_copies_page(7.into(), None, 16))
+            .is_empty(),
+        "the home copy lives with the source"
+    );
+    assert_eq!(
+        away.run(|store| store.remote_copies_page(7.into(), None, 16))
+            .len(),
+        1
     );
 }
