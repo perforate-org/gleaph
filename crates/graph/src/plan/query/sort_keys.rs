@@ -1,9 +1,9 @@
 //! Shared ORDER BY key comparison for query execution and aggregate ordering.
 
 use super::error::PlanQueryError;
+use gleaph_gql_integration::sort_order::Incomparable;
 use leaph_gql::Value;
 use leaph_gql::ast::{NullOrder, OrderByClause, SortDirection};
-use leaph_gql::value::cmp::compare_values;
 use std::cmp::Ordering;
 
 pub(crate) fn compare_sort_keys(
@@ -30,45 +30,10 @@ pub(crate) fn compare_sort_values(
     direction: Option<SortDirection>,
     null_order: Option<NullOrder>,
 ) -> Result<Ordering, PlanQueryError> {
-    let descending = matches!(
-        direction,
-        Some(SortDirection::Desc | SortDirection::Descending)
-    );
-    let nulls_first = match null_order {
-        Some(NullOrder::First) => true,
-        Some(NullOrder::Last) => false,
-        None => descending,
-    };
-
-    match (left == &Value::Null, right == &Value::Null) {
-        (true, true) => return Ok(Ordering::Equal),
-        (true, false) => {
-            return Ok(if nulls_first {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            });
-        }
-        (false, true) => {
-            return Ok(if nulls_first {
-                Ordering::Greater
-            } else {
-                Ordering::Less
-            });
-        }
-        (false, false) => {}
-    }
-
-    let ordering =
-        compare_values(left, right).ok_or_else(|| PlanQueryError::IncomparableSortValues {
-            left: left.clone(),
-            right: right.clone(),
-        })?;
-    Ok(if descending {
-        ordering.reverse()
-    } else {
-        ordering
-    })
+    gleaph_gql_integration::sort_order::compare_sort_values(left, right, direction, null_order)
+        .map_err(
+            |Incomparable { left, right }| PlanQueryError::IncomparableSortValues { left, right },
+        )
 }
 
 #[cfg(test)]

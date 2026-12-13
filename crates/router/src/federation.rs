@@ -3,6 +3,7 @@
 mod aggregate_index_fast_path;
 mod aggregate_merge;
 mod dispatch;
+mod finish;
 mod having_filter;
 mod label_export;
 mod limits;
@@ -21,14 +22,13 @@ pub use aggregate_index_fast_path::{
 };
 #[expect(unused_imports, reason = "public federation API surface")]
 pub use aggregate_merge::{
-    FederatedAggregateMerge, FederatedMergeMode, federated_dispatch_plan_blob,
-    federated_merge_mode_from_ops, federated_merge_mode_from_plans, merge_aggregate_blobs,
-    merge_optional_aggregate_blobs, strip_post_aggregate_having,
+    FederatedAggregateMerge, FederatedMergeMode, merge_aggregate_blobs,
+    merge_optional_aggregate_blobs,
 };
 #[allow(unused_imports, reason = "public federation API surface")]
 pub use dispatch::resolve_seed_routings_multi;
 pub use dispatch::{SeedHits, SeedRouting, latest_shard_routing};
-pub use having_filter::apply_federated_aggregate_having;
+pub use finish::{Finish, federated_read};
 pub use limits::{packed_vertices_exceed_fast_path_budget, posting_hits_exceed_fast_path_budget};
 #[expect(unused_imports, reason = "public federation API surface")]
 pub use merge::{

@@ -1,70 +1,32 @@
 //! Post-merge `HAVING` evaluation on federated aggregate rows.
 //!
 //! Shard-local `PlanOp::Filter` between `Aggregate` and `Project` is stripped for multi-shard
-//! dispatch; merged rows are filtered here using projected column names.
+//! dispatch; the Router's finish filters merged rows here (ADR 0169).
 
 use std::collections::BTreeMap;
 
-use gleaph_gql_ic::GqlWireRows;
-use gleaph_graph_kernel::plan_exec::ExecutePlanResult;
 use leaph_gql::Value;
 use leaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind};
 use leaph_gql::value::cmp::compare_values;
 
-use super::aggregate_merge::FederatedAggregateMerge;
+/// The column of a merged row that holds each aggregate a `HAVING` reads.
+type AggregateColumns = [(Expr, String)];
 
 /// Evaluate whether a merged value row satisfies a post-aggregate `HAVING` predicate.
 pub fn row_passes_having(
     row: &BTreeMap<String, Value>,
     condition: &Expr,
-    spec: &FederatedAggregateMerge,
+    spec: &AggregateColumns,
     params: &BTreeMap<String, Value>,
 ) -> Result<bool, String> {
     let value = eval_having_expr(row, condition, spec, params)?;
     Ok(truthy(value)? == Some(true))
 }
 
-/// Apply `HAVING` to a merged federated aggregate result, updating `rows_blob` and `row_count`.
-pub fn apply_federated_aggregate_having(
-    result: &mut ExecutePlanResult,
-    spec: &FederatedAggregateMerge,
-    params: &BTreeMap<String, Value>,
-) -> Result<(), String> {
-    let Some(condition) = spec.having.as_ref() else {
-        return Ok(());
-    };
-    let Some(blob) = result.rows_blob.as_ref() else {
-        result.row_count = 0;
-        return Ok(());
-    };
-    let rows = GqlWireRows::decode_blob(blob)
-        .map_err(|e| e.to_string())?
-        .try_into_value_rows()
-        .map_err(|e| e.to_string())?;
-    let mut filtered = Vec::new();
-    for row in rows {
-        if row_passes_having(&row, condition, spec, params)? {
-            filtered.push(row);
-        }
-    }
-    result.row_count = filtered.len() as u64;
-    result.rows_blob = if filtered.is_empty() {
-        None
-    } else {
-        Some(
-            GqlWireRows::try_from_value_rows(&filtered)
-                .map_err(|e| e.to_string())?
-                .encode_blob()
-                .map_err(|e| e.to_string())?,
-        )
-    };
-    Ok(())
-}
-
 fn eval_having_expr(
     row: &BTreeMap<String, Value>,
     expr: &Expr,
-    spec: &FederatedAggregateMerge,
+    spec: &AggregateColumns,
     params: &BTreeMap<String, Value>,
 ) -> Result<Value, String> {
     match &expr.kind {
@@ -115,19 +77,15 @@ fn eval_having_expr(
 fn resolve_aggregate_column(
     row: &BTreeMap<String, Value>,
     expr: &Expr,
-    spec: &FederatedAggregateMerge,
+    spec: &AggregateColumns,
 ) -> Result<Value, String> {
-    let ExprKind::Aggregate { func, .. } = &expr.kind else {
-        return Err("expected aggregate expression".into());
-    };
-    let column = spec
-        .aggregate_columns
+    let (_, column) = spec
         .iter()
-        .find(|column| column.func == *func)
-        .ok_or_else(|| format!("no merged column for aggregate func {func:?}"))?;
-    row.get(&column.name)
+        .find(|(aggregate, _)| aggregate == expr)
+        .ok_or_else(|| format!("no merged column for aggregate {expr:?}"))?;
+    row.get(column)
         .cloned()
-        .ok_or_else(|| format!("missing merged aggregate column `{}`", column.name))
+        .ok_or_else(|| format!("missing merged aggregate column `{column}`"))
 }
 
 fn truthy(value: Value) -> Result<Option<bool>, String> {
@@ -204,36 +162,31 @@ fn eval_numeric_binary(op: BinaryOp, left: Value, right: Value) -> Result<Value,
 
 #[cfg(test)]
 mod tests {
-    use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
     use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
 
     use super::*;
-    use crate::federation::aggregate_merge::AggregateMergeColumn;
 
     fn count_star_gt(n: i64) -> Expr {
         Expr::new(ExprKind::Compare {
-            left: Box::new(Expr::new(ExprKind::Aggregate {
-                func: AggregateFunc::CountStar,
-                expr: None,
-                expr2: None,
-                distinct: false,
-                order_by: None,
-                filter: None,
-            })),
+            left: Box::new(count_star()),
             op: CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(n)))),
         })
     }
 
-    fn spec_with_having(having: Expr) -> FederatedAggregateMerge {
-        FederatedAggregateMerge {
-            group_key_columns: vec!["country".into()],
-            aggregate_columns: vec![AggregateMergeColumn {
-                name: "cnt".into(),
-                func: AggregateFunc::CountStar,
-            }],
-            having: Some(having),
-        }
+    fn count_star() -> Expr {
+        Expr::new(ExprKind::Aggregate {
+            func: AggregateFunc::CountStar,
+            expr: None,
+            expr2: None,
+            distinct: false,
+            order_by: None,
+            filter: None,
+        })
+    }
+
+    fn columns() -> Vec<(Expr, String)> {
+        vec![(count_star(), "cnt".into())]
     }
 
     fn text_row(country: &str, cnt: i64) -> BTreeMap<String, Value> {
@@ -245,7 +198,7 @@ mod tests {
 
     #[test]
     fn row_passes_having_count_star_gt() {
-        let spec = spec_with_having(count_star_gt(1));
+        let spec = columns();
         assert!(
             row_passes_having(
                 &text_row("US", 2),
@@ -273,52 +226,12 @@ mod tests {
             op: CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
         });
-        let spec = spec_with_having(having.clone());
+        let spec = columns();
         assert!(
             row_passes_having(&text_row("US", 2), &having, &spec, &BTreeMap::new()).expect("pass")
         );
         assert!(
             !row_passes_having(&text_row("UK", 1), &having, &spec, &BTreeMap::new()).expect("fail")
         );
-    }
-
-    #[test]
-    fn apply_federated_aggregate_having_updates_blob_and_count() {
-        let spec = spec_with_having(count_star_gt(1));
-        let rows_blob = GqlWireRows {
-            rows: vec![
-                gleaph_gql_ic::GqlWireRow {
-                    columns: vec![
-                        ("country".into(), GqlWireValue::Text("US".into())),
-                        ("cnt".into(), GqlWireValue::Int64(2)),
-                    ],
-                },
-                gleaph_gql_ic::GqlWireRow {
-                    columns: vec![
-                        ("country".into(), GqlWireValue::Text("UK".into())),
-                        ("cnt".into(), GqlWireValue::Int64(1)),
-                    ],
-                },
-            ],
-        }
-        .encode_blob()
-        .expect("encode");
-        let mut result = ExecutePlanResult {
-            row_count: 2,
-            rows_blob: Some(rows_blob),
-            hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
-            search_chain_receipt: None,
-            next_page: None,
-            walk_exits_blob: None,
-        };
-        apply_federated_aggregate_having(&mut result, &spec, &BTreeMap::new()).expect("apply");
-        assert_eq!(result.row_count, 1);
-        let values = GqlWireRows::decode_blob(result.rows_blob.as_ref().unwrap())
-            .expect("decode")
-            .try_into_value_rows()
-            .expect("values");
-        assert_eq!(values.len(), 1);
-        assert_eq!(values[0].get("country"), Some(&Value::Text("US".into())));
-        assert_eq!(values[0].get("cnt"), Some(&Value::Int64(2)));
     }
 }

@@ -58,9 +58,7 @@ use leaph_gql_planner::plan::{
 
 use crate::RouterStore;
 use crate::facade::stable::{index_name_catalog, indexed_catalog, vector_index_catalog};
-use crate::federation::{
-    empty_execute_plan_result, federated_merge_mode_from_plans, merge_execute_plan_result,
-};
+use crate::federation::{empty_execute_plan_result, federated_read, merge_execute_plan_result};
 use crate::gql_text_scan::{
     RankedText, TextHitWire, TextRanking, TextRankingRequest, ranked_text_vertices,
     resolve_named_text_index,
@@ -3440,7 +3438,16 @@ pub(crate) async fn dispatch_search_read_plan(
     let indexed_embeddings =
         vector_index_catalog::to_indexed_embedding_catalog(graph_id, dispatch_ready);
 
-    let merge_mode = federated_merge_mode_from_plans(std::slice::from_ref(stripped_plan));
+    // ADR 0169: the shards' rows are finished here, from plans whose rows can still be finished.
+    let params = gleaph_gql_ic::wire::decode_gql_params_blob(params_blob)
+        .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+    let read = federated_read(shards.len(), std::slice::from_ref(stripped_plan), &params)?;
+    let merge_mode = read.merge_mode;
+    let dispatch_plan_blob = match read.dispatch_plans.as_deref() {
+        Some(plans) => leaph_gql_planner::wire::encode_block_plans(plans, false)
+            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?,
+        None => stripped_plan_blob.to_vec(),
+    };
 
     let mut merged = empty_execute_plan_result();
     // ADR 0034: an empty live relation (no hits, or only hits for non-live shards) must still
@@ -3472,7 +3479,7 @@ pub(crate) async fn dispatch_search_read_plan(
                 element_id_encoding_key,
                 mutation_id: None,
                 caller,
-                plan_blob: stripped_plan_blob.to_vec(),
+                plan_blob: dispatch_plan_blob.clone(),
                 params_blob: params_blob.to_vec(),
                 mode,
                 seed_bindings_blob: Some(seed_blob),
@@ -3506,6 +3513,11 @@ pub(crate) async fn dispatch_search_read_plan(
         dispatched_any,
         "shards non-empty guarantees at least one dispatch"
     );
+    if let Some(finish) = &read.finish {
+        finish
+            .apply(&mut merged, &params)
+            .map_err(RouterError::InvalidArgument)?;
+    }
 
     Ok(GqlQueryResult::from_merged(&merged))
 }

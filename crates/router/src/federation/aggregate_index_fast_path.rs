@@ -20,9 +20,8 @@ use crate::facade::store::RouterStore;
 use crate::planner_stats::RouterGraphStats;
 use crate::seed::{IndexAnchor, SeedProbe, resolve_scan_value};
 
-use super::aggregate_merge::{
-    FederatedAggregateMerge, FederatedMergeMode, federated_merge_mode_from_plans,
-};
+use super::aggregate_merge::FederatedAggregateMerge;
+use super::finish::plain_aggregate_merge;
 
 /// `MATCH (n:L) RETURN count(*)` answered from router label telemetry (no graph-index call).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,9 +74,7 @@ pub fn try_label_count_telemetry_fast_path(
     store: &RouterStore,
     params: &BTreeMap<String, Value>,
 ) -> Option<LabelCountTelemetryFastPath> {
-    let FederatedMergeMode::Aggregate(spec) = federated_merge_mode_from_plans(plans) else {
-        return None;
-    };
+    let spec = plain_aggregate_merge(plans)?;
     if !spec.group_key_columns.is_empty() {
         return None;
     }
@@ -168,9 +165,7 @@ pub fn try_aggregate_index_fast_path(
     store: &RouterStore,
     params: &BTreeMap<String, Value>,
 ) -> Option<AggregateIndexFastPath> {
-    let FederatedMergeMode::Aggregate(spec) = federated_merge_mode_from_plans(plans) else {
-        return None;
-    };
+    let spec = plain_aggregate_merge(plans)?;
     if !fast_path_aggregate_spec_matches(&spec) {
         return None;
     }

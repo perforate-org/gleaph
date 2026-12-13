@@ -13,7 +13,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 
 | ADR | Decision |
 | --- | --- |
-| [0003](0003-federated-aggregate-merge.md) | The Router merges partial aggregates from shards |
 | [0004](0004-label-index.md) | Federated label membership lives in graph-index, and the query shape picks the source |
 | [0005](0005-vertex-identity.md) | Vertices are keyed by their physical location; clients see encoded ids |
 | [0007](0007-stable-memory-layout.md) | One stable-memory region per ownership boundary |
@@ -117,3 +116,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0166](0166-a-join-across-shards-meets-every-shard-with-its-left-rows.md) | A join across shards meets every shard with its left rows |
 | [0167](0167-an-optional-match-across-shards-pads-a-row-only-when-no-shard-matched.md) | An optional match across shards pads a row only when no shard matched |
 | [0168](0168-a-write-across-shards-reads-everything-before-writing.md) | A write across shards reads everything before writing |
+| [0169](0169-a-read-across-shards-finishes-on-the-router.md) | A read across shards finishes on the Router |

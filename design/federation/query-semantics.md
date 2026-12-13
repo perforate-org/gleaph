@@ -27,8 +27,9 @@
   A write walks its read prefix with nothing written, then writes each row on every shard of the
   elements it changes, each shard its own
   ([ADR 0168](../adr/0168-a-write-across-shards-reads-everything-before-writing.md)).
-- The Router merges shard results: independent row batches are unioned and partial aggregates
-  merged by group key ([ADR 0003](../adr/0003-federated-aggregate-merge.md)).
+- The Router merges shard results and finishes them: rows are unioned, partial aggregates merged
+  by group key, and `ORDER BY`, `LIMIT`/`OFFSET`, `DISTINCT` and `HAVING` applied again to the
+  merged rows ([ADR 0169](../adr/0169-a-read-across-shards-finishes-on-the-router.md)).
 - A federated read has no shared snapshot; each shard and projection is read at its own point,
   and `ReadMode::AtLeast` waits only for the projections of one mutation
   ([ADR 0029](../adr/0029-shard-local-atomicity-and-cross-canister-consistency.md)).

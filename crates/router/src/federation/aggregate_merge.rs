@@ -1,17 +1,15 @@
 //! Cross-shard aggregate merge for federated `PlanOp::Aggregate` queries.
 //!
 //! When each graph shard returns partial aggregate rows, the router merges by GROUP BY key and
-//! re-applies commutative aggregate functions (COUNT/COUNT(*)/SUM/MIN/MAX). Non-mergeable
-//! aggregates fall back to union row merge.
+//! re-applies commutative aggregate functions (COUNT/COUNT(*)/SUM/MIN/MAX). Which plans merge this
+//! way, and how the rest is finished, is the Router's finish (ADR 0169).
 
 use std::collections::BTreeMap;
 
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use leaph_gql::Value;
-use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+use leaph_gql::ast::{AggregateFunc, Expr};
 use leaph_gql::value::cmp::compare_values;
-use leaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn};
-use leaph_gql_planner::wire::encode_block_plans;
 
 /// How partial shard results should be merged on the router.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +18,9 @@ pub enum FederatedMergeMode {
     UnionRows,
     /// Partial aggregates: group by key columns and merge metric columns.
     Aggregate(FederatedAggregateMerge),
+    /// Rows only one shard may answer: an aggregate that does not merge across shards
+    /// (ADR 0169). A second shard's rows are refused rather than listed beside the first's.
+    OneShard,
 }
 
 /// Column layout for merging partial aggregate rows across shards.
@@ -36,157 +37,6 @@ pub struct FederatedAggregateMerge {
 pub struct AggregateMergeColumn {
     pub name: String,
     pub func: AggregateFunc,
-}
-
-/// Derive merge mode from physical plans (last plan with a mergeable aggregate wins).
-pub fn federated_merge_mode_from_plans(plans: &[PhysicalPlan]) -> FederatedMergeMode {
-    plans
-        .iter()
-        .rev()
-        .find_map(|plan| federated_merge_mode_from_ops(plan.ops()))
-        .unwrap_or(FederatedMergeMode::UnionRows)
-}
-
-/// Derive merge mode from a single plan's operator list.
-pub fn federated_merge_mode_from_ops(ops: &[PlanOp]) -> Option<FederatedMergeMode> {
-    for (idx, op) in ops.iter().enumerate() {
-        let PlanOp::Aggregate {
-            group_by,
-            aggregates,
-        } = op
-        else {
-            continue;
-        };
-        if !aggregates_are_mergeable(aggregates) {
-            return None;
-        }
-        let (project_columns, having) = aggregate_sink_after_aggregate(ops, idx)?;
-        let spec = build_aggregate_merge_spec(group_by, project_columns, having)?;
-        return Some(FederatedMergeMode::Aggregate(spec));
-    }
-    None
-}
-
-fn aggregates_are_mergeable(aggregates: &[AggregateSpec]) -> bool {
-    aggregates.iter().all(|spec| {
-        !spec.distinct
-            && spec.filter.is_none()
-            && spec.order_by.is_none()
-            && spec.expr2.is_none()
-            && matches!(
-                spec.func,
-                AggregateFunc::CountStar
-                    | AggregateFunc::Count
-                    | AggregateFunc::Sum
-                    | AggregateFunc::Min
-                    | AggregateFunc::Max
-            )
-    })
-}
-
-fn aggregate_sink_after_aggregate(
-    ops: &[PlanOp],
-    aggregate_idx: usize,
-) -> Option<(&[ProjectColumn], Option<Expr>)> {
-    let mut having = None;
-    for op in ops.get(aggregate_idx + 1..)? {
-        match op {
-            PlanOp::Filter { condition } if having.is_none() => {
-                having = Some(condition.clone());
-            }
-            PlanOp::Project { columns, .. } => return Some((columns.as_slice(), having)),
-            _ => break,
-        }
-    }
-    None
-}
-
-fn build_aggregate_merge_spec(
-    group_by: &[Expr],
-    project_columns: &[ProjectColumn],
-    having: Option<Expr>,
-) -> Option<FederatedAggregateMerge> {
-    let mut group_key_columns = Vec::new();
-    let mut aggregate_columns = Vec::new();
-
-    for column in project_columns {
-        let name = project_column_name(column)?;
-        if let ExprKind::Aggregate { func, .. } = &column.expr.kind {
-            aggregate_columns.push(AggregateMergeColumn { name, func: *func });
-        } else if !group_by.is_empty() {
-            group_key_columns.push(name);
-        }
-    }
-
-    if aggregate_columns.is_empty() {
-        return None;
-    }
-    Some(FederatedAggregateMerge {
-        group_key_columns,
-        aggregate_columns,
-        having,
-    })
-}
-
-/// Remove post-aggregate `HAVING` (`Filter` immediately after `Aggregate`) from a plan.
-pub fn strip_post_aggregate_having(plan: &mut PhysicalPlan) -> bool {
-    let mut stripped = false;
-    let mut new_ops = Vec::with_capacity(plan.ops().len());
-    let mut idx = 0;
-    while idx < plan.ops().len() {
-        if let PlanOp::Aggregate { .. } = plan.ops()[idx] {
-            new_ops.push(plan.ops()[idx].clone());
-            idx += 1;
-            if let Some(PlanOp::Filter { .. }) = plan.ops().get(idx) {
-                stripped = true;
-                idx += 1;
-            }
-            continue;
-        }
-        new_ops.push(plan.ops()[idx].clone());
-        idx += 1;
-    }
-    if stripped {
-        *plan.ops_mut() = new_ops;
-    }
-    stripped
-}
-
-/// Re-encode plans for shard dispatch with post-aggregate `HAVING` stripped.
-///
-/// Single-shard execution keeps the original plan so `HAVING` runs locally.
-pub fn federated_dispatch_plan_blob(
-    shard_count: usize,
-    plan_blob: &[u8],
-    plans: &[PhysicalPlan],
-    requires_write_path: bool,
-) -> Result<Vec<u8>, String> {
-    if shard_count <= 1 {
-        return Ok(plan_blob.to_vec());
-    }
-    let merge_mode = federated_merge_mode_from_plans(plans);
-    let FederatedMergeMode::Aggregate(spec) = merge_mode else {
-        return Ok(plan_blob.to_vec());
-    };
-    if spec.having.is_none() {
-        return Ok(plan_blob.to_vec());
-    }
-    let mut dispatch_plans = plans.to_vec();
-    for plan in &mut dispatch_plans {
-        strip_post_aggregate_having(plan);
-    }
-    encode_block_plans(&dispatch_plans, requires_write_path).map_err(|e| e.to_string())
-}
-
-fn project_column_name(column: &ProjectColumn) -> Option<String> {
-    column
-        .alias
-        .as_ref()
-        .map(ToString::to_string)
-        .or_else(|| match &column.expr.kind {
-            ExprKind::Variable(var) => Some(var.clone()),
-            _ => None,
-        })
 }
 
 /// Merge two optional row batches using aggregate semantics.
@@ -450,6 +300,7 @@ mod tests {
     use leaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn, Str};
 
     use super::*;
+    use crate::federation::finish::plain_aggregate_merge;
 
     fn agg_count_star() -> Expr {
         Expr::new(ExprKind::Aggregate {
@@ -527,34 +378,36 @@ mod tests {
 
     #[test]
     fn federated_merge_mode_detects_global_count_star() {
-        let mode = federated_merge_mode_from_plans(&[sample_aggregate_plan(vec![])]);
+        let mode = plain_aggregate_merge(&[sample_aggregate_plan(vec![])])
+            .map(FederatedMergeMode::Aggregate);
         assert_eq!(
             mode,
-            FederatedMergeMode::Aggregate(FederatedAggregateMerge {
+            Some(FederatedMergeMode::Aggregate(FederatedAggregateMerge {
                 group_key_columns: vec![],
                 aggregate_columns: vec![AggregateMergeColumn {
                     name: "cnt".into(),
                     func: AggregateFunc::CountStar,
                 }],
                 having: None,
-            })
+            }))
         );
     }
 
     #[test]
     fn federated_merge_mode_detects_grouped_count_star() {
         let country = Expr::var("n");
-        let mode = federated_merge_mode_from_plans(&[sample_aggregate_plan(vec![country])]);
+        let mode = plain_aggregate_merge(&[sample_aggregate_plan(vec![country])])
+            .map(FederatedMergeMode::Aggregate);
         assert_eq!(
             mode,
-            FederatedMergeMode::Aggregate(FederatedAggregateMerge {
+            Some(FederatedMergeMode::Aggregate(FederatedAggregateMerge {
                 group_key_columns: vec!["country".into()],
                 aggregate_columns: vec![AggregateMergeColumn {
                     name: "cnt".into(),
                     func: AggregateFunc::CountStar,
                 }],
                 having: None,
-            })
+            }))
         );
     }
 
@@ -749,152 +602,17 @@ mod tests {
                 distinct: false,
             },
         ]);
-        let mode = federated_merge_mode_from_plans(&[plan]);
+        let mode = plain_aggregate_merge(&[plan]).map(FederatedMergeMode::Aggregate);
         assert_eq!(
             mode,
-            FederatedMergeMode::Aggregate(FederatedAggregateMerge {
+            Some(FederatedMergeMode::Aggregate(FederatedAggregateMerge {
                 group_key_columns: vec!["country".into()],
                 aggregate_columns: vec![AggregateMergeColumn {
                     name: "cnt".into(),
                     func: AggregateFunc::CountStar,
                 }],
                 having: Some(having),
-            })
-        );
-    }
-
-    #[test]
-    fn strip_post_aggregate_having_removes_filter_after_aggregate() {
-        let having = Expr::new(ExprKind::Compare {
-            left: Box::new(Expr::var("cnt")),
-            op: leaph_gql::ast::CmpOp::Gt,
-            right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
-        });
-        let mut plan = PhysicalPlan::from_ops(vec![
-            PlanOp::Aggregate {
-                group_by: vec![],
-                aggregates: vec![AggregateSpec {
-                    func: AggregateFunc::CountStar,
-                    expr: None,
-                    expr2: None,
-                    distinct: false,
-                    filter: None,
-                    order_by: None,
-                    alias: None,
-                }],
-            },
-            PlanOp::Filter { condition: having },
-            PlanOp::Project {
-                columns: vec![project_agg(agg_count_star(), "cnt")],
-                distinct: false,
-            },
-        ]);
-        assert!(strip_post_aggregate_having(&mut plan));
-        let idx_fil = plan
-            .ops()
-            .iter()
-            .position(|op| matches!(op, PlanOp::Filter { .. }));
-        assert!(idx_fil.is_none());
-        let idx_agg = plan
-            .ops()
-            .iter()
-            .position(|op| matches!(op, PlanOp::Aggregate { .. }))
-            .expect("aggregate");
-        let idx_proj = plan
-            .ops()
-            .iter()
-            .position(|op| matches!(op, PlanOp::Project { .. }))
-            .expect("project");
-        assert_eq!(idx_proj, idx_agg + 1);
-    }
-
-    #[test]
-    fn federated_dispatch_plan_blob_strips_having_and_decodes() {
-        use leaph_gql_planner::wire::decode_plan_bundle;
-
-        let having = Expr::new(ExprKind::Compare {
-            left: Box::new(Expr::var("cnt")),
-            op: leaph_gql::ast::CmpOp::Gt,
-            right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
-        });
-        let plan = PhysicalPlan::from_ops(vec![
-            PlanOp::Aggregate {
-                group_by: vec![],
-                aggregates: vec![AggregateSpec {
-                    func: AggregateFunc::CountStar,
-                    expr: None,
-                    expr2: None,
-                    distinct: false,
-                    filter: None,
-                    order_by: None,
-                    alias: None,
-                }],
-            },
-            PlanOp::Filter {
-                condition: having.clone(),
-            },
-            PlanOp::Project {
-                columns: vec![project_agg(agg_count_star(), "cnt")],
-                distinct: false,
-            },
-        ]);
-        let original_blob = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode");
-        let dispatch =
-            federated_dispatch_plan_blob(2, &original_blob, std::slice::from_ref(&plan), false)
-                .expect("dispatch");
-        assert_ne!(dispatch, original_blob);
-        let (_, decoded) = decode_plan_bundle(&dispatch).expect("decode dispatch blob");
-        assert_eq!(decoded.len(), 1);
-        assert!(
-            !decoded[0]
-                .ops()
-                .iter()
-                .any(|op| matches!(op, PlanOp::Filter { .. }))
-        );
-    }
-
-    #[test]
-    fn federated_dispatch_plan_blob_preserves_original_for_single_shard() {
-        let plan = sample_aggregate_plan(vec![]);
-        let blob = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode");
-        let dispatch = federated_dispatch_plan_blob(1, &blob, std::slice::from_ref(&plan), false)
-            .expect("dispatch");
-        assert_eq!(dispatch, blob);
-    }
-
-    #[test]
-    fn avg_aggregate_falls_back_to_union_mode() {
-        let plan = PhysicalPlan::from_ops(vec![
-            PlanOp::Aggregate {
-                group_by: vec![],
-                aggregates: vec![AggregateSpec {
-                    func: AggregateFunc::Avg,
-                    expr: Some(Expr::var("n")),
-                    expr2: None,
-                    distinct: false,
-                    filter: None,
-                    order_by: None,
-                    alias: None,
-                }],
-            },
-            PlanOp::Project {
-                columns: vec![project_agg(
-                    Expr::new(ExprKind::Aggregate {
-                        func: AggregateFunc::Avg,
-                        expr: Some(Box::new(Expr::var("n"))),
-                        expr2: None,
-                        distinct: false,
-                        order_by: None,
-                        filter: None,
-                    }),
-                    "avg_v",
-                )],
-                distinct: false,
-            },
-        ]);
-        assert_eq!(
-            federated_merge_mode_from_plans(&[plan]),
-            FederatedMergeMode::UnionRows
+            }))
         );
     }
 }
