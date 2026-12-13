@@ -2,17 +2,18 @@
 //!
 //! A shard cannot tell alone which path is shortest when paths may run through other shards. So
 //! inside a walk every path a search finds becomes a candidate: the shard hands it to the Router
-//! with the row the search began from, the destination and its length. A path that reaches a
+//! with the row the search began from, the destination and its cost. A path that reaches a
 //! vertex of another shard goes there with what it walked, and the search goes on from that
 //! vertex. When no search is left, the Router keeps, for each origin row and destination, the
 //! shortest candidates and sends them on to run the rest of the plan.
 //!
-//! Each shard searches breadth first and lets a vertex in only at the least depth it reaches it
-//! (for `ALL SHORTEST`, at that depth by every path), so no shortest path is lost and none is
-//! walked twice; the Router does the same across shards.
+//! Each shard searches cheapest first and lets a vertex in only at the least cost it reaches it
+//! (for `ALL SHORTEST`, at that cost by every path), so no shortest path is lost and none is
+//! walked twice; the Router does the same across shards. `SHORTEST k` and a lower bound above one
+//! hop instead keep every path to a vertex that not enough others can stand in for (ADR 0165).
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 use gleaph_graph_kernel::entry::{EdgeLabelId, VertexId};
@@ -131,11 +132,24 @@ struct Search<'a> {
     min: u64,
     max: u64,
     cost: &'a ShortestPathCost,
+    pruning: Pruning,
+}
+
+/// Which paths to a vertex a crossing search lets go on.
+#[derive(Clone, Copy)]
+enum Pruning {
+    /// Only the cheapest (every one as cheap for `ALL SHORTEST`): a shortest path with no lower
+    /// bound never needs a costlier way to a vertex it passes.
+    Settled,
+    /// Every path but one that `need` paths already let in make needless: each is no costlier,
+    /// meets the hop bounds wherever the path could go on, and has no vertex the path lacks, so it
+    /// can go on every way the path can (`k` shortest, or a lower bound above one hop).
+    Dominated { need: usize },
 }
 
 impl<'a> Search<'a> {
     /// The search `op` runs when its paths may cross shards; `None` for one that stays on its
-    /// shard (`k` shortest, a lower bound above one hop).
+    /// shard (`SHORTEST k GROUP`).
     fn of(op: &'a PlanOp, ctx: &ExecuteCtx<'_>) -> Result<Option<Self>, PlanQueryError> {
         let PlanOp::ShortestPath {
             src,
@@ -157,10 +171,16 @@ impl<'a> Search<'a> {
             min: 1,
             max: Some(1),
         });
-        let mode_crosses = matches!(mode, ShortestMode::AnyShortest | ShortestMode::AllShortest);
-        if !mode_crosses || bounds.min > 1 {
-            return Ok(None);
-        }
+        let pruning = match mode {
+            ShortestMode::AnyShortest | ShortestMode::AllShortest if bounds.min <= 1 => {
+                Pruning::Settled
+            }
+            ShortestMode::AnyShortest | ShortestMode::AllShortest => Pruning::Dominated { need: 1 },
+            ShortestMode::ShortestK(k) => Pruning::Dominated {
+                need: usize::try_from(*k).unwrap_or(usize::MAX),
+            },
+            ShortestMode::ShortestKGroup(_) => return Ok(None),
+        };
         let label_id = match (label_expr, label) {
             (None, Some(label)) => {
                 Some(ctx.execution.resolved_edge_label_id(label).ok_or_else(|| {
@@ -184,11 +204,53 @@ impl<'a> Search<'a> {
             min: bounds.min,
             max: bounds.max.unwrap_or(u64::MAX),
             cost,
+            pruning,
         }))
     }
 
     fn all(&self) -> bool {
         matches!(self.mode, ShortestMode::AllShortest)
+    }
+
+    /// Whether a path of `cover`'s cost and hops can stand in for one of `path`'s, its vertices
+    /// aside: no costlier (cheaper for `ALL SHORTEST`, which keeps ties), and within the hop
+    /// bounds wherever `path` could end.
+    fn covers(&self, cover: (&WeightedCost, u64), path: (&WeightedCost, u64)) -> bool {
+        let cost = cover.0.cmp(path.0);
+        let cheap = if self.all() {
+            cost == Ordering::Less
+        } else {
+            cost != Ordering::Greater
+        };
+        cheap && (cover.1 == path.1 || (self.min <= cover.1 && cover.1 <= path.1))
+    }
+
+    /// Whether the paths already let in (`(cost, state)`, each `extra` hops past its state)
+    /// make the path to `states[idx]` at `cost` plus `extra` hops needless.
+    fn dominated<'c>(
+        &self,
+        states: &[PathSearchNode],
+        kept: impl Iterator<Item = (&'c WeightedCost, usize)>,
+        extra: u64,
+        (cost, idx): (&WeightedCost, usize),
+    ) -> bool {
+        let Pruning::Dominated { need } = self.pruning else {
+            return false;
+        };
+        let depth = states[idx].depth.saturating_add(extra);
+        let mut vertices = None;
+        kept.filter(|&(kept_cost, kept_idx)| {
+            self.covers(
+                (kept_cost, states[kept_idx].depth.saturating_add(extra)),
+                (cost, depth),
+            ) && {
+                let vertices = vertices.get_or_insert_with(|| path_vertices(states, idx));
+                path_within(states, kept_idx, vertices)
+            }
+        })
+        .take(need)
+        .count()
+            >= need
     }
 }
 
@@ -388,6 +450,7 @@ fn search_from(
     let mut costs = vec![start.clone()];
     let mut best: HashMap<VertexId, WeightedCost> = HashMap::from([(leg.root, start)]);
     let mut settled: HashMap<VertexId, WeightedCost> = HashMap::new();
+    let mut kept: HashMap<VertexId, Vec<usize>> = HashMap::new();
     let mut crossed: HashMap<GlobalVertexId, Vec<(WeightedCost, usize, EdgeBinding)>> =
         HashMap::new();
     let mut hits = Vec::new();
@@ -397,11 +460,25 @@ fn search_from(
         let (current, depth) = (states[idx].current, states[idx].depth);
         // A vertex is final at the first cost it leaves the queue with; for `ALL SHORTEST`, every
         // path that leaves at that cost counts too.
-        match settled.get(&current) {
-            Some(least) if !(search.all() && least.cmp(&cost) == Ordering::Equal) => continue,
-            Some(_) => {}
-            None => {
-                settled.insert(current, cost.clone());
+        match search.pruning {
+            Pruning::Settled => match settled.get(&current) {
+                Some(least) if !(search.all() && least.cmp(&cost) == Ordering::Equal) => continue,
+                Some(_) => {}
+                None => {
+                    settled.insert(current, cost.clone());
+                }
+            },
+            Pruning::Dominated { .. } => {
+                let here = kept.get(&current).map_or(&[][..], Vec::as_slice);
+                if search.dominated(
+                    &states,
+                    here.iter().map(|&kept| (&costs[kept], kept)),
+                    0,
+                    (&cost, idx),
+                ) {
+                    continue;
+                }
+                kept.entry(current).or_default().push(idx);
             }
         }
         if depth >= search.min && dsts.contains_key(&current) {
@@ -500,17 +577,33 @@ fn search_from(
         exits.push(exit);
     }
     for (vertex, mut arrivals) in crossed {
-        // Only the cheapest arrivals at each vertex of another shard go on (every one as cheap
-        // for `ALL SHORTEST`).
+        // The arrivals at each vertex of another shard go on as the search lets paths in here.
         arrivals.sort_by(|left, right| left.0.cmp(&right.0));
         let least = arrivals.first().map(|arrival| arrival.0.clone());
+        let mut went: Vec<(WeightedCost, usize)> = Vec::new();
         for (cost, idx, edge) in arrivals {
-            if least
-                .as_ref()
-                .is_some_and(|least| least.cmp(&cost) != Ordering::Equal)
-            {
-                break;
+            match search.pruning {
+                Pruning::Settled => {
+                    if least
+                        .as_ref()
+                        .is_some_and(|least| least.cmp(&cost) != Ordering::Equal)
+                        || (!search.all() && !went.is_empty())
+                    {
+                        break;
+                    }
+                }
+                Pruning::Dominated { .. } => {
+                    if search.dominated(
+                        &states,
+                        went.iter().map(|(cost, idx)| (cost, *idx)),
+                        1,
+                        (&cost, idx),
+                    ) {
+                        continue;
+                    }
+                }
             }
+            went.push((cost.clone(), idx));
             let mut trail = extend_trail(
                 &values,
                 TrailKeys {
@@ -536,9 +629,6 @@ fn search_from(
                 leg.row,
                 Some(trail),
             )?);
-            if !search.all() {
-                break;
-            }
         }
     }
     Ok(exits)
@@ -568,6 +658,29 @@ impl Ord for Queued {
     }
 }
 
+/// The vertices of the path that ends at `states[idx]` on this shard.
+fn path_vertices(states: &[PathSearchNode], idx: usize) -> HashSet<VertexId> {
+    let mut vertices = HashSet::new();
+    let mut at = Some(idx);
+    while let Some(i) = at {
+        vertices.insert(states[i].current);
+        at = states[i].previous;
+    }
+    vertices
+}
+
+/// Whether every vertex of the path that ends at `states[idx]` on this shard is in `vertices`.
+fn path_within(states: &[PathSearchNode], idx: usize, vertices: &HashSet<VertexId>) -> bool {
+    let mut at = Some(idx);
+    while let Some(i) = at {
+        if !vertices.contains(&states[i].current) {
+            return false;
+        }
+        at = states[i].previous;
+    }
+    true
+}
+
 /// Whether `vertex` is already on the path that ends at `states[idx]`.
 fn path_holds(states: &[PathSearchNode], idx: usize, vertex: VertexId) -> bool {
     let mut at = Some(idx);
@@ -588,6 +701,9 @@ fn admits(
     cost: &WeightedCost,
     search: &Search<'_>,
 ) -> bool {
+    if matches!(search.pruning, Pruning::Dominated { .. }) {
+        return true;
+    }
     match best.get(&vertex).map(|least| cost.cmp(least)) {
         None | Some(Ordering::Less) => {
             best.insert(vertex, cost.clone());

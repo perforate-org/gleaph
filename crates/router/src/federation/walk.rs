@@ -55,34 +55,106 @@ pub struct WalkFollow<'a, F> {
     pub ops: &'a [PlanOp],
 }
 
-/// Whether a shortest-path search keeps every path as short as the shortest, or one.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How a shortest-path search across shards chooses among the paths to a vertex or destination
+/// (ADR 0164): the same choice each shard makes on its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Rule {
+    /// Paths a destination keeps: one for `ANY SHORTEST`, `k` for `SHORTEST k`, and for
+    /// `ALL SHORTEST` one plus every path as cheap.
+    need: usize,
+    ties: Ties,
+    /// Whether a path stands in for another by cost alone, or also needs the hop bounds and no
+    /// vertex the other lacks (`k` shortest, or a lower bound above one hop).
+    reach: Reach,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ties {
     One,
     All,
 }
 
-impl Ties {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reach {
+    Cost,
+    Dominance { min: u64 },
+}
+
+impl Rule {
     fn of(ops: &[PlanOp], op: u32) -> Self {
-        match usize::try_from(op).ok().and_then(|op| ops.get(op)) {
-            Some(PlanOp::ShortestPath {
-                mode: ShortestMode::AllShortest,
-                ..
-            }) => Self::All,
-            _ => Self::One,
-        }
+        let least = Self {
+            need: 1,
+            ties: Ties::One,
+            reach: Reach::Cost,
+        };
+        let Some(PlanOp::ShortestPath { mode, var_len, .. }) =
+            usize::try_from(op).ok().and_then(|op| ops.get(op))
+        else {
+            return least;
+        };
+        let min = var_len.map_or(1, |bounds| bounds.min);
+        let reach = if min <= 1 && mode.shortest_k_limit().is_none() {
+            Reach::Cost
+        } else {
+            Reach::Dominance { min }
+        };
+        let (need, ties) = match mode {
+            ShortestMode::AllShortest => (1, Ties::All),
+            ShortestMode::ShortestK(k) | ShortestMode::ShortestKGroup(k) => {
+                (usize::try_from(*k).unwrap_or(usize::MAX), Ties::One)
+            }
+            ShortestMode::AnyShortest => (1, Ties::One),
+        };
+        Self { need, ties, reach }
     }
 
-    /// Whether a path of `cost` still counts beside the best so far.
-    fn keeps(self, cost: &Cost, best: &Cost) -> bool {
-        match self {
-            Self::One => cost < best,
-            Self::All => cost <= best,
-        }
+    /// Whether `cover` can stand in for `path` on every way `path` could go on.
+    fn covers(self, cover: &Arrival, path: &Arrival) -> bool {
+        let cheap = match self.ties {
+            Ties::One => cover.cost <= path.cost,
+            Ties::All => cover.cost < path.cost,
+        };
+        cheap
+            && match self.reach {
+                Reach::Cost => true,
+                Reach::Dominance { min } => {
+                    (cover.hops == path.hops || (min <= cover.hops && cover.hops <= path.hops))
+                        && cover.vertices.is_subset(&path.vertices)
+                }
+            }
+    }
+
+    /// Whether the paths already gone on make `path` needless.
+    fn dominated(self, kept: &[Arrival], path: &Arrival) -> bool {
+        kept.iter()
+            .filter(|cover| self.covers(cover, path))
+            .take(self.need)
+            .count()
+            >= self.need
     }
 }
 
-/// A path's cost as the shard computed it: a GQL number, ordered by exact value.
+/// A path that went on from a vertex, as the Router compares it.
+#[derive(Debug)]
+struct Arrival {
+    cost: Cost,
+    hops: u64,
+    vertices: HashSet<GlobalVertexId>,
+}
+
+impl Arrival {
+    fn of(trail: &WalkTrailV1, rule: Rule) -> Result<Self, RouterError> {
+        Ok(Self {
+            cost: Cost::of_trail(trail)?,
+            hops: u64::try_from(trail.vertices.len()).unwrap_or(u64::MAX),
+            vertices: match rule.reach {
+                Reach::Cost => HashSet::new(),
+                Reach::Dominance { .. } => trail.vertices.iter().copied().collect(),
+            },
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Cost(leaph_gql::Value);
 
@@ -128,17 +200,17 @@ impl Ord for Cost {
     }
 }
 
-/// The shortest-path candidates the Router holds until every search has ended.
+/// Shortest-path candidates held until every search has ended, and the paths each search
+/// already sent on from each vertex.
 #[derive(Default)]
 struct Candidates {
     held: Vec<(ShardId, u32, WalkRowV1)>,
-    /// The fewest hops a search reached each vertex in: `(op, origin, vertex)`.
-    reached: HashMap<(u32, Vec<u8>, GlobalVertexId), Cost>,
+    reached: HashMap<(u32, Vec<u8>, GlobalVertexId), Vec<Arrival>>,
 }
 
 impl Candidates {
-    /// Hold the candidates among `exits`, drop the searches that reach a vertex too late, and
-    /// return the rest to run.
+    /// Holds candidates, drops searching rows the paths already sent on make needless, and returns
+    /// what runs next.
     fn sort(
         &mut self,
         ops: &[PlanOp],
@@ -153,22 +225,31 @@ impl Candidates {
                         .extend(exit.rows.rows.into_iter().map(|row| (shard, op, row)));
                 }
                 WalkResumeV1::Searching(op) => {
-                    let ties = Ties::of(ops, op);
-                    let mut kept = Vec::with_capacity(exit.rows.rows.len());
+                    let rule = Rule::of(ops, op);
+                    let mut rows = Vec::with_capacity(exit.rows.rows.len());
                     for row in exit.rows.rows {
-                        if let Some(trail) = row.trail.as_ref()
+                        let arrival = row
+                            .trail
+                            .as_ref()
+                            .map(|trail| Arrival::of(trail, rule))
+                            .transpose()?;
+                        rows.push((arrival, row));
+                    }
+                    // Cheapest first, so a path is weighed against every cheaper one.
+                    rows.sort_by(|left, right| match (&left.0, &right.0) {
+                        (Some(left), Some(right)) => left.cost.cmp(&right.cost),
+                        _ => Ordering::Equal,
+                    });
+                    let mut kept = Vec::with_capacity(rows.len());
+                    for (arrival, row) in rows {
+                        if let (Some(arrival), Some(trail)) = (arrival, row.trail.as_ref())
                             && let Some(origin) = trail.origin.clone()
                         {
-                            let cost = Cost::of_trail(trail)?;
-                            let key = (op, origin, trail.arrival);
-                            if self
-                                .reached
-                                .get(&key)
-                                .is_some_and(|best| !ties.keeps(&cost, best))
-                            {
+                            let gone = self.reached.entry((op, origin, trail.arrival)).or_default();
+                            if rule.dominated(gone, &arrival) {
                                 continue;
                             }
-                            self.reached.insert(key, cost);
+                            gone.push(arrival);
                         }
                         kept.push(row);
                     }
@@ -185,33 +266,32 @@ impl Candidates {
         Ok(run)
     }
 
-    /// The shortest candidates of each search and destination, to run from the op after the
-    /// search on the shard that found them.
+    /// Once nothing else runs: for each search and destination, the cheapest candidates its rule
+    /// keeps, sent on from the op after the search to the shard that found each.
     fn settle(&mut self, ops: &[PlanOp]) -> Result<Vec<WalkExitV1>, RouterError> {
-        let mut best: HashMap<(u32, Vec<u8>, GlobalVertexId), Cost> = HashMap::new();
-        for (_, op, row) in &self.held {
-            if let Some(candidate) = row.candidate.as_ref() {
-                let key = (*op, candidate.origin.clone(), candidate.dst);
-                let cost = Cost::decode(&candidate.cost)?;
-                if best.get(&key).is_none_or(|least| cost < *least) {
-                    best.insert(key, cost);
-                }
-            }
-        }
-        let mut taken: HashSet<(u32, Vec<u8>, GlobalVertexId)> = HashSet::new();
-        let mut kept: BTreeMap<(ShardId, u32), Vec<WalkRowV1>> = BTreeMap::new();
+        let mut held = Vec::with_capacity(self.held.len());
         for (shard, op, mut row) in self.held.drain(..) {
             let Some(candidate) = row.candidate.take() else {
                 continue;
             };
-            let key = (op, candidate.origin, candidate.dst);
             let cost = Cost::decode(&candidate.cost)?;
-            if best.get(&key) != Some(&cost) {
+            held.push((cost, (op, candidate.origin, candidate.dst), shard, row));
+        }
+        held.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut taken: HashMap<(u32, Vec<u8>, GlobalVertexId), (usize, Cost)> = HashMap::new();
+        let mut kept: BTreeMap<(ShardId, u32), Vec<WalkRowV1>> = BTreeMap::new();
+        for (cost, key, shard, row) in held {
+            let op = key.0;
+            let rule = Rule::of(ops, op);
+            let (count, least) = taken.entry(key).or_insert((0, cost.clone()));
+            let keeps = match rule.ties {
+                Ties::One => *count < rule.need,
+                Ties::All => *least == cost,
+            };
+            if !keeps {
                 continue;
             }
-            if Ties::of(ops, op) == Ties::One && !taken.insert(key) {
-                continue;
-            }
+            *count += 1;
             kept.entry((shard, op)).or_default().push(row);
         }
         Ok(kept
@@ -446,18 +526,25 @@ mod tests {
     #[test]
     fn all_shortest_keeps_paths_as_short_as_the_best() {
         let cost = |bytes: Vec<u8>| Cost::decode(&bytes).expect("cost");
-        let two = cost(bytes(2));
-        let two_point_zero = cost(
+        let arrival = |cost: Cost| Arrival {
+            cost,
+            hops: 2,
+            vertices: HashSet::new(),
+        };
+        let two = arrival(cost(bytes(2)));
+        let two_point_zero = arrival(cost(
             leaph_gql::Value::Float64(2.0)
                 .to_binary_bytes()
                 .expect("f64"),
-        );
+        ));
+        let all = Rule::of(&[shortest(ShortestMode::AllShortest, 1)], 0);
+        let any = Rule::of(&[shortest(ShortestMode::AnyShortest, 1)], 0);
         assert!(
-            Ties::All.keeps(&two_point_zero, &two),
+            !all.dominated(std::slice::from_ref(&two), &two_point_zero),
             "costs compare by value across types"
         );
-        assert!(!Ties::One.keeps(&two, &two));
-        assert!(!Ties::All.keeps(&cost(bytes(3)), &two));
+        assert!(any.dominated(std::slice::from_ref(&two), &two_point_zero));
+        assert!(all.dominated(&[two], &arrival(cost(bytes(3)))));
         assert!(
             Cost::decode(
                 &leaph_gql::Value::Text("x".into())
@@ -466,5 +553,115 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn shortest(mode: ShortestMode, min: u64) -> PlanOp {
+        PlanOp::ShortestPath {
+            src: "a".into(),
+            dst: "c".into(),
+            edge: "e".into(),
+            path_var: None,
+            emit_edge_binding: false,
+            emit_path_binding: false,
+            mode,
+            direction: leaph_gql::types::EdgeDirection::PointingRight,
+            label: None,
+            label_expr: None,
+            var_len: Some(leaph_gql_planner::plan::VarLenSpec { min, max: Some(5) }),
+            cost: leaph_gql_planner::plan::ShortestPathCost::HopCount,
+        }
+    }
+
+    fn through(origin: u8, arrival: GlobalVertexId, vertices: &[u32]) -> WalkRowV1 {
+        let mut row = searching(origin, arrival, 0);
+        if let Some(trail) = row.trail.as_mut() {
+            trail.vertices = vertices.iter().map(|local| vertex(9, *local)).collect();
+        }
+        row
+    }
+
+    fn hops(exits: &[WalkExitV1]) -> Vec<Vec<GlobalVertexId>> {
+        exits
+            .iter()
+            .flat_map(|exit| &exit.rows.rows)
+            .filter_map(|row| row.trail.as_ref().map(|trail| trail.vertices.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn k_shortest_sends_on_a_path_unless_k_paths_can_stand_in_for_it() {
+        let ops = [shortest(ShortestMode::ShortestK(2), 1)];
+        let at = vertex(1, 2);
+        let mut candidates = Candidates::default();
+        let run = candidates
+            .sort(
+                &ops,
+                vec![exit(
+                    0,
+                    WalkResumeV1::Searching(0),
+                    vec![
+                        through(7, at, &[1]),
+                        through(7, at, &[1, 3]),
+                        through(7, at, &[1, 3, 4]),
+                        through(7, at, &[5, 6, 4]),
+                    ],
+                )],
+            )
+            .expect("sort");
+        assert_eq!(
+            hops(&run),
+            vec![
+                vec![vertex(9, 1)],
+                vec![vertex(9, 1), vertex(9, 3)],
+                vec![vertex(9, 5), vertex(9, 6), vertex(9, 4)],
+            ],
+            "two paths within 1, 3, 4 stand in for it; none within 5, 6, 4"
+        );
+    }
+
+    #[test]
+    fn a_lower_bound_keeps_a_longer_path_a_shorter_one_cannot_stand_in_for() {
+        let ops = [shortest(ShortestMode::AnyShortest, 3)];
+        let at = vertex(1, 2);
+        let mut candidates = Candidates::default();
+        let run = candidates
+            .sort(
+                &ops,
+                vec![exit(
+                    0,
+                    WalkResumeV1::Searching(0),
+                    vec![through(7, at, &[1]), through(7, at, &[1, 3])],
+                )],
+            )
+            .expect("sort");
+        assert_eq!(
+            hops(&run).len(),
+            2,
+            "one hop fewer than the bound may end too early"
+        );
+    }
+
+    #[test]
+    fn k_shortest_settles_the_k_cheapest_per_destination() {
+        let ops = [shortest(ShortestMode::ShortestK(2), 1)];
+        let dst = vertex(1, 4);
+        let mut candidates = Candidates::default();
+        candidates
+            .sort(
+                &ops,
+                vec![
+                    exit(0, WalkResumeV1::Candidate(0), vec![candidate(7, dst, 3)]),
+                    exit(
+                        1,
+                        WalkResumeV1::Candidate(0),
+                        vec![candidate(7, dst, 1), candidate(7, dst, 2)],
+                    ),
+                ],
+            )
+            .expect("sort");
+        let settled = candidates.settle(&ops).expect("settle");
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].shard_id, ShardId::new(1));
+        assert_eq!(settled[0].rows.rows.len(), 2);
     }
 }

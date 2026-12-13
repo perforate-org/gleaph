@@ -23,5 +23,5 @@ earlier one reached it. No shortest path is lost, and none is walked twice.
 ## Consequences
 - A shortest path on a sharded graph costs one round per crossing and one more to choose.
   Paths a shard finds that turn out longer are walked and discarded.
-- `SHORTEST k`, `SHORTEST k GROUP` and a lower bound above one hop still search only their own
-  shard.
+- `SHORTEST k` and a lower bound above one hop need more than the cheapest way to a vertex
+  (ADR 0165).

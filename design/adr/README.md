@@ -113,3 +113,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0162](0162-a-walk-that-reaches-another-shard-continues-there-with-what-it-carries.md) | A walk that reaches another shard continues there, carrying what it read |
 | [0163](0163-a-variable-length-path-that-reaches-another-shard-walks-on-there.md) | A variable-length path that reaches another shard walks on there |
 | [0164](0164-a-shortest-path-across-shards-is-chosen-by-the-router-among-candidates.md) | A shortest path across shards is chosen by the Router among candidates |
+| [0165](0165-a-k-shortest-or-bounded-search-across-shards-keeps-paths-others-cannot-stand-in-for.md) | A k-shortest or bounded search across shards keeps the paths no others can stand in for |
