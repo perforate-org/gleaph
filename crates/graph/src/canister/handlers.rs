@@ -2338,10 +2338,14 @@ pub fn search_expand_query(
         .map_err(|error| error.to_string())
 }
 
+/// The lowest mutation whose ordinary work is not done: index postings still to deliver, or a
+/// remote-edge copy (ADR 0161) still pinned for another shard. A read at least as new as a
+/// mutation waits until this passes it.
 pub fn index_pending_min_mutation_id() -> Option<MutationId> {
-    GraphStore::new()
-        .index_pending_min_mutation_id()
-        .map(MutationId::new)
+    let store = GraphStore::new();
+    let index = store.index_pending_min_mutation_id().map(MutationId::new);
+    let copies = store.lowest_pinned_remote_copy_mutation();
+    index.into_iter().chain(copies).min()
 }
 
 /// Graph-side index convergence snapshot: durable derived-index work (first-delivery

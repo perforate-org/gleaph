@@ -425,6 +425,11 @@ impl GraphStore {
         REMOTE_COPIES.with_borrow(|copies| copies.page(mutation_id, after, limit))
     }
 
+    /// The lowest mutation that still has a copy pinned here.
+    pub(crate) fn lowest_pinned_remote_copy_mutation(&self) -> Option<MutationId> {
+        REMOTE_COPIES.with_borrow(crate::facade::stable::remote_copies::RemoteCopies::lowest_pinned_mutation)
+    }
+
     /// Unpins the copies `ids`, which the Router has delivered.
     pub(crate) fn ack_remote_copies(&self, ids: impl IntoIterator<Item = RemoteCopyId>) {
         REMOTE_COPIES.with_borrow_mut(|copies| {
@@ -479,7 +484,7 @@ impl GraphStore {
                 if self.copy_of(ends) == EdgeCopy::Home {
                     return CopyOutcome::Refused(GraphStoreError::RemoteCopyMisaddressed);
                 }
-                self.apply_edge_copy(ends, copy, effect.id.mutation_id)
+                self.apply_edge_copy(from, ends, copy, effect.id.mutation_id)
             }
             RemoteCopy::Detach(remote) => {
                 if remote.shard_id != from {
@@ -502,15 +507,23 @@ impl GraphStore {
 }
 
 impl GraphStore {
-    /// Writes the mirror copy `copy` between `ends`. A copy that names a remote vertex already
-    /// gone writes nothing: the vertex's detach removed, or will remove, the home copy too.
+    /// Writes the mirror copy `copy` between `ends`, sent by shard `from`. A copy that names a
+    /// remote vertex already gone writes nothing: the vertex's detach removed, or will remove,
+    /// the home copy too. A copy inserted at a local vertex that is gone or going writes nothing
+    /// either, and pins for `from` the copy that says the vertex is gone, so the home copy there
+    /// goes too: the vertex's own detach told only the shards it had edges to.
     fn apply_edge_copy(
         &self,
+        from: ShardId,
         ends: RemoteEdgeEnds,
         copy: &RemoteEdgeCopy,
         mutation_id: MutationId,
     ) -> Result<(), GraphStoreError> {
         if proxy::is_gone(ends.remote()) {
+            return Ok(());
+        }
+        if copy.op == RemoteCopyOp::Insert && !self.is_vertex_live(ends.local()) {
+            self.pin_detach(ends.local(), [from], mutation_id);
             return Ok(());
         }
         match copy.op {
@@ -832,6 +845,10 @@ mod tests {
         store
             .insert_remote_edge(ends, None, &[], Vec::new(), MutationId::new(9))
             .expect("insert");
+        assert_eq!(
+            store.lowest_pinned_remote_copy_mutation(),
+            Some(MutationId::new(9))
+        );
         let pinned = store.remote_copies_page(MutationId::new(9), None, 8);
         assert_eq!(pinned.len(), 1);
         assert_eq!(pinned[0].to_shard, ShardId::new(1));
@@ -869,6 +886,11 @@ mod tests {
             store
                 .remote_copies_page(MutationId::new(9), None, 8)
                 .is_empty()
+        );
+        assert_eq!(
+            store.lowest_pinned_remote_copy_mutation(),
+            Some(MutationId::new(10)),
+            "a read waits for the delete's copy once the insert's is delivered"
         );
     }
 
@@ -1122,5 +1144,31 @@ mod tests {
             .expect("detach a");
         assert!(store.directed_in_edges(b).expect("in").is_empty());
         assert_eq!(proxy::count(), 0);
+    }
+
+    #[test]
+    fn a_copy_to_a_gone_vertex_tells_the_sender_it_is_gone() {
+        use super::CopyOutcome;
+        use gleaph_graph_kernel::federation::{RemoteCopy, RemoteCopyOp};
+        use gleaph_graph_kernel::plan_exec::MutationId;
+
+        let store = GraphStore::new();
+        let target = store.insert_vertex().expect("target");
+        store
+            .detach_delete_vertex_with_mutation_id(target, MutationId::new(40))
+            .expect("detach target");
+        let insert = sent(target, RemoteCopyOp::Insert, 0);
+        assert!(matches!(
+            store.apply_remote_copy(ShardId::new(1), &insert),
+            CopyOutcome::Applied
+        ));
+        assert_eq!(proxy::count(), 0, "no edge is written to a gone vertex");
+        let gone = GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(u32::from(target)));
+        let pinned: Vec<_> = store
+            .remote_copies_page(insert.id.mutation_id, None, 8)
+            .into_iter()
+            .map(|effect| (effect.to_shard, effect.copy))
+            .collect();
+        assert_eq!(pinned, vec![(ShardId::new(1), RemoteCopy::Detach(gone))]);
     }
 }
