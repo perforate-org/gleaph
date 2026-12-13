@@ -26,6 +26,13 @@ pub enum WalkResumeV1 {
     /// each row carries the path so far ([`WalkTrailV1`]); the receiver finishes the hop that
     /// arrived and walks on from there, then runs the plan from the next operator.
     Extending(u32),
+    /// This shortest-path search reached a vertex of the receiver: each row carries the path so
+    /// far and the row the search began from; the receiver searches on from there (ADR 0164).
+    Searching(u32),
+    /// A path this shortest-path search found to the receiver's vertex. The Router holds these
+    /// until every search has ended, keeps the shortest for each search and destination, and
+    /// sends those on to run the plan from the next operator.
+    Candidate(u32),
 }
 
 impl WalkResumeV1 {
@@ -33,7 +40,11 @@ impl WalkResumeV1 {
     #[must_use]
     pub const fn op(self) -> u32 {
         match self {
-            Self::Before(op) | Self::FinishingHop(op) | Self::Extending(op) => op,
+            Self::Before(op)
+            | Self::FinishingHop(op)
+            | Self::Extending(op)
+            | Self::Searching(op)
+            | Self::Candidate(op) => op,
         }
     }
 }
@@ -97,6 +108,19 @@ pub struct WalkTrailV1 {
     pub hop_aux: Option<CanonicalGqlValueBytesV1>,
     /// The path up to and including the last hop's edge (a GQL path without its last vertex).
     pub path: Option<CanonicalGqlValueBytesV1>,
+    /// For a shortest-path search, the row it began from, as the shard that began it encoded it.
+    pub origin: Option<Vec<u8>>,
+}
+
+/// What the Router chooses a shortest-path candidate by.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct WalkCandidateV1 {
+    /// The row the search began from ([`WalkTrailV1::origin`]).
+    pub origin: Vec<u8>,
+    /// The destination the path reached.
+    pub dst: GlobalVertexId,
+    /// The path's length in hops.
+    pub cost: u64,
 }
 
 /// One carried row: its variables, and for [`WalkResumeV1::Extending`] the path it is on.
@@ -104,6 +128,8 @@ pub struct WalkTrailV1 {
 pub struct WalkRowV1 {
     pub variables: Vec<CarriedVariableV1>,
     pub trail: Option<WalkTrailV1>,
+    /// For [`WalkResumeV1::Candidate`], what the Router chooses the row by.
+    pub candidate: Option<WalkCandidateV1>,
 }
 
 /// Rows that resume the plan at one point on one shard.
@@ -118,6 +144,15 @@ pub struct WalkRowsV1 {
 pub struct WalkExitV1 {
     pub shard_id: ShardId,
     pub rows: WalkRowsV1,
+}
+
+/// The bytes that name a shortest-path search's origin row: the Candid of its variables.
+///
+/// # Errors
+///
+/// Returns the Candid encoder's message.
+pub fn encode_walk_origin(variables: &Vec<CarriedVariableV1>) -> Result<Vec<u8>, String> {
+    Encode!(variables).map_err(|error| format!("walk origin encode: {error}"))
 }
 
 /// The `walk_resume_blob` bytes of `rows`.
@@ -195,6 +230,12 @@ mod tests {
                         edges: Some(vec![2]),
                         hop_aux: None,
                         path: Some(vec![3]),
+                        origin: Some(vec![4]),
+                    }),
+                    candidate: Some(WalkCandidateV1 {
+                        origin: vec![4],
+                        dst: vertex,
+                        cost: 2,
                     }),
                 }],
             },

@@ -1,5 +1,6 @@
 //! A walk across two shards, each shard on its own thread (the store is thread-local).
 
+use std::collections::BTreeSet;
 use std::sync::mpsc;
 use std::thread;
 
@@ -145,17 +146,48 @@ fn link(from: &Shard, to: &Shard, source: GlobalVertexId, target: GlobalVertexId
     });
 }
 
-/// What the Router makes of `query`: the plan on every shard, then every exit followed.
+/// How many of the shortest candidates for one search and destination the Router keeps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    One,
+    All,
+}
+
+/// What the Router makes of `query`: the plan on every shard, then every exit followed, and the
+/// shortest-path candidates settled once nothing else is left.
 fn follow(home: &Shard, away: &Shard, query: &'static str) -> Vec<BTreeMap<String, Value>> {
+    follow_keeping(home, away, query, Keep::One)
+}
+
+fn follow_keeping(
+    home: &Shard,
+    away: &Shard,
+    query: &'static str,
+    keep: Keep,
+) -> Vec<BTreeMap<String, Value>> {
     let mut found = Vec::new();
     let mut pending = Vec::new();
+    let mut held: Vec<WalkExitV1> = Vec::new();
     for shard in [home, away] {
         let (rows, exits) = shard.run(move |store| run_query(store, query, None));
         found.extend(rows);
         pending.extend(exits);
     }
     let mut rounds = 0;
-    while let Some(exit) = pending.pop() {
+    loop {
+        if pending.is_empty() {
+            if held.is_empty() {
+                break;
+            }
+            pending = settle(std::mem::take(&mut held), keep);
+        }
+        let Some(exit) = pending.pop() else {
+            break;
+        };
+        if matches!(exit.rows.resume, WalkResumeV1::Candidate(_)) {
+            held.push(exit);
+            continue;
+        }
         rounds += 1;
         assert!(rounds < 16, "a walk ends");
         let shard = if exit.shard_id == ShardId::new(0) {
@@ -169,6 +201,47 @@ fn follow(home: &Shard, away: &Shard, query: &'static str) -> Vec<BTreeMap<Strin
         pending.extend(exits);
     }
     found
+}
+
+/// The shortest candidates per origin and destination, resumed after the search.
+fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
+    let mut best: BTreeMap<(Vec<u8>, GlobalVertexId), u64> = BTreeMap::new();
+    for exit in &held {
+        for row in &exit.rows.rows {
+            let candidate = row.candidate.as_ref().expect("candidate key");
+            let least = best
+                .entry((candidate.origin.clone(), candidate.dst))
+                .or_insert(candidate.cost);
+            *least = (*least).min(candidate.cost);
+        }
+    }
+    let mut taken = BTreeSet::new();
+    let mut out = Vec::new();
+    for exit in held {
+        let op = exit.rows.resume.op();
+        let mut rows = Vec::new();
+        for mut row in exit.rows.rows {
+            let candidate = row.candidate.take().expect("candidate key");
+            let key = (candidate.origin, candidate.dst);
+            if best.get(&key) != Some(&candidate.cost) {
+                continue;
+            }
+            if keep == Keep::One && !taken.insert(key) {
+                continue;
+            }
+            rows.push(row);
+        }
+        if !rows.is_empty() {
+            out.push(WalkExitV1 {
+                shard_id: exit.shard_id,
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Before(op + 1),
+                    rows,
+                },
+            });
+        }
+    }
+    out
 }
 
 fn local_edge(shard: &Shard, source: GlobalVertexId, target: GlobalVertexId) {
@@ -380,4 +453,84 @@ fn a_variable_length_path_stops_at_its_bound_on_another_shard() {
         vec!["carl".to_owned()],
         "bob is one hop short of the bound"
     );
+}
+
+/// ann's shard holds a three-hop path to dora; the two-hop one runs through bob on the other.
+fn shortest_fixture() -> (Shard, Shard, GlobalVertexId, GlobalVertexId) {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let (ann, dora, eve, fay) = home.run(|store| {
+        (
+            insert_person(store, "ann", 30),
+            insert_person(store, "dora", 40),
+            insert_person(store, "eve", 20),
+            insert_person(store, "fay", 50),
+        )
+    });
+    local_edge(&home, ann, eve);
+    local_edge(&home, eve, fay);
+    local_edge(&home, fay, dora);
+    link(&home, &away, ann, bob);
+    link(&away, &home, bob, dora);
+    (home, away, ann, dora)
+}
+
+fn path_hops(row: &BTreeMap<String, Value>) -> usize {
+    match row.get("p") {
+        Some(Value::Path(elements)) => elements.len() / 2,
+        other => panic!("expected a path, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_shortest_path_may_run_through_another_shard() {
+    let (home, away, _, _) = shortest_fixture();
+    let query = "MATCH p = ANY SHORTEST (a)-[e]->{1,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        path_hops(&rows[0]),
+        2,
+        "through bob, not the three hops at home"
+    );
+}
+
+#[test]
+fn all_shortest_paths_gather_from_every_shard() {
+    let (home, away, ann, dora) = shortest_fixture();
+    let gus = home.run(|store| insert_person(store, "gus", 60));
+    local_edge(&home, ann, gus);
+    local_edge(&home, gus, dora);
+    let query = "MATCH p = ALL SHORTEST (a)-[e]->{1,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow_keeping(&home, &away, query, Keep::All);
+    assert_eq!(rows.len(), 2, "through bob and through gus: {rows:?}");
+    assert!(rows.iter().all(|row| path_hops(row) == 2));
+}
+
+#[test]
+fn a_shortest_path_reaches_a_destination_on_another_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let (bob, carl) = away.run(|store| {
+        (
+            insert_person(store, "bob", 5),
+            insert_person(store, "carl", 1),
+        )
+    });
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    local_edge(&away, bob, carl);
+    let query = "MATCH p = ANY SHORTEST (a)-[e]->{1,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'carl' RETURN a.name AS an, p";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        text(&rows[0], "an"),
+        "ann",
+        "the origin is carried to the destination"
+    );
+    assert_eq!(path_hops(&rows[0]), 2);
 }

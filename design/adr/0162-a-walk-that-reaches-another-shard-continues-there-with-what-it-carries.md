@@ -16,7 +16,7 @@ vertex in place again.
 
 A row stops only while every operator before it takes rows one at a time: the plan's leading
 scans, expands, filters and `LET`. The first operator that needs every row at once (an
-aggregate, a sort, a limit, a join, a shortest path) ends the walk; rows reach it on the
+aggregate, a sort, a limit, a join) ends the walk; rows reach it on the
 shard they ended on, and the Router merges per-shard results as it does for a fan-out.
 
 ## Considered Options
@@ -37,5 +37,5 @@ shard they ended on, and the Router merges per-shard results as it does for a fa
   no shared snapshot (ADR 0029). An edge reached through its mirror carries only what the mirror
   holds (topology and its inline value).
 - Only a one-statement read crosses shards; writes and paged reads still stay on their shard.
-- Variable-length expands that cross shards come in ADR 0163; shortest paths and joins wait for a
-  later step.
+- Variable-length expands (ADR 0163) and shortest paths (ADR 0164) cross shards too; joins wait
+  for a later step.

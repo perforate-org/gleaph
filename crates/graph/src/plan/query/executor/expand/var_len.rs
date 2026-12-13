@@ -34,7 +34,7 @@ use crate::plan::query::row::{Bound, PlanRow};
 mod trail;
 
 pub(crate) use trail::Trail;
-use trail::{ElementValues, TrailPart};
+pub(crate) use trail::{ElementValues, TrailPart};
 
 /// Where a variable-length collection starts.
 #[derive(Clone, Copy)]
@@ -370,6 +370,7 @@ pub(crate) fn collect_var_len_expand_rows(
                                     edge_property_projection,
                                     execution,
                                     shard_id,
+                                    origin: None,
                                 },
                                 trail,
                                 (&states, state_idx),
@@ -522,19 +523,21 @@ fn build_var_len_row(
 }
 
 /// Which parts of the path the expand binds, so a trail carries those and no more.
-struct TrailKeys<'a> {
-    vertices: bool,
-    edges: bool,
-    hop_aux: bool,
-    path: bool,
-    edge_property_projection: Option<&'a [leaph_gql_planner::plan::Str]>,
-    execution: &'a crate::gql_execution_context::GqlExecutionContext,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
+pub(crate) struct TrailKeys<'a> {
+    pub(crate) vertices: bool,
+    pub(crate) edges: bool,
+    pub(crate) hop_aux: bool,
+    pub(crate) path: bool,
+    pub(crate) edge_property_projection: Option<&'a [leaph_gql_planner::plan::Str]>,
+    pub(crate) execution: &'a crate::gql_execution_context::GqlExecutionContext,
+    pub(crate) shard_id: gleaph_graph_kernel::federation::ShardId,
+    /// The shortest-path search's origin row, when a search begins its trail here.
+    pub(crate) origin: Option<&'a [u8]>,
 }
 
 /// The trail of a path that leaves this shard: `before` (when it came from another shard), this
 /// shard's run up to `at`, and the hop over `edge` to `arrival`.
-fn extend_trail(
+pub(crate) fn extend_trail(
     values: &ElementValues<'_>,
     keys: TrailKeys<'_>,
     before: Option<&Trail>,
@@ -615,5 +618,9 @@ fn extend_trail(
         edges,
         hop_aux,
         path,
+        origin: keys
+            .origin
+            .map(<[u8]>::to_vec)
+            .or_else(|| before.and_then(|trail| trail.origin.clone())),
     })
 }

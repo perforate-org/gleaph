@@ -29,6 +29,9 @@ pub(crate) struct Trail {
     pub(crate) hop_aux: Option<Vec<Value>>,
     /// The path up to the last hop's edge, when the expand binds a path variable.
     pub(crate) path: Option<Vec<PathElement>>,
+    /// For a shortest-path search, the row it began from, as the shard that began it encoded it
+    /// (ADR 0164).
+    pub(crate) origin: Option<Vec<u8>>,
 }
 
 impl Trail {
