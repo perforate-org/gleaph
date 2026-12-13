@@ -218,7 +218,7 @@ pub(crate) struct PlanBindingRunOutcome {
 
 pub(crate) use walk::{
     Destination, DestinationScan, WalkCarry, WalkExit, destination_scan, exits_to_wire,
-    meets_other_shards, rows_from_wire,
+    meets_other_shards, rows_from_wire, writing_exits,
 };
 
 /// Like [`execute_plan_query_bindings_with_initial_rows`] but also drains the ADR 0092
@@ -493,6 +493,8 @@ pub(crate) struct MutationRow<'a> {
     pub(crate) edges: &'a BTreeMap<String, crate::facade::EdgeHandle>,
     /// Other variables the read phase bound (`LET`, projected values).
     pub(crate) values: &'a BTreeMap<String, Value>,
+    /// Elements of other shards the read phase walked through (ADR 0168).
+    pub(crate) carried: &'a BTreeMap<String, PlanBinding>,
 }
 
 /// Reads the rows of a mutation tail as the query evaluator does: GQL allows a `FILTER` between
@@ -529,6 +531,9 @@ impl<'a> MutationRowReader<'a> {
         }
         for (variable, value) in bound.values {
             row.introduce(variable.clone(), PlanBinding::Value(value.clone()))?;
+        }
+        for (variable, binding) in bound.carried {
+            row.introduce(variable.clone(), binding.clone())?;
         }
         let evaluator = QueryExprEvaluator {
             store,

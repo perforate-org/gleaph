@@ -754,6 +754,8 @@ pub(crate) fn rows_from_wire(
                     .into(),
             });
         }
+        // Rows to write: the write's read prefix ended before this op (ADR 0168).
+        WalkResumeV1::Writing(_) => None,
     };
     let extending = matches!(
         walk.resume,
@@ -905,7 +907,9 @@ fn value_from_bytes(bytes: &[u8]) -> Result<Value, PlanQueryError> {
 
 mod optional;
 mod shortest;
+mod writing;
 
 pub(crate) use shortest::{Destination, DestinationScan, destination_scan};
+pub(crate) use writing::writing_exits;
 #[cfg(test)]
 mod tests;

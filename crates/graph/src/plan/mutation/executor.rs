@@ -12,6 +12,8 @@ use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::validate_and_decode_inline_struct;
 use crate::property::{ensure_persistable, ensure_property_id};
 use gleaph_gql_ic::{UniqueKeyOutcome, encode_unique_value};
+use gleaph_gql_integration::write_walk::is_mutation_op;
+pub use gleaph_gql_integration::write_walk::read_prefix_len;
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::{ConstraintNameId, EdgeLabelId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::entry::{Edge, VertexId};
@@ -71,6 +73,9 @@ pub struct PlanMutationBindings {
     /// Other variables of the current row (`LET`, projected values), by variable name: what a
     /// written value or a `FILTER` may read besides the elements.
     pub values: BTreeMap<String, Value>,
+    /// Elements of other shards the row's read prefix walked through (ADR 0168), by variable
+    /// name: what a written value may read, never what the segment writes.
+    pub carried: BTreeMap<String, crate::plan::query::PlanBinding>,
     /// Net per-label vertex and edge count changes of the segment.
     pub label_stats_delta: LabelStatsDelta,
     /// `CALL ... YIELD` columns from Gleaph finalize procedures in this plan.
@@ -502,6 +507,7 @@ async fn apply_merge_async(
         vertices: bindings.vertices.clone(),
         edges: bindings.edges.clone(),
         values: bindings.values.clone(),
+        carried: bindings.carried.clone(),
     };
     let tail = merge_tail(merge.on_match, merge.rest);
     for found in &matches {
@@ -566,6 +572,7 @@ fn row_reader<'a>(
             vertices: &bindings.vertices,
             edges: &bindings.edges,
             values: &bindings.values,
+            carried: &bindings.carried,
         },
     )
 }
@@ -711,6 +718,8 @@ pub struct SeededMutationRow {
     pub edges: BTreeMap<String, EdgeHandle>,
     /// Other variables bound by the read phase (`LET`, projected values), by variable name.
     pub values: BTreeMap<String, Value>,
+    /// Elements of other shards the read phase walked through (ADR 0168), by variable name.
+    pub carried: BTreeMap<String, crate::plan::query::PlanBinding>,
 }
 
 impl SeededMutationRow {
@@ -729,31 +738,15 @@ impl SeededMutationRow {
                 crate::plan::query::PlanBinding::Value(value) => {
                     seed.values.insert(name.to_string(), value.clone());
                 }
+                crate::plan::query::PlanBinding::RemoteVertex(_)
+                | crate::plan::query::PlanBinding::Carried(_) => {
+                    seed.carried.insert(name.to_string(), binding.clone());
+                }
                 _ => {}
             }
         }
         seed
     }
-}
-
-/// Number of leading read-prefix ops in a DML plan: everything before the first op the
-/// mutation executor owns (a mutation op, a Gleaph-finalize `CALL`, or a `USE GRAPH`
-/// sub-plan). Those tail ops must run in the mutation executor, not the read phase.
-#[must_use]
-pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
-    ops.iter()
-        .position(|op| {
-            is_mutation_op(op)
-                || matches!(
-                    op,
-                    PlanOp::CallProcedure { .. }
-                        | PlanOp::UseGraph {
-                            sub_plan: Some(_),
-                            ..
-                        }
-                )
-        })
-        .unwrap_or(ops.len())
 }
 
 /// Run a plan's mutation tail once per read-phase seed row (ADR 0029 canonical segment).
@@ -795,6 +788,7 @@ pub async fn execute_mutation_tail_async(
             bindings.vertices = row.vertices.clone();
             bindings.edges = row.edges.clone();
             bindings.values = row.values.clone();
+            bindings.carried = row.carried.clone();
             Box::pin(apply_mutation_ops_async(
                 store,
                 mutation_ops,
@@ -1343,20 +1337,6 @@ fn procedure_yield_projection_value(
             property: "CALL YIELD".to_owned(),
         }),
     }
-}
-
-fn is_mutation_op(op: &PlanOp) -> bool {
-    matches!(
-        op,
-        PlanOp::InsertVertex { .. }
-            | PlanOp::InsertEdge { .. }
-            | PlanOp::SetProperties { .. }
-            | PlanOp::RemoveProperties { .. }
-            | PlanOp::DeleteVertex { .. }
-            | PlanOp::DetachDeleteVertex { .. }
-            | PlanOp::DeleteEdge { .. }
-            | PlanOp::Merge { .. }
-    )
 }
 
 fn plan_op_name(op: &PlanOp) -> &'static str {

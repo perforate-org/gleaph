@@ -8,11 +8,12 @@
 //! Layout, every integer an unsigned LEB128 varint:
 //!
 //! ```text
-//! seeds   = flags:u8 [entries] [rows] | 8 target   flags: 1 entries, 2 rows,
-//!                                                     4 complete_prefix_rows, 8 target
+//! seeds   = flags:u8 [entries] [rows] | 8 target | 16 walked
+//!           flags: 1 entries, 2 rows, 4 complete_prefix_rows, 8 target, 16 walked
 //! entries = count { str count{vertex} count{owner label slot} }
 //! rows    = count { count{binding} count{str f64-le} }
 //! target  = binding
+//! walked  = the walk rows' Candid bytes, to the end of the blob
 //! binding = str vertex count{label}
 //! str     = len utf-8
 //! ```
@@ -31,6 +32,7 @@ const ENTRIES: u8 = 1;
 const ROWS: u8 = 2;
 const COMPLETE_PREFIX_ROWS: u8 = 4;
 const TARGET: u8 = 8;
+const WALKED: u8 = 16;
 
 /// The `seed_bindings_blob` bytes of `seeds`.
 #[must_use]
@@ -41,6 +43,10 @@ pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
         SeedBindingsWire::MutationTarget(target) => {
             out.push(TARGET);
             put_binding(&mut out, target);
+        }
+        SeedBindingsWire::Walked(rows) => {
+            out.push(WALKED);
+            out.extend_from_slice(rows);
         }
     }
     out
@@ -140,6 +146,11 @@ impl Reader<'_> {
         let flags = self.byte()?;
         if flags == TARGET {
             return Ok(SeedBindingsWire::MutationTarget(self.binding()?));
+        }
+        if flags == WALKED {
+            let rows = self.bytes.get(self.at..).unwrap_or_default().to_vec();
+            self.at = self.bytes.len();
+            return Ok(SeedBindingsWire::Walked(rows));
         }
         if flags & !(ENTRIES | ROWS | COMPLETE_PREFIX_ROWS) != 0 {
             return Err("seed bindings: unknown flags, or a target mixed with a relation");
@@ -318,7 +329,8 @@ mod tests {
             rows: Vec::new(),
             complete_prefix_rows: false,
         });
-        for seeds in [sample(), target(), empty] {
+        let walked = SeedBindingsWire::Walked(vec![1, 2, 3]);
+        for seeds in [sample(), target(), empty, walked] {
             let bytes = encode_seed_bindings(&seeds);
             assert_eq!(decode_seed_bindings(&bytes), Ok(seeds));
         }
@@ -345,8 +357,9 @@ mod tests {
 
     #[test]
     fn malformed_fields_are_rejected() {
-        let cases: [&[u8]; 9] = [
-            &[0x10],                                         // unknown flag
+        let cases: [&[u8]; 10] = [
+            &[0x20],                                         // unknown flag
+            &[WALKED | ROWS, 0],                             // walked rows mixed with a relation
             &[TARGET | ENTRIES, 1, 0, 0, 0, 1, b'v', 0, 0],  // target mixed with a relation
             &[TARGET | COMPLETE_PREFIX_ROWS, 1, b'v', 0, 0], // target marked complete
             &[ENTRIES, 0],                                   // flagged section with no items

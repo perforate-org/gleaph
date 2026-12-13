@@ -53,6 +53,20 @@ pub enum WalkResumeV1 {
     /// Only from a shard to the Router: rows the `OPTIONAL MATCH` at this operator began from
     /// matched here, so their padding is not needed.
     Matched(u32),
+    /// Rows that finished a write's read prefix, which ends before this operator, for the
+    /// receiver to write (ADR 0168). The Router holds them until every walk of the read prefix has
+    /// ended, then sends each shard its rows as the write's seeds.
+    Writing(u32),
+}
+
+/// What a walk's rows are read for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum WalkPurposeV1 {
+    /// A read: rows that finish the plan are its result.
+    Read,
+    /// A write's read prefix (ADR 0168): nothing is written; rows that finish the prefix leave as
+    /// [`WalkResumeV1::Writing`] for the shard that writes them.
+    ReadBeforeWrite,
 }
 
 /// A join a walk's rows meet other shards at: the join at operator `op`, or for `depth` above
@@ -78,7 +92,8 @@ impl WalkResumeV1 {
             | Self::Candidate(op)
             | Self::Grouping(op)
             | Self::Padding(op)
-            | Self::Matched(op) => op,
+            | Self::Matched(op)
+            | Self::Writing(op) => op,
             Self::Joining(join) | Self::Spread(join) => join.op,
         }
     }

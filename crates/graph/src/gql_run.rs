@@ -336,6 +336,113 @@ async fn read_phase_seed_rows(
     Ok(Some(rows.iter().map(SeededMutationRow::from_row).collect()))
 }
 
+/// Walk a write's read prefix across shards and write nothing (ADR 0168): the rows that finish it
+/// here leave as exits for the shard that writes each, beside the rows the walk handed on.
+async fn read_before_write(
+    run: WirePlanRun<'_>,
+    plans: &[leaph_gql_planner::PhysicalPlan],
+    resume: Option<gleaph_graph_kernel::walk_wire::WalkRowsV1>,
+) -> Result<TransactionBlockRun, GqlRunError> {
+    let WirePlanRun {
+        store,
+        parameters,
+        index,
+        execution,
+        seeds,
+        mutation_id,
+        ..
+    } = run;
+    let [plan] = plans else {
+        return Err(GqlRunError::Plan(
+            "a write's read prefix walks across shards for a write of one plan".into(),
+        ));
+    };
+    let prefix_len = read_prefix_len(plan.ops());
+    let tail = plan.ops().get(prefix_len..).unwrap_or_default();
+    if prefix_len == 0
+        || !gleaph_gql_integration::write_walk::writes_after_walk(tail)
+        || mutation_id.is_some()
+    {
+        return Err(GqlRunError::Plan(
+            "only a write's read prefix walks before the write, and it writes nothing".into(),
+        ));
+    }
+    let read_plan = read_prefix_plan(plan, prefix_len);
+    let start = match (resume, seeds) {
+        (Some(rows), None) => {
+            let (resume, rows, carry) =
+                crate::plan::query::rows_from_wire(store, &execution, &read_plan, rows)?;
+            SeededPlan::resumed(read_plan.ops(), resume, rows, carry)?
+        }
+        (None, None) => SeededPlan::plain(
+            read_plan.ops(),
+            vec![crate::plan::empty_row_for_plan(&read_plan)],
+        )
+        .walking(read_plan.ops()),
+        (None, Some(seeds)) if !seeds.completes_read_prefix() => {
+            let (rows, _) = seed_initial_rows(store, &seeds)?;
+            SeededPlan::router_seed(read_plan.ops(), rows).walking(read_plan.ops())
+        }
+        (_, Some(_)) => {
+            return Err(GqlRunError::Plan(
+                "a write's read prefix walks from its anchors' seeds or from walked rows".into(),
+            ));
+        }
+    };
+    let outcome = execute_plan_query_bindings_with_outcome(
+        store,
+        start,
+        parameters,
+        index,
+        execution.clone(),
+    )
+    .await?;
+    let mut walk_exits = outcome.walk_exits;
+    let at =
+        u32::try_from(prefix_len).map_err(|_| GqlRunError::Plan("plan too long to walk".into()))?;
+    walk_exits.extend(crate::plan::query::writing_exits(
+        store,
+        parameters,
+        execution,
+        (at, tail),
+        outcome.rows,
+    )?);
+    Ok(TransactionBlockRun {
+        last_query_rows: PlanQueryResult::default(),
+        last_read_row_count: 0,
+        last_read_plan_rows: Vec::new(),
+        label_stats_delta: LabelStatsDelta::default(),
+        emitted_delta_first_seq: None,
+        emitted_delta_last_seq: None,
+        hot_forward_vertices: Vec::new(),
+        search_chain_receipt: None,
+        next_page: None,
+        walk_exits,
+    })
+}
+
+/// The rows other shards' walks of `plan`'s read prefix finished, to write here (ADR 0168). A row
+/// whose vertex of this shard is gone is dropped, as a read drops it.
+fn walked_seed_rows(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    plan: &leaph_gql_planner::PhysicalPlan,
+    rows: gleaph_graph_kernel::walk_wire::WalkRowsV1,
+) -> Result<Vec<SeededMutationRow>, GqlRunError> {
+    let prefix_len = read_prefix_len(plan.ops());
+    let writes_here = u32::try_from(prefix_len)
+        .ok()
+        .map(gleaph_graph_kernel::walk_wire::WalkResumeV1::Writing);
+    if Some(rows.resume) != writes_here || rows.within.is_some() {
+        return Err(GqlRunError::Plan(
+            "walked rows resume where the write's read prefix ends".into(),
+        ));
+    }
+    let read_plan = read_prefix_plan(plan, prefix_len);
+    let (_, rows, _) = crate::plan::query::rows_from_wire(store, execution, &read_plan, rows)?;
+    Ok(rows.iter().map(SeededMutationRow::from_row).collect())
+}
+
 fn plan_statement(
     stmt: &Statement,
 ) -> Result<leaph_gql_planner::PhysicalPlan, leaph_gql_planner::PlannerError> {
@@ -1064,6 +1171,8 @@ fn seed_initial_rows(
             let rows = hydrate_seed_row(store, std::slice::from_ref(target), &[])?;
             return Ok((rows.into_iter().collect(), true));
         }
+        // Walked rows are the write's own seeds, read with its plan (`walked_seed_rows`).
+        SeedBindingsWire::Walked(_) => return Ok((Vec::new(), true)),
     };
     let mut all_rows = Vec::new();
     for entry in &relation.entries {
@@ -1357,6 +1466,9 @@ pub enum WireWalk {
     Across,
     /// Run the plan from where another shard's walk stopped these rows.
     Resume(gleaph_graph_kernel::walk_wire::WalkRowsV1),
+    /// Walk a write's read prefix, from its start or from these rows, and write nothing: rows
+    /// that finish the prefix leave for the shard that writes them (ADR 0168).
+    BeforeWrite(Option<gleaph_graph_kernel::walk_wire::WalkRowsV1>),
 }
 
 async fn run_wire_plans_inner(
@@ -1375,6 +1487,23 @@ async fn run_wire_plans_inner(
         mutation_id,
         mut walk,
     } = run;
+    if let Some(WireWalk::BeforeWrite(resume)) = walk.take() {
+        return read_before_write(
+            WirePlanRun {
+                store,
+                parameters,
+                mode,
+                index,
+                execution,
+                seeds,
+                mutation_id,
+                walk: None,
+            },
+            plans,
+            resume,
+        )
+        .await;
+    }
     crate::plan_wire_guard::validate_wire_plan_execution(
         match mode {
             GqlCanisterExecutionMode::CompositeQuery => {
@@ -1397,7 +1526,22 @@ async fn run_wire_plans_inner(
 
     let mutation_target = match &seeds {
         Some(SeedBindingsWire::MutationTarget(target)) => Some(target),
-        Some(SeedBindingsWire::Relation(_)) | None => None,
+        Some(SeedBindingsWire::Relation(_) | SeedBindingsWire::Walked(_)) | None => None,
+    };
+    // ADR 0168: rows other shards' walks of the read prefix finished, to write here.
+    let mut walked = match &seeds {
+        Some(SeedBindingsWire::Walked(bytes)) => {
+            if plans.len() != 1 {
+                return Err(GqlRunError::Plan(
+                    "walked rows seed a write of one plan".into(),
+                ));
+            }
+            Some(
+                gleaph_graph_kernel::walk_wire::decode_walk_rows(bytes)
+                    .map_err(GqlRunError::Plan)?,
+            )
+        }
+        _ => None,
     };
     if let Some(target) = mutation_target {
         crate::plan_wire_guard::validate_mutation_target_plan(plans, target)
@@ -1451,7 +1595,9 @@ async fn run_wire_plans_inner(
                 (skip_index && !seed_rows.is_empty()).then(|| std::mem::take(&mut seed_rows));
             // An exact input is authoritative even when hydration dropped it. Do not replace a
             // missing/tombstoned target with an ordinary MATCH scan.
-            let mut mutation_seed_rows = if mutation_target.is_some() && router_seed.is_none() {
+            let mut mutation_seed_rows = if let Some(rows) = walked.take() {
+                Some(walked_seed_rows(store, &execution, plan, rows)?)
+            } else if mutation_target.is_some() && router_seed.is_none() {
                 Some(Vec::new())
             } else {
                 read_phase_seed_rows(

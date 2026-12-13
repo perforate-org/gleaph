@@ -1756,10 +1756,20 @@ async fn execute_plan_impl(
     // ADR 0162: rows another shard's walk handed here resume mid-plan; a read from the start may
     // hand rows on only when this shard has edges to other shards' vertices, or the graph has
     // other shards whose vertices its joins meet (ADR 0166).
-    let walk = match args.walk_resume_blob {
-        Some(blob) => Some(crate::gql_run::WireWalk::Resume(
-            gleaph_graph_kernel::walk_wire::decode_walk_rows(&blob)?,
-        )),
+    let resumed = args
+        .walk_resume_blob
+        .as_deref()
+        .map(gleaph_graph_kernel::walk_wire::decode_walk_rows)
+        .transpose()?;
+    let walk = match resumed {
+        // ADR 0168: a write's read prefix walks with nothing written, from its start or from rows
+        // another shard's walk of it handed here.
+        rows if args.walk_purpose
+            == Some(gleaph_graph_kernel::walk_wire::WalkPurposeV1::ReadBeforeWrite) =>
+        {
+            Some(crate::gql_run::WireWalk::BeforeWrite(rows))
+        }
+        Some(rows) => Some(crate::gql_run::WireWalk::Resume(rows)),
         None if args.mode == GqlExecutionMode::Query
             && page.is_none()
             && plans.len() == 1
@@ -1777,7 +1787,10 @@ async fn execute_plan_impl(
     // A label page scans this shard's own label postings (ADR 0123) instead of Router seeds, and
     // its leading op must be that scan, so it needs none; an index page is seeded (ADR 0158).
     // Resumed rows stand for the whole prefix they already ran.
-    let resumes = matches!(walk, Some(crate::gql_run::WireWalk::Resume(_)));
+    let resumes = matches!(
+        walk,
+        Some(crate::gql_run::WireWalk::Resume(_) | crate::gql_run::WireWalk::BeforeWrite(Some(_)))
+    );
     if resumes && seeds.is_some() {
         return Err("resumed walk rows replace the plan's seeds".into());
     }
@@ -4321,6 +4334,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
 
         let first = pollster::block_on(execute_plan_update(args.clone())).expect("first update");
@@ -4439,6 +4453,7 @@ mod tests {
                 page: None,
                 walk_resume_blob: None,
                 other_live_shards: None,
+                walk_purpose: None,
             };
             let first = pollster::block_on(execute_plan_update(args.clone())).expect(case);
             assert_eq!(first.row_count, expected, "{case}");
@@ -4508,6 +4523,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
         let request = ExecutePlanBatchArgs {
             operations: vec![args.clone(), args],
@@ -4605,6 +4621,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4669,6 +4686,7 @@ mod tests {
                 page: None,
                 walk_resume_blob: None,
                 other_live_shards: None,
+                walk_purpose: None,
             };
 
             let result =
@@ -4743,6 +4761,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4798,6 +4817,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("missing seeds");
@@ -4839,6 +4859,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("shard mismatch");

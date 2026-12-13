@@ -943,3 +943,198 @@ fn an_optional_pattern_walks_back_home_and_goes_on_after() {
     assert_eq!(text(&rows[0], "bn"), "bob");
     assert_eq!(text(&rows[0], "cn"), "eve");
 }
+
+/// What the Router makes of a write whose read prefix walks across shards (ADR 0168): the prefix
+/// walked on every shard with nothing written, then each shard's rows written there.
+fn write_across(home: &Shard, away: &Shard, query: &'static str) -> Result<(), String> {
+    use crate::gql_run::{GqlCanisterExecutionMode, JournalMode, WirePlanRun, WireWalk};
+    fn run(
+        store: &GraphStore,
+        query: &str,
+        mode: GqlCanisterExecutionMode,
+        (seeds, mutation_id, walk): (
+            Option<gleaph_graph_kernel::plan_exec::SeedBindingsWire>,
+            Option<u64>,
+            Option<WireWalk>,
+        ),
+    ) -> Result<Vec<WalkExitV1>, String> {
+        let plan = plan_gql(query);
+        let params = params();
+        let journal = match mutation_id {
+            Some(_) => JournalMode::CompleteOnly,
+            None => JournalMode::Disabled,
+        };
+        pollster::block_on(crate::gql_run::run_wire_plans_last_read_row_count(
+            WirePlanRun {
+                store,
+                parameters: &params,
+                mode,
+                index: None,
+                execution: execution(),
+                seeds,
+                mutation_id: mutation_id.map(Into::into),
+                walk,
+            },
+            std::slice::from_ref(&plan),
+            true,
+            journal,
+        ))
+        .map(|run| run.walk_exits)
+        .map_err(|error| error.to_string())
+    }
+    let shard_of = |id: ShardId| if id == ShardId::new(0) { home } else { away };
+    let mut pending = Vec::new();
+    for shard in [home, away] {
+        pending.extend(shard.run(move |store| {
+            run(
+                store,
+                query,
+                GqlCanisterExecutionMode::CompositeQuery,
+                (None, None, Some(WireWalk::BeforeWrite(None))),
+            )
+        })?);
+    }
+    let mut writes: BTreeMap<u32, Vec<gleaph_graph_kernel::walk_wire::WalkRowV1>> = BTreeMap::new();
+    let mut rounds = 0;
+    while let Some(exit) = pending.pop() {
+        if let WalkResumeV1::Writing(_) = exit.rows.resume {
+            writes
+                .entry(exit.shard_id.raw())
+                .or_default()
+                .extend(exit.rows.rows);
+            continue;
+        }
+        rounds += 1;
+        assert!(rounds < 16, "a walk ends");
+        let rows = exit.rows;
+        pending.extend(shard_of(exit.shard_id).run(move |store| {
+            run(
+                store,
+                query,
+                GqlCanisterExecutionMode::CompositeQuery,
+                (None, None, Some(WireWalk::BeforeWrite(Some(rows)))),
+            )
+        })?);
+    }
+    let at = WalkResumeV1::Writing(
+        u32::try_from(crate::plan::mutation::read_prefix_len(
+            plan_gql(query).ops(),
+        ))
+        .expect("op"),
+    );
+    for (shard, rows) in writes {
+        let blob = gleaph_graph_kernel::walk_wire::encode_walk_rows(&WalkRowsV1 {
+            resume: at,
+            rows,
+            within: None,
+        })?;
+        let seeds = gleaph_graph_kernel::plan_exec::SeedBindingsWire::Walked(blob);
+        let exits = shard_of(ShardId::new(shard)).run(move |store| {
+            run(
+                store,
+                query,
+                GqlCanisterExecutionMode::Update,
+                (Some(seeds), Some(7), None),
+            )
+        })?;
+        assert!(exits.is_empty(), "a write hands nothing on");
+    }
+    Ok(())
+}
+
+/// `ann` (30) at home knows `bob` (5) away.
+fn write_fixture() -> (Shard, Shard) {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    (home, away)
+}
+
+fn age_of(shard: &Shard, name: &'static str) -> i64 {
+    let query: &'static str = match name {
+        "ann" => "MATCH (p) WHERE p.name = 'ann' RETURN p.age AS age",
+        _ => "MATCH (p) WHERE p.name = 'bob' RETURN p.age AS age",
+    };
+    let (rows, _) = shard.run(move |store| run_query(store, query, None));
+    match rows.first().and_then(|row| row.get("age")) {
+        Some(Value::Int64(age)) => *age,
+        other => panic!("expected {name}'s age, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_write_after_a_walk_sets_the_vertex_on_its_own_shard() {
+    let (home, away) = write_fixture();
+    write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET b.age = 99",
+    )
+    .expect("write");
+    assert_eq!(age_of(&away, "bob"), 99);
+    assert_eq!(age_of(&home, "ann"), 30);
+}
+
+#[test]
+fn a_written_value_reads_what_the_walk_carried() {
+    let (home, away) = write_fixture();
+    write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET b.age = a.age + 1",
+    )
+    .expect("write");
+    assert_eq!(age_of(&away, "bob"), 31);
+}
+
+#[test]
+fn a_row_writes_where_its_written_vertex_lives_not_where_it_ended() {
+    let (home, away) = write_fixture();
+    write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' AND b.age < 10 SET a.age = b.age",
+    )
+    .expect("write");
+    assert_eq!(age_of(&home, "ann"), 5);
+    assert_eq!(age_of(&away, "bob"), 5);
+}
+
+#[test]
+fn a_row_that_writes_two_shards_is_refused_before_anything_is_written() {
+    let (home, away) = write_fixture();
+    let refused = write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET a.age = 1, b.age = 2",
+    );
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|error| error.contains("more than one shard")),
+        "{refused:?}"
+    );
+    assert_eq!(age_of(&home, "ann"), 30);
+    assert_eq!(age_of(&away, "bob"), 5);
+}
+
+#[test]
+fn only_a_write_whose_prefix_may_cross_and_whose_tail_takes_rows_walks_first() {
+    use gleaph_gql_integration::write_walk::walks_before_write;
+    let walks = |query: &str| walks_before_write(plan_gql(query).ops()).is_some();
+    assert!(walks(
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET b.age = 1"
+    ));
+    assert!(walks("MATCH (a), (b) WHERE a.name = 'ann' DELETE b"));
+    assert!(
+        !walks("MATCH (a) WHERE a.name = 'ann' SET a.age = 1"),
+        "nothing crosses"
+    );
+    assert!(!walks("INSERT (:Person {name: 'eve'})"), "no read prefix");
+    assert!(
+        !walks("MATCH (a)-[e]->(b) MERGE (b)-[:KNOWS]->(:Person {name: 'zed'})"),
+        "a tail that matches a pattern of its own stays on its shard"
+    );
+}

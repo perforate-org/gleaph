@@ -5126,6 +5126,15 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     }
 
     _instr_logger.mark("claims");
+    let fresh_dispatch = saved_record
+        .as_ref()
+        .is_none_or(|record| record.shards().unwrap_or_default().is_empty());
+    let walks_before_write = fresh_dispatch
+        && bound_vertex.is_none()
+        && page.is_none()
+        && resolved_search.is_none()
+        && has_dml
+        && matches!(plans, [plan] if gleaph_gql_integration::write_walk::walks_before_write(plan.ops()).is_some());
     let mut dispatches: Vec<ShardDispatch> = if let Some(record) = saved_record.as_ref()
         && !record.shards().unwrap_or_default().is_empty()
     {
@@ -5284,6 +5293,64 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     };
 
     _instr_logger.mark("routing");
+    // ADR 0168: a write whose read prefix may walk to other shards walks it first, with nothing
+    // written, then writes each shard's rows there. A retry keeps the rows its envelope saved.
+    if walks_before_write {
+        let walked = walk_write_prefix(
+            WritePrefixWalk {
+                store,
+                graph_id,
+                caller,
+                plans,
+                plan_blob: &dispatch_plan_blob,
+                params,
+                resolved: (&resolved_labels, &resolved_properties),
+                merge_mode: &merge_mode,
+            },
+            dispatches,
+        )
+        .await;
+        dispatches = match walked {
+            Ok(dispatches) => dispatches,
+            Err(err) => {
+                release_routing_if_owner(
+                    store,
+                    graph_id,
+                    client_mutation_key,
+                    mutation_reservation,
+                )?;
+                return Err(err);
+            }
+        };
+        // The walk awaited the shards: a duplicate path may have completed this key meanwhile.
+        if let Some(key) = mutation_key.as_ref()
+            && let Some(row_count) = store.router_mutation_completed_row_count(key)
+        {
+            return Ok(PrepareOutcome::Early(attach_mutation_phase(
+                GqlQueryResult::row_count_only(row_count),
+                store,
+                graph_id,
+                client_mutation_key,
+            )));
+        }
+        if dispatches.is_empty() {
+            if let (Some(key), Some(id)) = (mutation_key.as_ref(), mutation_id) {
+                store.record_router_mutation_completed_without_shards(
+                    key,
+                    id,
+                    resolved_labels.clone(),
+                    resolved_properties.clone(),
+                    0,
+                )?;
+            }
+            return Ok(PrepareOutcome::Early(attach_mutation_phase(
+                GqlQueryResult::row_count_only(0),
+                store,
+                graph_id,
+                client_mutation_key,
+            )));
+        }
+    }
     // ADR 0030 single-shard gate. A claim's `Acquire` is attached to the one vertex its
     // single shard creates; the same claim broadcast to multiple shards would let each commit a
     // vertex with the same value. Refuse *before* recording the shard envelope — a rejection after
@@ -5572,6 +5639,86 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     )))
 }
 
+/// What walking a write's read prefix before the write needs (ADR 0168).
+struct WritePrefixWalk<'a> {
+    store: &'a RouterStore,
+    graph_id: GraphId,
+    caller: Principal,
+    plans: &'a [PhysicalPlan],
+    plan_blob: &'a [u8],
+    params: &'a [u8],
+    resolved: (&'a ResolvedLabelTable, &'a ResolvedPropertyTable),
+    merge_mode: &'a FederatedMergeMode,
+}
+
+/// Walk a write's read prefix from `dispatches` with nothing written, on a graph of several live
+/// shards (ADR 0168): one dispatch per shard that writes rows, seeded with them. A graph of one
+/// shard, or seeds that already complete the prefix, keep `dispatches`.
+async fn walk_write_prefix(
+    walk: WritePrefixWalk<'_>,
+    dispatches: Vec<ShardDispatch>,
+) -> Result<Vec<ShardDispatch>, RouterError> {
+    let WritePrefixWalk {
+        store,
+        graph_id,
+        caller,
+        plans,
+        plan_blob,
+        params,
+        resolved: (resolved_labels, resolved_properties),
+        merge_mode,
+    } = walk;
+    let live = store.list_live_shards_for_graph_id(graph_id)?.len();
+    let completes_prefix = |dispatch: &ShardDispatch| {
+        dispatch.seed_bindings_blob.as_deref().is_some_and(|blob| {
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(blob)
+                .is_ok_and(|seeds| seeds.completes_read_prefix())
+        })
+    };
+    if live < 2 || dispatches.iter().any(completes_prefix) {
+        return Ok(dispatches);
+    }
+    let element_id_encoding_key = store.graph_element_id_encoding_key(graph_id)?.0;
+    let other_live_shards = u32::try_from(live.saturating_sub(1)).ok();
+    let build_args = |dispatch: &ShardDispatch| gleaph_graph_kernel::plan_exec::ExecutePlanArgs {
+        target_shard_id: dispatch.shard_id,
+        element_id_encoding_key,
+        mutation_id: None,
+        caller,
+        plan_blob: plan_blob.to_vec(),
+        params_blob: params.to_vec(),
+        mode: GqlExecutionMode::Query,
+        seed_bindings_blob: dispatch.seed_bindings_blob.clone(),
+        resolved_labels: Some(resolved_labels.clone()),
+        resolved_properties: Some(resolved_properties.clone()),
+        indexed_properties: None,
+        unique_claims: None,
+        constrained_properties: None,
+        local_unique_claims: None,
+        local_constrained_properties: None,
+        indexed_embeddings: None,
+        resolved_search_blob: None,
+        vertex_columns_blob: None,
+        page: None,
+        walk_resume_blob: None,
+        other_live_shards,
+        walk_purpose: Some(gleaph_graph_kernel::walk_wire::WalkPurposeV1::ReadBeforeWrite),
+    };
+    let writes = crate::federation::walk_before_write(
+        crate::federation::WalkFollow {
+            store,
+            graph_id,
+            build_args: &build_args,
+            merge_mode,
+            mode: GqlExecutionMode::Query,
+            ops: plans.first().map_or(&[], PhysicalPlan::ops),
+        },
+        &dispatches,
+    )
+    .await?;
+    writes.into_dispatches(store, graph_id)
+}
+
 /// The batch of the index walk that answers `set` which the page `request` runs over; `None` when
 /// no posting can match (ADR 0158).
 async fn read_index_page<I: IndexLookup + ?Sized>(
@@ -5763,6 +5910,7 @@ async fn execute_prepared_mutation(
             page: prepared.page.clone(),
             walk_resume_blob: None,
             other_live_shards,
+            walk_purpose: None,
         };
 
     #[cfg(feature = "batch-instr-log")]
@@ -5971,7 +6119,7 @@ async fn execute_prepared_mutation(
         )?;
     }
     // ADR 0162: rows whose walk reached another shard run the rest of the plan there.
-    crate::federation::follow_walk_exits(
+    let writes = crate::federation::follow_walk_exits(
         crate::federation::WalkFollow {
             store,
             graph_id,
@@ -5984,6 +6132,11 @@ async fn execute_prepared_mutation(
         &mut merged,
     )
     .await?;
+    if !writes.is_empty() {
+        return Err(RouterError::Conflict(
+            "a shard handed back rows to write after the write ran".into(),
+        ));
+    }
 
     if let Some(mutation_id) = mutation_id
         && !unique_claims.is_empty()
@@ -7827,6 +7980,7 @@ mod tests {
             page: None,
             walk_resume_blob: None,
             other_live_shards: None,
+            walk_purpose: None,
         }
     }
 
