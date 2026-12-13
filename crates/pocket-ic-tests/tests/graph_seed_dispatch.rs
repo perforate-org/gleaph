@@ -80,6 +80,7 @@ fn graph_execute_plan_query_skips_index_scan_with_seed_bindings() {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         },
     );
 
@@ -112,6 +113,7 @@ fn execute_plan_args_without_seeds_preserves_plan_blob_roundtrip() {
         vertex_columns_blob: None,
         page: None,
         walk_resume_blob: None,
+        other_live_shards: None,
     };
     let bytes = Encode!(&args).expect("encode args");
     let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode args");
@@ -151,6 +153,7 @@ fn graph_execute_plan_query_rejects_index_scan_without_seeds() {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         },
     );
 

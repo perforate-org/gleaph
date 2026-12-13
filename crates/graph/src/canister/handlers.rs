@@ -1754,7 +1754,8 @@ async fn execute_plan_impl(
         _phase_t1.saturating_sub(_phase_t0),
     );
     // ADR 0162: rows another shard's walk handed here resume mid-plan; a read from the start may
-    // hand rows on only when this shard has edges to other shards' vertices.
+    // hand rows on only when this shard has edges to other shards' vertices, or the graph has
+    // other shards whose vertices its joins meet (ADR 0166).
     let walk = match args.walk_resume_blob {
         Some(blob) => Some(crate::gql_run::WireWalk::Resume(
             gleaph_graph_kernel::walk_wire::decode_walk_rows(&blob)?,
@@ -1763,7 +1764,11 @@ async fn execute_plan_impl(
             && page.is_none()
             && plans.len() == 1
             && store.federation_routing().is_some()
-            && crate::facade::topology::proxy::count() > 0 =>
+            && (crate::facade::topology::proxy::count() > 0
+                || (args.other_live_shards.is_some_and(|others| others > 0)
+                    && plans.first().is_some_and(|plan| {
+                        crate::plan::query::meets_other_shards(plan.ops())
+                    }))) =>
         {
             Some(crate::gql_run::WireWalk::Across)
         }
@@ -4315,6 +4320,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
 
         let first = pollster::block_on(execute_plan_update(args.clone())).expect("first update");
@@ -4432,6 +4438,7 @@ mod tests {
                 vertex_columns_blob: None,
                 page: None,
                 walk_resume_blob: None,
+                other_live_shards: None,
             };
             let first = pollster::block_on(execute_plan_update(args.clone())).expect(case);
             assert_eq!(first.row_count, expected, "{case}");
@@ -4500,6 +4507,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
         let request = ExecutePlanBatchArgs {
             operations: vec![args.clone(), args],
@@ -4596,6 +4604,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4659,6 +4668,7 @@ mod tests {
                 vertex_columns_blob: None,
                 page: None,
                 walk_resume_blob: None,
+                other_live_shards: None,
             };
 
             let result =
@@ -4732,6 +4742,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4786,6 +4797,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("missing seeds");
@@ -4826,6 +4838,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("shard mismatch");

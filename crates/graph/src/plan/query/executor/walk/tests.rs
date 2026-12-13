@@ -1,5 +1,6 @@
 //! A walk across two shards, each shard on its own thread (the store is thread-local).
 
+use std::collections::BTreeSet;
 use std::sync::mpsc;
 use std::thread;
 
@@ -207,6 +208,21 @@ fn follow_keeping(
             held.push(exit);
             continue;
         }
+        // What the Router makes of spread rows: joining rows for every other shard.
+        let exit = match exit.rows.resume {
+            WalkResumeV1::Spread(join) => WalkExitV1 {
+                shard_id: if exit.shard_id == ShardId::new(0) {
+                    ShardId::new(1)
+                } else {
+                    ShardId::new(0)
+                },
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Joining(join),
+                    rows: exit.rows.rows,
+                },
+            },
+            _ => exit,
+        };
         rounds += 1;
         assert!(rounds < 16, "a walk ends");
         let shard = if exit.shard_id == ShardId::new(0) {
@@ -695,4 +711,85 @@ fn k_shortest_paths_from_every_shard_gather_into_one_row() {
         .collect();
     hops.sort_unstable();
     assert_eq!(hops, vec![2, 3]);
+}
+
+fn join_fixture() -> (Shard, Shard) {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    home.run(|store| {
+        insert_person(store, "ann", 30);
+        insert_person(store, "dora", 40);
+    });
+    away.run(|store| {
+        insert_person(store, "bob", 5);
+    });
+    (home, away)
+}
+
+#[test]
+fn disconnected_patterns_meet_vertices_on_every_shard() {
+    let (home, away) = join_fixture();
+    let query = "MATCH (a), (c) WHERE a.name = 'ann' AND c.name = 'bob' \
+                 RETURN a.name AS an, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(text(&rows[0], "an"), "ann");
+    assert_eq!(text(&rows[0], "cn"), "bob");
+}
+
+#[test]
+fn a_join_across_shards_pairs_every_row_once() {
+    let (home, away) = join_fixture();
+    let query = "MATCH (a), (c) RETURN a.name AS an, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    let mut pairs: Vec<(String, String)> = rows
+        .iter()
+        .map(|row| (text(row, "an"), text(row, "cn")))
+        .collect();
+    pairs.sort();
+    let names = ["ann", "bob", "dora"];
+    let mut expected: Vec<(String, String)> = names
+        .iter()
+        .flat_map(|a| {
+            names
+                .iter()
+                .map(move |c| ((*a).to_owned(), (*c).to_owned()))
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(pairs, expected);
+}
+
+#[test]
+fn a_second_match_meets_vertices_on_every_shard() {
+    let (home, away) = join_fixture();
+    let query = "MATCH (a) WHERE a.name = 'bob' MATCH (c) WHERE c.name = 'dora' \
+                 RETURN a.name AS an, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(text(&rows[0], "an"), "bob");
+    assert_eq!(text(&rows[0], "cn"), "dora");
+}
+
+#[test]
+fn three_disconnected_patterns_meet_across_shards() {
+    let (home, away) = join_fixture();
+    let query = "MATCH (a), (b), (c) WHERE a.name = 'ann' AND b.name = 'bob' AND c.name = 'dora' \
+                 RETURN a.name AS an, b.name AS bn, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(text(&rows[0], "bn"), "bob");
+}
+
+#[test]
+fn three_patterns_across_shards_pair_every_row_once() {
+    let (home, away) = join_fixture();
+    let query = "MATCH (a), (b), (c) RETURN a.name AS an, b.name AS bn, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    let distinct: BTreeSet<(String, String, String)> = rows
+        .iter()
+        .map(|row| (text(row, "an"), text(row, "bn"), text(row, "cn")))
+        .collect();
+    assert_eq!(rows.len(), 27, "every triple once");
+    assert_eq!(distinct.len(), 27);
 }

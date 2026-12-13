@@ -20,7 +20,7 @@ pub(crate) use executor::param_map_key;
 pub(crate) use executor::validate_and_decode_inline_struct;
 pub(crate) use executor::{
     Destination, DestinationScan, Trail, WalkCarry, WalkExit, destination_scan, exits_to_wire,
-    rows_from_wire,
+    meets_other_shards, rows_from_wire,
 };
 pub use executor::{
     ElementNames, PathBinding, PlanBinding, PlanQueryResult, execute_plan_query,

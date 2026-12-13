@@ -38,6 +38,24 @@ pub enum WalkResumeV1 {
     /// of them into one row, its path and edge variables bound to lists, then runs the plan from
     /// the next operator.
     Grouping(u32),
+    /// Rows of a join for the receiver to run the join's right arm over: they bind the left arm,
+    /// and the receiver's own vertices meet them there (ADR 0166). The receiver then finishes the
+    /// joins around it and runs the plan from the next operator.
+    Joining(WalkJoinV1),
+    /// Only from a shard to the Router: rows of a join that every other live shard of the graph
+    /// meets, as [`Self::Joining`]. The exit names the shard that sent them.
+    Spread(WalkJoinV1),
+}
+
+/// A join a walk's rows meet other shards at: the join at operator `op`, or for `depth` above
+/// zero the join that many levels down the first operator of its left arm (left-deep joins of
+/// three or more patterns).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, CandidType, Serialize, Deserialize,
+)]
+pub struct WalkJoinV1 {
+    pub op: u32,
+    pub depth: u32,
 }
 
 impl WalkResumeV1 {
@@ -51,6 +69,7 @@ impl WalkResumeV1 {
             | Self::Searching(op)
             | Self::Candidate(op)
             | Self::Grouping(op) => op,
+            Self::Joining(join) | Self::Spread(join) => join.op,
         }
     }
 }

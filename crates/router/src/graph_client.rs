@@ -626,6 +626,7 @@ mod tests {
                 vertex_columns_blob: None,
                 page: None,
                 walk_resume_blob: None,
+                other_live_shards: None,
             },
         );
         let err = futures::executor::block_on(fut).expect_err("native unavailable");
