@@ -12,7 +12,7 @@ use leaph_gql::numeric_ops::{NumericOpError, eval_binary_numeric};
 use leaph_gql::numeric_order::{NormalizedNumeric, NumericOrderError, normalized_numeric_parts};
 use leaph_gql::types::{EdgeDirection, LabelExpr};
 use leaph_gql::value::cmp::compare_values;
-use leaph_gql_planner::plan::{ShortestMode, VarLenSpec};
+use leaph_gql_planner::plan::{ShortestMode, ShortestPathCost, VarLenSpec};
 use nohash_hasher::IntMap;
 use rapidhash::fast::RapidHasher;
 
@@ -45,7 +45,7 @@ use crate::plan::query::row::PlanRow;
 /// Returns `Ok(None)` when the expression is not a direct inline-property access (e.g.
 /// a non-inline-property expression), letting the caller fall back to the generic evaluator.
 #[derive(Clone, Debug)]
-struct PreparedInlineCost {
+pub(crate) struct PreparedInlineCost {
     property_id: PropertyId,
     field_path: Vec<String>,
 }
@@ -158,7 +158,7 @@ pub(crate) enum WeightedCostOrderKey {
 }
 
 impl WeightedCost {
-    fn zero() -> Self {
+    pub(crate) fn zero() -> Self {
         Self {
             value: Value::Int32(0),
             order_key: WeightedCostOrderKey::Zero,
@@ -252,7 +252,7 @@ impl WeightedCost {
         Self::from_value(sum)
     }
 
-    fn cmp(&self, other: &Self) -> Ordering {
+    pub(crate) fn cmp(&self, other: &Self) -> Ordering {
         compare_weighted_cost_order_key(self, other)
     }
 
@@ -923,6 +923,57 @@ where
         state_idx: next_state_idx,
     });
     Ok(())
+}
+
+/// What one hop of a shortest path costs: one for a hop count, else its edge's `COST BY` value.
+pub(crate) enum HopCost<'a> {
+    Hops,
+    CostBy {
+        cost: WeightedCostQuery<'a>,
+        prepared: Option<PreparedInlineCost>,
+    },
+}
+
+impl<'a> HopCost<'a> {
+    pub(crate) fn new(
+        cost: &'a ShortestPathCost,
+        execution: &GqlExecutionContext,
+        label_id: Option<EdgeLabelId>,
+        parameters: &'a BTreeMap<String, Value>,
+    ) -> Result<Self, PlanQueryError> {
+        Ok(match cost {
+            ShortestPathCost::HopCount => Self::Hops,
+            ShortestPathCost::EdgeCostExpr { edge_var, expr } => Self::CostBy {
+                prepared: prepare_inline_property_cost(expr, edge_var, execution, label_id)?,
+                cost: WeightedCostQuery {
+                    edge_var,
+                    cost_expr: expr,
+                    parameters,
+                },
+            },
+        })
+    }
+
+    /// The cost of the hop over `edge`.
+    pub(crate) fn of(
+        &self,
+        store: &GraphStore,
+        execution: &GqlExecutionContext,
+        edge: &EdgeBinding,
+    ) -> Result<WeightedCost, PlanQueryError> {
+        match self {
+            Self::Hops => WeightedCost::from_value(Value::Uint64(1)),
+            Self::CostBy { cost, prepared } => eval_shortest_hop_cost(
+                store,
+                execution,
+                cost.cost_expr,
+                cost.edge_var,
+                edge.clone(),
+                cost.parameters,
+                prepared.clone(),
+            ),
+        }
+    }
 }
 
 fn eval_shortest_hop_cost(

@@ -383,6 +383,7 @@ fn trail_to_wire(trail: Trail) -> Result<WalkTrailV1, PlanQueryError> {
             .map(|path| value_bytes(&Value::Path(path)))
             .transpose()?,
         origin: trail.origin,
+        cost: trail.cost.as_ref().map(value_bytes).transpose()?,
     })
 }
 
@@ -409,6 +410,10 @@ fn trail_from_wire(trail: WalkTrailV1) -> Result<Trail, PlanQueryError> {
             })
             .transpose()?,
         origin: trail.origin,
+        cost: trail
+            .cost
+            .map(|bytes| value_from_bytes(&bytes))
+            .transpose()?,
     })
 }
 

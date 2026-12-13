@@ -32,6 +32,8 @@ pub(crate) struct Trail {
     /// For a shortest-path search, the row it began from, as the shard that began it encoded it
     /// (ADR 0164).
     pub(crate) origin: Option<Vec<u8>>,
+    /// For a shortest-path search, the cost of the path so far (ADR 0164).
+    pub(crate) cost: Option<Value>,
 }
 
 impl Trail {

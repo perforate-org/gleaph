@@ -11,7 +11,8 @@
 //! (for `ALL SHORTEST`, at that depth by every path), so no shortest path is lost and none is
 //! walked twice; the Router does the same across shards.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::sync::Arc;
 
 use gleaph_graph_kernel::entry::{EdgeLabelId, VertexId};
@@ -32,7 +33,7 @@ use super::super::expand::{
     CandidateFilters, CandidateScan, ElementValues, ExpandDst, Trail, TrailKeys, TrailPart,
     edge_binding_matches_label_expr, expand_candidates_into, extend_trail,
 };
-use super::super::path::{PathBinding, PathSearchNode, weighted_shortest_can_use_hop_count};
+use super::super::path::{HopCost, PathBinding, PathSearchNode, WeightedCost};
 use super::super::{PlanBinding, execute_ops_from};
 use super::{WalkExit, binding_to_wire, carry_out, foreign_vertex, is_scan};
 use crate::federation::resolve_traversal_expand_local_csr;
@@ -129,11 +130,12 @@ struct Search<'a> {
     label_expr: Option<&'a LabelExpr>,
     min: u64,
     max: u64,
+    cost: &'a ShortestPathCost,
 }
 
 impl<'a> Search<'a> {
     /// The search `op` runs when its paths may cross shards; `None` for one that stays on its
-    /// shard (weighted costs, `k` shortest, a lower bound above one hop).
+    /// shard (`k` shortest, a lower bound above one hop).
     fn of(op: &'a PlanOp, ctx: &ExecuteCtx<'_>) -> Result<Option<Self>, PlanQueryError> {
         let PlanOp::ShortestPath {
             src,
@@ -151,18 +153,12 @@ impl<'a> Search<'a> {
         else {
             return Ok(None);
         };
-        let hop_count = match cost {
-            ShortestPathCost::HopCount => true,
-            ShortestPathCost::EdgeCostExpr { expr, .. } => {
-                weighted_shortest_can_use_hop_count(*mode, expr)
-            }
-        };
         let bounds = var_len.unwrap_or(VarLenSpec {
             min: 1,
             max: Some(1),
         });
         let mode_crosses = matches!(mode, ShortestMode::AnyShortest | ShortestMode::AllShortest);
-        if !hop_count || !mode_crosses || bounds.min > 1 {
+        if !mode_crosses || bounds.min > 1 {
             return Ok(None);
         }
         let label_id = match (label_expr, label) {
@@ -187,6 +183,7 @@ impl<'a> Search<'a> {
             label_expr: label_expr.as_ref(),
             min: bounds.min,
             max: bounds.max.unwrap_or(u64::MAX),
+            cost,
         }))
     }
 
@@ -359,8 +356,8 @@ struct Leg<'a> {
     origin: &'a [u8],
 }
 
-/// Breadth-first from `leg.root`: every destination reached becomes a candidate, every vertex of
-/// another shard reached a crossing.
+/// Cheapest first from `leg.root` (breadth first for a hop count): every destination reached
+/// becomes a candidate, every vertex of another shard reached a crossing.
 fn search_from(
     ctx: &ExecuteCtx<'_>,
     search: &Search<'_>,
@@ -370,7 +367,11 @@ fn search_from(
 ) -> Result<Vec<WalkExit>, PlanQueryError> {
     let store = ctx.store;
     let own = own_shard(ctx)?;
-    let depth0 = leg.trail.map_or(0, Trail::depth);
+    let hop_cost = HopCost::new(search.cost, &ctx.execution, search.label_id, ctx.parameters)?;
+    let start = match leg.trail.and_then(|trail| trail.cost.clone()) {
+        Some(cost) => WeightedCost::from_value(cost)?,
+        None => WeightedCost::zero(),
+    };
     let trail_here: Vec<VertexId> = leg.trail.map_or_else(Vec::new, |trail| {
         trail
             .vertices
@@ -382,27 +383,29 @@ fn search_from(
         current: leg.root,
         previous: None,
         edge: None,
-        depth: depth0,
+        depth: leg.trail.map_or(0, Trail::depth),
     }];
-    let mut best: HashMap<VertexId, u64> = HashMap::from([(leg.root, depth0)]);
-    let mut crossed: HashMap<GlobalVertexId, u64> = HashMap::new();
-    let mut found: HashMap<VertexId, u64> = HashMap::new();
+    let mut costs = vec![start.clone()];
+    let mut best: HashMap<VertexId, WeightedCost> = HashMap::from([(leg.root, start)]);
+    let mut settled: HashMap<VertexId, WeightedCost> = HashMap::new();
+    let mut crossed: HashMap<GlobalVertexId, Vec<(WeightedCost, usize, EdgeBinding)>> =
+        HashMap::new();
     let mut hits = Vec::new();
-    let mut crossings: Vec<(usize, EdgeBinding, GlobalVertexId)> = Vec::new();
+    let mut queue = BinaryHeap::from([Queued(costs[0].clone(), 0)]);
     let mut candidates = Vec::new();
-    let mut head = 0;
-    while let Some(state) = states.get(head) {
-        let (current, depth, idx) = (state.current, state.depth, head);
-        head += 1;
-        if depth >= search.min && dsts.contains_key(&current) {
-            let admit = match found.get(&current) {
-                None => true,
-                Some(&least) => search.all() && least == depth,
-            };
-            if admit {
-                found.insert(current, depth);
-                hits.push(idx);
+    while let Some(Queued(cost, idx)) = queue.pop() {
+        let (current, depth) = (states[idx].current, states[idx].depth);
+        // A vertex is final at the first cost it leaves the queue with; for `ALL SHORTEST`, every
+        // path that leaves at that cost counts too.
+        match settled.get(&current) {
+            Some(least) if !(search.all() && least.cmp(&cost) == Ordering::Equal) => continue,
+            Some(_) => {}
+            None => {
+                settled.insert(current, cost.clone());
             }
+        }
+        if depth >= search.min && dsts.contains_key(&current) {
+            hits.push(idx);
         }
         if depth >= search.max {
             continue;
@@ -424,32 +427,39 @@ fn search_from(
             search.label_id,
             &mut candidates,
         )?;
-        let next_depth = depth + 1;
         for (dst, edge) in candidates.iter().cloned() {
             if let Some(expr) = search.label_expr
                 && !edge_binding_matches_label_expr(&ctx.execution, expr, &edge)
             {
                 continue;
             }
+            let next_cost = cost.checked_add(&hop_cost.of(store, &ctx.execution, &edge)?)?;
             match dst {
                 ExpandDst::Local(next) => {
-                    if trail_here.contains(&next) || !admits(&mut best, next, next_depth, search) {
+                    if trail_here.contains(&next)
+                        || path_holds(&states, idx, next)
+                        || !admits(&mut best, next, &next_cost, search)
+                    {
                         continue;
                     }
+                    let next_idx = states.len();
                     states.push(PathSearchNode {
                         current: next,
                         previous: Some(idx),
                         edge: Some(edge),
-                        depth: next_depth,
+                        depth: depth + 1,
                     });
+                    costs.push(next_cost.clone());
+                    queue.push(Queued(next_cost, next_idx));
                 }
                 ExpandDst::Remote(vertex) => {
-                    if leg.trail.is_some_and(|trail| trail.visits(vertex))
-                        || !admits(&mut crossed, vertex, next_depth, search)
-                    {
+                    if leg.trail.is_some_and(|trail| trail.visits(vertex)) {
                         continue;
                     }
-                    crossings.push((idx, edge, vertex));
+                    crossed
+                        .entry(vertex)
+                        .or_default()
+                        .push((next_cost, idx, edge));
                 }
             }
         }
@@ -467,7 +477,7 @@ fn search_from(
         ),
     };
     let states = Arc::new(states);
-    let mut exits = Vec::with_capacity(hits.len() + crossings.len());
+    let mut exits = Vec::with_capacity(hits.len() + crossed.len());
     for idx in hits {
         let state = &states[idx];
         let Some(row) = dsts.get(&state.current) else {
@@ -485,53 +495,106 @@ fn search_from(
         exit.candidate = Some(WalkCandidateV1 {
             origin: leg.origin.to_vec(),
             dst,
-            cost: state.depth,
+            cost: super::value_bytes(&costs[idx].value)?,
         });
         exits.push(exit);
     }
-    for (idx, edge, vertex) in crossings {
-        let trail = extend_trail(
-            &values,
-            TrailKeys {
-                vertices: false,
-                edges: true,
-                hop_aux: false,
-                path: search.path.is_some(),
-                edge_property_projection: None,
-                execution: &ctx.execution,
-                shard_id: own,
-                origin: Some(leg.origin),
-            },
-            leg.trail,
-            (&states, idx),
-            &edge,
-            vertex,
-        )?;
-        exits.push(carry_out(
-            ctx,
-            vertex.shard_id,
-            WalkResumeV1::Searching(op_index),
-            leg.row,
-            Some(trail),
-        )?);
+    for (vertex, mut arrivals) in crossed {
+        // Only the cheapest arrivals at each vertex of another shard go on (every one as cheap
+        // for `ALL SHORTEST`).
+        arrivals.sort_by(|left, right| left.0.cmp(&right.0));
+        let least = arrivals.first().map(|arrival| arrival.0.clone());
+        for (cost, idx, edge) in arrivals {
+            if least
+                .as_ref()
+                .is_some_and(|least| least.cmp(&cost) != Ordering::Equal)
+            {
+                break;
+            }
+            let mut trail = extend_trail(
+                &values,
+                TrailKeys {
+                    vertices: false,
+                    edges: true,
+                    hop_aux: false,
+                    path: search.path.is_some(),
+                    edge_property_projection: None,
+                    execution: &ctx.execution,
+                    shard_id: own,
+                    origin: Some(leg.origin),
+                },
+                leg.trail,
+                (&states, idx),
+                &edge,
+                vertex,
+            )?;
+            trail.cost = Some(cost.value);
+            exits.push(carry_out(
+                ctx,
+                vertex.shard_id,
+                WalkResumeV1::Searching(op_index),
+                leg.row,
+                Some(trail),
+            )?);
+            if !search.all() {
+                break;
+            }
+        }
     }
     Ok(exits)
 }
 
-/// Let `vertex` in at `depth` when no path reached it sooner (for `ALL SHORTEST`, also when
-/// another reached it as soon).
-fn admits<K: std::hash::Hash + Eq>(
-    best: &mut HashMap<K, u64>,
-    vertex: K,
-    depth: u64,
+/// A path state waiting in the search's queue, cheapest first.
+struct Queued(WeightedCost, usize);
+
+impl PartialEq for Queued {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Queued {}
+
+impl PartialOrd for Queued {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Queued {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // `BinaryHeap` pops the greatest: the cheapest, and of equal cost the earliest.
+        other.0.cmp(&self.0).then_with(|| other.1.cmp(&self.1))
+    }
+}
+
+/// Whether `vertex` is already on the path that ends at `states[idx]`.
+fn path_holds(states: &[PathSearchNode], idx: usize, vertex: VertexId) -> bool {
+    let mut at = Some(idx);
+    while let Some(i) = at {
+        if states[i].current == vertex {
+            return true;
+        }
+        at = states[i].previous;
+    }
+    false
+}
+
+/// Let `vertex` in at `cost` when no path reached it cheaper (for `ALL SHORTEST`, also when
+/// another reached it as cheaply).
+fn admits(
+    best: &mut HashMap<VertexId, WeightedCost>,
+    vertex: VertexId,
+    cost: &WeightedCost,
     search: &Search<'_>,
 ) -> bool {
-    match best.get(&vertex) {
-        None => {
-            best.insert(vertex, depth);
+    match best.get(&vertex).map(|least| cost.cmp(least)) {
+        None | Some(Ordering::Less) => {
+            best.insert(vertex, cost.clone());
             true
         }
-        Some(&least) => search.all() && least == depth,
+        Some(Ordering::Equal) => search.all(),
+        Some(Ordering::Greater) => false,
     }
 }
 
