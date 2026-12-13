@@ -9,9 +9,10 @@
 - Intersection happens inside graph-index on `(shard_id, vertex_id)`, with no Graph calls.
 - A read with no index anchor runs only on a single-shard graph; on a multi-shard graph it is
   rejected. (An insert-only write is placed instead; see [operations.md](operations.md).)
-- Each shard executes against its own vertices and edges. A hop across a remote edge binds the
-  vertex on the other shard as a remote vertex; a further hop from it fails with `UnsupportedOp`,
-  and a property of a vertex on another shard cannot be projected.
+- Each shard executes against its own vertices and edges. A read's walk that reaches a vertex of
+  another shard goes on there: the shard hands the row, with what it read, back to the Router, which
+  runs the rest of the plan on the vertex's shard
+  ([ADR 0162](../adr/0162-a-walk-that-reaches-another-shard-continues-there-with-what-it-carries.md)).
 - The Router merges shard results: independent row batches are unioned and partial aggregates
   merged by group key ([ADR 0003](../adr/0003-federated-aggregate-merge.md)).
 - A federated read has no shared snapshot; each shard and projection is read at its own point,
@@ -20,10 +21,8 @@
 
 ## Open
 
-- Cross-shard traversal: a remote edge has a copy on each of its shards, behind proxy nodes
-  ([ADR 0161](../adr/0161-a-remote-edge-keeps-a-copy-on-each-shard-behind-a-proxy-node.md)), so
-  both its out- and in-edges are found on a vertex's own shard; the Router carrying each hop's
-  remote frontier to its shards is not built yet.
+- Cross-shard traversal beyond single hops: variable-length expands, shortest paths and joins
+  whose rows span shards; writes whose match crosses shards.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered

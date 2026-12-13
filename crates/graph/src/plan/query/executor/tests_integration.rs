@@ -109,8 +109,14 @@ fn explicit_empty_resolved_table_fails_labeled_expand() {
         path_var: None,
         emit_path_binding: false,
     };
-    let err = pollster::block_on(execute_expand(&op, &ctx, vec![row], &[]))
-        .expect_err("missing resolved edge label must fail");
+    let err = pollster::block_on(execute_expand(
+        &op,
+        &ctx,
+        vec![row],
+        &[],
+        super::expand::ForeignDsts::Here,
+    ))
+    .expect_err("missing resolved edge label must fail");
     assert!(matches!(
         err,
         PlanQueryError::MissingResolvedLabel {

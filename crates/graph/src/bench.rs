@@ -2221,6 +2221,7 @@ fn run_canonical_segment(store: GraphStore, plan: &PhysicalPlan) {
             execution,
             seeds: None,
             mutation_id: Some(1.into()),
+            walk: None,
         },
         &blob,
     ))
@@ -2356,6 +2357,7 @@ fn bench_exact_vertex_set(decoy_count: usize) -> canbench_rs::BenchResult {
                 },
                 seeds: Some(seeds),
                 mutation_id: Some(1.into()),
+                walk: None,
             },
             black_box(&blob),
         ))

@@ -110,6 +110,7 @@ fn complete_seed_rows_stop_at_message_or_heap_boundary() {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
         let request_bytes = Encode!(&args).expect("encode probe args");
         let before = wasm_memory_size(&env, env.graph_source);

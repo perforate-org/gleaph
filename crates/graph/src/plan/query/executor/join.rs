@@ -323,6 +323,10 @@ fn hash_plan_binding_for_join(binding: &PlanBinding, hasher: &mut RapidHasher<'_
             hasher.write_u8(5);
             hasher.write(&global.to_le_bytes());
         }
+        PlanBinding::Carried(element) => {
+            hasher.write_u8(9);
+            hash_value_for_join(element.element_id(), hasher);
+        }
     }
 }
 

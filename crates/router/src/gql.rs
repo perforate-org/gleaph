@@ -4524,6 +4524,7 @@ async fn dispatch_multi_graph_use_segments(
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
                 next_page: None,
+                walk_exits_blob: None,
             },
             FederatedMergeMode::UnionRows,
             mode.reply_execution(),
@@ -5752,6 +5753,7 @@ async fn execute_prepared_mutation(
             resolved_search_blob: dispatch.resolved_search_blob.clone(),
             vertex_columns_blob: prepared.vertex_columns_blob.clone(),
             page: prepared.page.clone(),
+            walk_resume_blob: None,
         };
 
     #[cfg(feature = "batch-instr-log")]
@@ -5811,6 +5813,7 @@ async fn execute_prepared_mutation(
     let post_dispatch_start = crate::current_instruction_counter();
 
     let mut merged = empty_execute_plan_result();
+    let mut walk_exits = Vec::new();
     // ADR 0029: accumulate per-shard read-your-writes watermarks for the mutation
     // token as each shard completes (built live so it survives record compaction).
     let mut token_shards: Vec<MutationTokenShard> = Vec::new();
@@ -5893,6 +5896,7 @@ async fn execute_prepared_mutation(
                     hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
                     search_chain_receipt: None,
                     next_page: None,
+                    walk_exits_blob: None,
                 }
             }
             PlanDispatchOutcome::Reply(Err(err)) => {
@@ -5948,6 +5952,8 @@ async fn execute_prepared_mutation(
         {
             let _ = retire_scalar_record(store, key, &record).await;
         }
+        let mut result = result;
+        walk_exits.extend(crate::federation::take_walk_exits(&mut result)?);
         merge_execute_plan_result(
             &mut merged,
             result,
@@ -5955,6 +5961,20 @@ async fn execute_prepared_mutation(
             mode.reply_execution(),
         )?;
     }
+    // ADR 0162: rows whose walk reached another shard run the rest of the plan there.
+    crate::federation::follow_walk_exits(
+        crate::federation::WalkFollow {
+            store,
+            graph_id,
+            build_args: &build_execute_args,
+            merge_mode: &merge_mode,
+            mode,
+            max_rounds: plans.iter().map(|plan| plan.ops().len()).sum::<usize>() + 1,
+        },
+        walk_exits,
+        &mut merged,
+    )
+    .await?;
 
     if let Some(mutation_id) = mutation_id
         && !unique_claims.is_empty()
@@ -7796,6 +7816,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         }
     }
 
@@ -10934,6 +10955,7 @@ mod tests {
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
             next_page: None,
+            walk_exits_blob: None,
         };
         let out = GqlQueryResult::from_merged(&merged);
         assert_eq!(out.row_count, 1);

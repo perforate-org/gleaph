@@ -27,6 +27,7 @@ fn batch_result(count: usize, hot_forward_per_result: usize) -> ExecutePlanBatch
                     })
                     .collect(),
                 next_page: None,
+                walk_exits_blob: None,
             })
         })
         .collect();

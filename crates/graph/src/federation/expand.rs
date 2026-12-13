@@ -73,6 +73,7 @@ pub(crate) async fn resolve_traversal_expand_source(
     let global = match binding {
         PlanBinding::Vertex(vertex_id) => store.global_vertex_id(*vertex_id),
         PlanBinding::RemoteVertex(global) => Some(*global),
+        PlanBinding::Carried(element) if element.vertex().is_some() => element.vertex(),
         _ => {
             return Err(PlanQueryError::MissingBinding {
                 variable: "expand source".into(),
@@ -83,15 +84,21 @@ pub(crate) async fn resolve_traversal_expand_source(
     let Some(global) = global else {
         return match binding {
             PlanBinding::Vertex(vertex_id) => Ok(Some(TraversalExpandSource::LocalCsr(*vertex_id))),
-            PlanBinding::RemoteVertex(_) => unreachable!("RemoteVertex branch sets global"),
+            PlanBinding::RemoteVertex(_) | PlanBinding::Carried(_) => {
+                unreachable!("RemoteVertex and carried vertex branches set global")
+            }
             _ => unreachable!(),
         };
     };
 
     match binding {
-        PlanBinding::RemoteVertex(_) if global.shard_id != routing.shard_id => Err(
-            PlanQueryError::UnsupportedOp("cross-shard expand (remote vertex binding)"),
-        ),
+        PlanBinding::RemoteVertex(_) | PlanBinding::Carried(_)
+            if global.shard_id != routing.shard_id =>
+        {
+            Err(PlanQueryError::UnsupportedOp(
+                "cross-shard expand (remote vertex binding)",
+            ))
+        }
         _ => match resolve_local_expand_vertex(store, global)? {
             Some(local) => Ok(Some(TraversalExpandSource::LocalCsr(local))),
             None => Err(PlanQueryError::UnsupportedOp(

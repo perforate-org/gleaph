@@ -48,6 +48,24 @@ pub struct SeededPlan<'a> {
     ops: Cow<'a, [PlanOp]>,
     replaced: Vec<&'a PlanOp>,
     rows: Vec<PlanRow>,
+    walk: Option<WalkFrom>,
+}
+
+/// Where a read that may cross to another shard (ADR 0162) starts in its plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WalkFrom {
+    /// Index in the whole plan of the first op the run starts from.
+    pub(crate) base: usize,
+    pub(crate) entry: WalkEntry,
+}
+
+/// How a walk enters its first op.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WalkEntry {
+    /// Run the first op as written.
+    Start,
+    /// The first op is an expand another shard ran into this shard's vertex: finish that hop.
+    FinishingHop,
 }
 
 impl<'a> SeededPlan<'a> {
@@ -57,7 +75,63 @@ impl<'a> SeededPlan<'a> {
             ops: Cow::Borrowed(ops),
             replaced: Vec::new(),
             rows,
+            walk: None,
         }
+    }
+
+    /// Rows another shard's walk handed over, picked up at `resume` in the whole plan `ops`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanQueryError::InvalidExpressionValue`] when `resume` lies past the plan.
+    pub(crate) fn resumed(
+        ops: &'a [PlanOp],
+        resume: gleaph_graph_kernel::walk_wire::WalkResumeV1,
+        rows: Vec<PlanRow>,
+    ) -> Result<Self, super::query::PlanQueryError> {
+        use gleaph_graph_kernel::walk_wire::WalkResumeV1;
+        let base = usize::try_from(resume.op()).unwrap_or(usize::MAX);
+        let rest = ops
+            .get(base..)
+            .filter(|rest| !rest.is_empty())
+            .ok_or_else(|| super::query::PlanQueryError::InvalidExpressionValue {
+                expression: format!("walk resumes at op {base} of a {}-op plan", ops.len()),
+            })?;
+        let entry = match resume {
+            WalkResumeV1::Before(_) => WalkEntry::Start,
+            WalkResumeV1::FinishingHop(_) => WalkEntry::FinishingHop,
+        };
+        Ok(Self {
+            ops: Cow::Borrowed(rest),
+            replaced: Vec::new(),
+            rows,
+            walk: Some(WalkFrom { base, entry }),
+        })
+    }
+
+    /// Let the read hand rows to other shards when its walk reaches their vertices (ADR 0162).
+    /// `plan` is the whole plan the ops came from; a run whose ops are not a suffix of it (a
+    /// seeded `CartesianProduct` arm) stays on this shard.
+    #[must_use]
+    pub(crate) fn walking(mut self, plan: &[PlanOp]) -> Self {
+        if self.walk.is_none()
+            && let Cow::Borrowed(ops) = &self.ops
+            && let Some(base) = plan.len().checked_sub(ops.len())
+            && plan
+                .get(base..)
+                .is_some_and(|rest| std::ptr::eq(rest, *ops))
+        {
+            self.walk = Some(WalkFrom {
+                base,
+                entry: WalkEntry::Start,
+            });
+        }
+        self
+    }
+
+    /// Where the run starts in its plan when it may cross shards; `None` when it stays here.
+    pub(crate) fn walk_from(&self) -> Option<WalkFrom> {
+        self.walk
     }
 
     /// Router seed rows: the leading seedable anchors they bind are replaced by the rows.
@@ -71,6 +145,7 @@ impl<'a> SeededPlan<'a> {
             ops,
             replaced,
             rows,
+            walk: None,
         }
     }
 

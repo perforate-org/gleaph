@@ -53,6 +53,7 @@ pub mod stable_memory;
 pub mod stable_record;
 pub mod text_wire;
 pub mod vector_index;
+pub mod walk_wire;
 
 pub mod provisioning;
 

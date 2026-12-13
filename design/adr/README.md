@@ -109,3 +109,5 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0157](0157-search-reranks-its-hits-by-late-interaction.md) | SEARCH reranks its hits by late interaction over stored token vectors |
 | [0158](0158-a-paged-read-resumes-its-vertex-scan-from-a-cursor.md) | A paged read resumes its vertex scan from a cursor instead of skipping with OFFSET |
 | [0160](0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md) | lara-next is the Graph shard's topology store, and an edge is named by its other end and rank |
+| [0161](0161-a-remote-edge-keeps-a-copy-on-each-shard-behind-a-proxy-node.md) | A remote edge keeps a copy on each shard, behind a proxy node |
+| [0162](0162-a-walk-that-reaches-another-shard-continues-there-with-what-it-carries.md) | A walk that reaches another shard continues there, carrying what it read |

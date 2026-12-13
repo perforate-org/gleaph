@@ -8,6 +8,7 @@ mod label_export;
 mod limits;
 mod merge;
 mod standalone;
+mod walk;
 
 pub(crate) use label_export::{
     collect_label_hits_for_shards, collect_label_intersection_hits_for_shards,
@@ -34,6 +35,7 @@ pub use merge::{
     empty_execute_plan_result, merge_add_row_count, merge_execute_plan_result, merge_row_counts,
 };
 pub use standalone::StandaloneSharding;
+pub use walk::{WalkFollow, follow_walk_exits, take_walk_exits};
 
 use candid::Principal;
 use gleaph_graph_kernel::entry::GraphId;

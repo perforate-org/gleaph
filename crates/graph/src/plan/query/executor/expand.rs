@@ -291,6 +291,14 @@ pub(crate) fn expand_accepts_remote_dst(
     !dst_only_prefilter && dst_property_projection.is_none_or(<[std::rc::Rc<str>]>::is_empty)
 }
 
+/// What an expand does with a row whose destination lives on another shard.
+pub(crate) enum ForeignDsts<'a> {
+    /// Keep the row here, its destination a remote vertex this shard cannot read.
+    Here,
+    /// Hand the row, unfiltered, to a walk that takes it to the destination's shard (ADR 0162).
+    HandOff(&'a mut Vec<PlanRow>),
+}
+
 /// One vertex as a pattern variable denotes it: local to this shard, or a remote vertex reached
 /// through a shard-local remote ref. [`super::super::row::PlanRow::bind`] unifies vertex
 /// variables by this identity.

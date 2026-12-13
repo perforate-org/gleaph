@@ -462,11 +462,16 @@ pub fn bytes_column<'a>(result: &'a PlanQueryResult, column: &str) -> &'a [u8] {
 }
 
 pub fn configure_test_index(store: &GraphStore) {
+    configure_test_index_on(store, ShardId::new(0));
+}
+
+/// Routes `store` as shard `shard` of a federated graph.
+pub fn configure_test_index_on(store: &GraphStore, shard: ShardId) {
     store
         .set_federation_routing(Some(FederationRouting {
             router_canister: Principal::management_canister(),
             index_canister: Principal::management_canister(),
-            shard_id: ShardId::new(0),
+            shard_id: shard,
             vector_canister: None,
             text_targets: Default::default(),
         }))
@@ -474,7 +479,12 @@ pub fn configure_test_index(store: &GraphStore) {
 }
 
 pub fn configure_test_federation(store: &GraphStore) {
-    configure_test_index(store);
+    configure_test_federation_on(store, ShardId::new(0));
+}
+
+/// [`configure_test_federation`] for shard `shard`.
+pub fn configure_test_federation_on(store: &GraphStore, shard: ShardId) {
+    configure_test_index_on(store, shard);
     store
         .set_logical_graph_name(Some("tenant.main".into()))
         .expect("graph name");
@@ -482,7 +492,7 @@ pub fn configure_test_federation(store: &GraphStore) {
     federation_routing::native_test_register_graph_name("tenant.main", graph_id);
     federation_routing::native_test_register_shard(
         gleaph_graph_kernel::federation::ShardRegistryEntry {
-            shard_id: ShardId::new(0),
+            shard_id: shard,
             graph_canister: Principal::management_canister(),
             index_canister: Principal::management_canister(),
             graph_id,

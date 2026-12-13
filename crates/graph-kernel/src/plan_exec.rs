@@ -343,6 +343,10 @@ pub struct ExecutePlanArgs {
     pub vertex_columns_blob: Option<Vec<u8>>,
     /// Run the read plan as one page (ADR 0158); `None` runs it whole.
     pub page: Option<crate::page::PageRequest>,
+    /// Rows another shard's walk handed to this one, encoded by
+    /// [`crate::walk_wire::encode_walk_rows`] (ADR 0162): the plan runs from where they stopped
+    /// instead of from its start. `None` runs the plan from its start.
+    pub walk_resume_blob: Option<Vec<u8>>,
 }
 
 /// A bounded group of independent plan executions sent in one Router → Graph call.
@@ -1179,6 +1183,9 @@ pub struct ExecutePlanResult {
     /// Cursor of the page's last row, for the next page (ADR 0158): `None` when the read was not
     /// paged or this page ran out of rows.
     pub next_page: Option<Vec<u8>>,
+    /// Rows whose walk reached a vertex of another shard, encoded by
+    /// [`crate::walk_wire::encode_walk_exits`] (ADR 0162); `None` when no row left this shard.
+    pub walk_exits_blob: Option<Vec<u8>>,
 }
 
 /// Federated mutation lifecycle phase (ADR 0029).
@@ -2579,6 +2586,7 @@ mod tests {
             hot_forward_vertices: vec![7.into(), 42.into()].into(),
             search_chain_receipt: None,
             next_page: None,
+            walk_exits_blob: None,
         };
         let bytes = Encode!(&result).expect("encode");
         let decoded: ExecutePlanResult = Decode!(&bytes, ExecutePlanResult).expect("decode");
@@ -2649,6 +2657,7 @@ mod tests {
             hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: Some(receipt),
             next_page: None,
+            walk_exits_blob: None,
         };
         let bytes = Encode!(&shard_result).expect("encode shard result");
         let decoded: ExecutePlanResult =
@@ -3126,6 +3135,7 @@ mod tests {
             hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: None,
             next_page: None,
+            walk_exits_blob: None,
         };
         let bytes = Encode!(&result).expect("encode");
         let decoded: ExecutePlanResult = Decode!(&bytes, ExecutePlanResult).expect("decode");
@@ -3142,6 +3152,7 @@ mod tests {
                     hot_forward_vertices: vec![9.into()].into(),
                     search_chain_receipt: None,
                     next_page: None,
+                    walk_exits_blob: None,
                 }),
                 Err("item failed".to_string()),
             ],
@@ -3307,6 +3318,7 @@ mod tests {
             resolved_search_blob: None,
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
@@ -3377,6 +3389,7 @@ mod tests {
             resolved_search_blob: Some(search_blob),
             vertex_columns_blob: None,
             page: None,
+            walk_resume_blob: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
