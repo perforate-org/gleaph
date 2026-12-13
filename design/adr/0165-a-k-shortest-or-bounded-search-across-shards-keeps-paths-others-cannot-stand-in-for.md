@@ -18,5 +18,6 @@ keeps the `k` cheapest candidates for each origin row and destination.
 ## Consequences
 - Searches that need more than the cheapest way to a vertex walk more paths, each checked against
   the paths kept at its vertex.
-- `SHORTEST k GROUP` still searches only its own shard: its one row gathers paths that different
-  shards found.
+- For `SHORTEST k GROUP` the Router sends the kept paths of each origin row and destination
+  together to the shard that found the cheapest, which gathers them into the one row the search
+  binds, its edge and path variables as lists.

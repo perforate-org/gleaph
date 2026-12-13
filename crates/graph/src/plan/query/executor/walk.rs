@@ -98,6 +98,10 @@ pub(crate) async fn execute_walk(
             exits.extend(crossed(ctx, op_index(from.base)?, crossings)?);
             done = 1;
         }
+        WalkEntry::Gathering(groups) => {
+            rows = shortest::gather(ctx, first()?, rows, &groups)?;
+            done = 1;
+        }
         WalkEntry::Searching {
             trails,
             destination,
@@ -456,8 +460,8 @@ fn binding_to_wire(binding: &PlanBinding) -> Result<CarriedBindingV1, PlanQueryE
     })
 }
 
-/// Rows another shard handed to this one, as rows of `plan`, with where they resume and, for
-/// [`WalkResumeV1::Extending`], each row's trail.
+/// Rows another shard handed to this one, as rows of `plan`, with where they resume and what
+/// they carry besides ([`WalkCarry`]).
 ///
 /// A vertex of this shard becomes a vertex binding again; a row whose vertex is gone here is
 /// dropped, as a walk drops a row whose vertex it cannot read. When the rows finish a hop, its
@@ -472,7 +476,7 @@ pub(crate) fn rows_from_wire(
     execution: &crate::gql_execution_context::GqlExecutionContext,
     plan: &PhysicalPlan,
     walk: WalkRowsV1,
-) -> Result<(WalkResumeV1, Vec<PlanRow>, Vec<Trail>), PlanQueryError> {
+) -> Result<(WalkResumeV1, Vec<PlanRow>, WalkCarry), PlanQueryError> {
     let own = store.federation_routing().map(|routing| routing.shard_id);
     let hop = match walk.resume {
         WalkResumeV1::FinishingHop(op) => {
@@ -486,7 +490,10 @@ pub(crate) fn rows_from_wire(
             let common = expand_common(op);
             Some((common.dst, common.dst_property_projection))
         }
-        WalkResumeV1::Before(_) | WalkResumeV1::Extending(_) | WalkResumeV1::Searching(_) => None,
+        WalkResumeV1::Before(_)
+        | WalkResumeV1::Extending(_)
+        | WalkResumeV1::Searching(_)
+        | WalkResumeV1::Grouping(_) => None,
         WalkResumeV1::Candidate(_) => {
             return Err(PlanQueryError::InvalidExpressionValue {
                 expression: "a shortest-path candidate runs on only once the Router chose it"
@@ -499,12 +506,25 @@ pub(crate) fn rows_from_wire(
         WalkResumeV1::Extending(_) | WalkResumeV1::Searching(_)
     );
     let searching = matches!(walk.resume, WalkResumeV1::Searching(_));
+    let grouping = matches!(walk.resume, WalkResumeV1::Grouping(_));
     let mut rows = Vec::with_capacity(walk.rows.len());
     let mut trails = Vec::new();
+    let mut groups: Vec<(WalkCandidateV1, usize)> = Vec::new();
     'rows: for WalkRowV1 {
-        variables, trail, ..
+        variables,
+        trail,
+        candidate,
     } in walk.rows
     {
+        let candidate = match (grouping, candidate) {
+            (true, Some(candidate)) => Some(candidate),
+            (false, _) => None,
+            (true, None) => {
+                return Err(PlanQueryError::InvalidExpressionValue {
+                    expression: "walk gathers paths without their group".into(),
+                });
+            }
+        };
         let trail = match (extending, trail) {
             (true, Some(trail)) if trail.origin.is_some() == searching => {
                 Some(trail_from_wire(trail)?)
@@ -546,8 +566,33 @@ pub(crate) fn rows_from_wire(
         }
         rows.push(row);
         trails.extend(trail);
+        if let Some(candidate) = candidate {
+            match groups.last_mut() {
+                Some((last, size))
+                    if last.origin == candidate.origin && last.dst == candidate.dst =>
+                {
+                    *size += 1;
+                }
+                _ => groups.push((candidate, 1)),
+            }
+        }
     }
-    Ok((walk.resume, rows, trails))
+    let carry = if grouping {
+        WalkCarry::Groups(groups.into_iter().map(|(_, size)| size).collect())
+    } else {
+        WalkCarry::Trails(trails)
+    };
+    Ok((walk.resume, rows, carry))
+}
+
+/// What rows another shard handed over bring besides their variables.
+#[derive(Clone, Debug)]
+pub(crate) enum WalkCarry {
+    /// For [`WalkResumeV1::Extending`] and [`WalkResumeV1::Searching`], each row's trail; none
+    /// otherwise.
+    Trails(Vec<Trail>),
+    /// For [`WalkResumeV1::Grouping`], how many rows in a row make each group.
+    Groups(Vec<usize>),
 }
 
 fn element_from_wire(element: CarriedElementV1) -> Result<CarriedElement, PlanQueryError> {

@@ -1576,9 +1576,9 @@ async fn run_wire_plans_inner(
             };
             let start = match walk.take() {
                 Some(WireWalk::Resume(rows)) => {
-                    let (resume, rows, trails) =
+                    let (resume, rows, carry) =
                         crate::plan::query::rows_from_wire(store, &execution, plan, rows)?;
-                    SeededPlan::resumed(plan.ops(), resume, rows, trails)?
+                    SeededPlan::resumed(plan.ops(), resume, rows, carry)?
                 }
                 across => {
                     let start = if use_seeds {

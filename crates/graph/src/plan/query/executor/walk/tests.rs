@@ -6,7 +6,7 @@ use std::thread;
 use gleaph_graph_kernel::federation::GlobalVertexId;
 use gleaph_graph_kernel::name_index::PropertyIndex;
 use gleaph_graph_kernel::plan_exec::{ResolvedProperty, ResolvedPropertyTable};
-use gleaph_graph_kernel::walk_wire::{WalkExitV1, WalkResumeV1, WalkRowsV1};
+use gleaph_graph_kernel::walk_wire::{WalkCandidateV1, WalkExitV1, WalkResumeV1, WalkRowsV1};
 
 use super::super::test_support::*;
 use crate::facade::RemoteEdgeEnds;
@@ -84,9 +84,9 @@ fn run_query(
     let execution = execution();
     let start = match resume {
         Some(rows) => {
-            let (at, rows, trails) =
+            let (at, rows, carry) =
                 rows_from_wire(store, &execution, &plan, rows).expect("rows decode");
-            SeededPlan::resumed(plan.ops(), at, rows, trails).expect("resume point")
+            SeededPlan::resumed(plan.ops(), at, rows, carry).expect("resume point")
         }
         None => SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(&plan)])
             .walking(plan.ops()),
@@ -168,6 +168,8 @@ enum Keep {
     One,
     All,
     Cheapest(usize),
+    /// The `k` cheapest, gathered into one row on the shard that found the cheapest.
+    Gathered(usize),
 }
 
 /// What the Router makes of `query`: the plan on every shard, then every exit followed, and the
@@ -243,18 +245,36 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
     }
     rows.sort_by(|left, right| order(&left.0, &right.0));
     let mut taken: BTreeMap<(Vec<u8>, GlobalVertexId), (usize, Value)> = BTreeMap::new();
+    let mut gathered: BTreeMap<(Vec<u8>, GlobalVertexId), WalkExitV1> = BTreeMap::new();
     let mut out = Vec::new();
     for (cost, key, shard_id, op, row) in rows {
-        let (count, least) = taken.entry(key).or_insert((0, cost.clone()));
+        let (count, least) = taken.entry(key.clone()).or_insert((0, cost.clone()));
         let keeps = match keep {
             Keep::One => *count < 1,
             Keep::All => order(least, &cost).is_eq(),
-            Keep::Cheapest(k) => *count < k,
+            Keep::Cheapest(k) | Keep::Gathered(k) => *count < k,
         };
         if !keeps {
             continue;
         }
         *count += 1;
+        if let Keep::Gathered(_) = keep {
+            let group = gathered.entry(key.clone()).or_insert_with(|| WalkExitV1 {
+                shard_id,
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Grouping(op),
+                    rows: Vec::new(),
+                },
+            });
+            let mut row = row;
+            row.candidate = Some(WalkCandidateV1 {
+                origin: key.0,
+                dst: key.1,
+                cost: Vec::new(),
+            });
+            group.rows.rows.push(row);
+            continue;
+        }
         out.push(WalkExitV1 {
             shard_id,
             rows: WalkRowsV1 {
@@ -263,6 +283,7 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
             },
         });
     }
+    out.extend(gathered.into_values());
     out
 }
 
@@ -653,4 +674,25 @@ fn a_lower_bound_finds_the_longer_paths_through_another_shard() {
         "through eve and fay, and through bob and ian: {rows:?}"
     );
     assert!(rows.iter().all(|row| path_hops(row) == 3));
+}
+
+#[test]
+fn k_shortest_paths_from_every_shard_gather_into_one_row() {
+    let (home, away, _, _, _) = shortest_fixture();
+    let query = "MATCH p = SHORTEST 2 GROUP (a)-[e]->{1,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow_keeping(&home, &away, query, Keep::Gathered(2));
+    assert_eq!(rows.len(), 1, "one row for the search: {rows:?}");
+    let Some(Value::List(paths)) = rows[0].get("p") else {
+        panic!("expected a list of paths: {rows:?}");
+    };
+    let mut hops: Vec<usize> = paths
+        .iter()
+        .map(|path| match path {
+            Value::Path(elements) => elements.len() / 2,
+            other => panic!("expected a path, got {other:?}"),
+        })
+        .collect();
+    hops.sort_unstable();
+    assert_eq!(hops, vec![2, 3]);
 }

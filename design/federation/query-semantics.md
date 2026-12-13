@@ -28,7 +28,8 @@
 
 ## Open
 
-- Cross-shard traversal beyond expands and shortest paths: `SHORTEST k GROUP`, joins whose rows span shards, writes whose match crosses shards.
+- Cross-shard traversal beyond expands and shortest paths: joins whose rows span shards, writes
+  whose match crosses shards.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered

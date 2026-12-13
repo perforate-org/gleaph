@@ -77,6 +77,9 @@ pub(crate) enum WalkEntry {
         /// for rows that do not bind the destination.
         destination: Option<super::query::Destination>,
     },
+    /// The first op is a `SHORTEST k GROUP` search whose kept paths the Router sent here: gather
+    /// each run of rows of these sizes into one row (ADR 0165).
+    Gathering(Vec<usize>),
 }
 
 impl<'a> SeededPlan<'a> {
@@ -99,7 +102,7 @@ impl<'a> SeededPlan<'a> {
         ops: &'a [PlanOp],
         resume: gleaph_graph_kernel::walk_wire::WalkResumeV1,
         rows: Vec<PlanRow>,
-        trails: Vec<super::query::Trail>,
+        carry: super::query::WalkCarry,
     ) -> Result<Self, super::query::PlanQueryError> {
         use gleaph_graph_kernel::walk_wire::WalkResumeV1;
         let base = usize::try_from(resume.op()).unwrap_or(usize::MAX);
@@ -109,8 +112,13 @@ impl<'a> SeededPlan<'a> {
             .ok_or_else(|| super::query::PlanQueryError::InvalidExpressionValue {
                 expression: format!("walk resumes at op {base} of a {}-op plan", ops.len()),
             })?;
+        let (trails, groups) = match carry {
+            super::query::WalkCarry::Trails(trails) => (trails, Vec::new()),
+            super::query::WalkCarry::Groups(groups) => (Vec::new(), groups),
+        };
         let entry = match resume {
             WalkResumeV1::Before(_) => WalkEntry::Start,
+            WalkResumeV1::Grouping(_) => WalkEntry::Gathering(groups),
             WalkResumeV1::FinishingHop(_) => WalkEntry::FinishingHop,
             WalkResumeV1::Extending(_) => WalkEntry::Extending(trails),
             WalkResumeV1::Searching(_) => WalkEntry::Searching {

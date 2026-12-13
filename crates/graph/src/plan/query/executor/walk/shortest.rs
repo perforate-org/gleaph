@@ -148,8 +148,8 @@ enum Pruning {
 }
 
 impl<'a> Search<'a> {
-    /// The search `op` runs when its paths may cross shards; `None` for one that stays on its
-    /// shard (`SHORTEST k GROUP`).
+    /// The search `op` runs when its paths may cross shards; `None` for an op that is no
+    /// shortest path.
     fn of(op: &'a PlanOp, ctx: &ExecuteCtx<'_>) -> Result<Option<Self>, PlanQueryError> {
         let PlanOp::ShortestPath {
             src,
@@ -176,10 +176,9 @@ impl<'a> Search<'a> {
                 Pruning::Settled
             }
             ShortestMode::AnyShortest | ShortestMode::AllShortest => Pruning::Dominated { need: 1 },
-            ShortestMode::ShortestK(k) => Pruning::Dominated {
+            ShortestMode::ShortestK(k) | ShortestMode::ShortestKGroup(k) => Pruning::Dominated {
                 need: usize::try_from(*k).unwrap_or(usize::MAX),
             },
-            ShortestMode::ShortestKGroup(_) => return Ok(None),
         };
         let label_id = match (label_expr, label) {
             (None, Some(label)) => {
@@ -754,6 +753,68 @@ fn candidate_row(
         updates.push((path_key, path.into()));
     }
     Ok(row.bind(updates))
+}
+
+/// Each run of `groups` rows, the paths the Router kept for one `SHORTEST k GROUP` search and
+/// destination (ADR 0165), as one row: the edge and path variables bound to the lists of every
+/// row's, as a search on one shard binds them.
+pub(super) fn gather(
+    ctx: &ExecuteCtx<'_>,
+    op: &PlanOp,
+    rows: Vec<PlanRow>,
+    groups: &[usize],
+) -> Result<Vec<PlanRow>, PlanQueryError> {
+    let PlanOp::ShortestPath { edge, path_var, .. } = op else {
+        return Err(PlanQueryError::UnsupportedOp(
+            "walk gathers paths at an op that is no shortest path",
+        ));
+    };
+    let element_id_key = crate::element_id_encoding::resolve_or_host_fixture(
+        ctx.execution.element_id_encoding_key(),
+    );
+    let values = ElementValues {
+        store: ctx.store,
+        key: &element_id_key,
+        names: ElementNames::new(
+            ctx.execution.resolved_labels.as_ref(),
+            ctx.execution.resolved_properties.as_ref(),
+        ),
+    };
+    let list = |group: &[PlanRow], variable: &str| -> Result<Vec<Value>, PlanQueryError> {
+        group
+            .iter()
+            .filter_map(|row| row.get(variable))
+            .map(|binding| values.value(binding))
+            .filter(|value| !matches!(value, Ok(Value::Null)))
+            .collect()
+    };
+    let mut rest = rows.as_slice();
+    let mut out = Vec::with_capacity(groups.len());
+    for &size in groups {
+        let (group, after) = rest
+            .split_at_checked(size)
+            .ok_or(PlanQueryError::UnsupportedOp(
+                "walk gathers more paths than it was sent",
+            ))?;
+        rest = after;
+        let Some(first) = group.first() else {
+            continue;
+        };
+        let edges = list(group, edge)?;
+        let mut row = first.regrouped(
+            edge,
+            PlanBinding::Value(if edges.is_empty() {
+                Value::Null
+            } else {
+                Value::List(edges)
+            }),
+        );
+        if let Some(path) = path_var.as_deref() {
+            row = row.regrouped(path, PlanBinding::Value(Value::List(list(group, path)?)));
+        }
+        out.push(row);
+    }
+    Ok(out)
 }
 
 /// The bytes that name the row a search began from, for the Router to group its candidates by.
