@@ -818,7 +818,7 @@ pub(super) fn gather(
 }
 
 /// The bytes that name the row a search began from, for the Router to group its candidates by.
-fn origin_key(ctx: &ExecuteCtx<'_>, row: &PlanRow) -> Result<Vec<u8>, PlanQueryError> {
+pub(super) fn origin_key(ctx: &ExecuteCtx<'_>, row: &PlanRow) -> Result<Vec<u8>, PlanQueryError> {
     let evaluator = ctx.expr_evaluator(None);
     let mut variables = Vec::new();
     for (variable, binding) in row.iter() {

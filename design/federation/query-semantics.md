@@ -22,6 +22,8 @@
   for it ([ADR 0165](../adr/0165-a-k-shortest-or-bounded-search-across-shards-keeps-paths-others-cannot-stand-in-for.md)).
   A join hands its left arm's rows to every shard whose vertices its right arm may meet
   ([ADR 0166](../adr/0166-a-join-across-shards-meets-every-shard-with-its-left-rows.md)).
+  An `OPTIONAL MATCH` pads a row only once no shard matched its pattern
+  ([ADR 0167](../adr/0167-an-optional-match-across-shards-pads-a-row-only-when-no-shard-matched.md)).
 - The Router merges shard results: independent row batches are unioned and partial aggregates
   merged by group key ([ADR 0003](../adr/0003-federated-aggregate-merge.md)).
 - A federated read has no shared snapshot; each shard and projection is read at its own point,
@@ -30,8 +32,8 @@
 
 ## Open
 
-- Cross-shard traversal beyond expands, shortest paths and joins: `OPTIONAL MATCH` whose
-  pattern crosses shards, writes whose match crosses shards.
+- Cross-shard traversal beyond expands, shortest paths, joins and optional matches: writes whose
+  match crosses shards.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered

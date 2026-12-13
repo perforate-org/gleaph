@@ -227,6 +227,10 @@ impl Ord for Cost {
 struct Candidates {
     held: Vec<(ShardId, u32, WalkRowV1)>,
     reached: HashMap<(u32, Vec<u8>, GlobalVertexId), Vec<Arrival>>,
+    /// Null-padded rows of `OPTIONAL MATCH` whose patterns went on to other shards (ADR 0167).
+    pads: Vec<(ShardId, u32, WalkRowV1)>,
+    /// The `(op, origin)` of every optional match some shard matched.
+    matched: HashSet<(u32, Vec<u8>)>,
 }
 
 impl Candidates {
@@ -240,6 +244,19 @@ impl Candidates {
         let mut run = Vec::with_capacity(exits.len());
         for mut exit in exits {
             match exit.rows.resume {
+                WalkResumeV1::Padding(op) => {
+                    let shard = exit.shard_id;
+                    self.pads
+                        .extend(exit.rows.rows.into_iter().map(|row| (shard, op, row)));
+                }
+                WalkResumeV1::Matched(op) => {
+                    self.matched.extend(
+                        exit.rows
+                            .rows
+                            .into_iter()
+                            .filter_map(|row| row.optional_origin.map(|origin| (op, origin))),
+                    );
+                }
                 WalkResumeV1::Candidate(op) => {
                     let shard = exit.shard_id;
                     self.held
@@ -307,6 +324,18 @@ impl Candidates {
         let mut taken: HashMap<(u32, Vec<u8>, GlobalVertexId), (usize, Cost, ShardId)> =
             HashMap::new();
         let mut kept: BTreeMap<(ShardId, WalkResumeV1), Vec<WalkRowV1>> = BTreeMap::new();
+        // A padded row goes on only when no shard matched its optional match.
+        for (shard, op, mut row) in self.pads.drain(..) {
+            let Some(origin) = row.optional_origin.take() else {
+                continue;
+            };
+            if !self.matched.contains(&(op, origin)) {
+                kept.entry((shard, WalkResumeV1::Before(op.saturating_add(1))))
+                    .or_default()
+                    .push(row);
+            }
+        }
+        self.matched.clear();
         let mut groups: BTreeMap<(ShardId, u32), Vec<Vec<WalkRowV1>>> = BTreeMap::new();
         let mut group_of: HashMap<(u32, Vec<u8>, GlobalVertexId), (ShardId, usize)> =
             HashMap::new();
@@ -358,7 +387,11 @@ impl Candidates {
             .into_iter()
             .map(|((shard_id, resume), rows)| WalkExitV1 {
                 shard_id,
-                rows: WalkRowsV1 { resume, rows },
+                rows: WalkRowsV1 {
+                    resume,
+                    rows,
+                    within: None,
+                },
             })
             .collect())
     }
@@ -400,6 +433,7 @@ fn spread_to(shards: &[ShardId], exits: Vec<WalkExitV1>) -> Vec<WalkExitV1> {
                 rows: WalkRowsV1 {
                     resume: WalkResumeV1::Joining(join),
                     rows: exit.rows.rows.clone(),
+                    within: None,
                 },
             });
         }
@@ -407,7 +441,7 @@ fn spread_to(shards: &[ShardId], exits: Vec<WalkExitV1>) -> Vec<WalkExitV1> {
     out
 }
 
-fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
+fn progress(exit: &WalkExitV1) -> (u32, u8, u32, u8, usize) {
     let (op, within) = match exit.rows.resume {
         WalkResumeV1::Before(op) => (op, 0),
         // Gathering finishes the search's op, after every path it held.
@@ -417,7 +451,9 @@ fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
         | WalkResumeV1::Spread(WalkJoinV1 { op, .. })
         | WalkResumeV1::Extending(op)
         | WalkResumeV1::Searching(op)
-        | WalkResumeV1::Candidate(op) => (op, 1),
+        | WalkResumeV1::Candidate(op)
+        | WalkResumeV1::Padding(op)
+        | WalkResumeV1::Matched(op) => (op, 1),
     };
     let path = exit
         .rows
@@ -426,7 +462,11 @@ fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
         .filter_map(|row| row.trail.as_ref().map(|trail| trail.vertices.len()))
         .min()
         .unwrap_or(0);
-    (op, within, path)
+    // Inside an optional match's pattern the rows are within that op, at an op of its sub-plan.
+    match exit.rows.within {
+        Some(optional) => (optional, 1, op, within, path),
+        None => (op, within, 0, 0, path),
+    }
 }
 
 /// Run the rest of the plan for every exit, and for the exits those runs return, merging each
@@ -455,6 +495,9 @@ where
             if exits.is_empty() {
                 break;
             }
+            // Settled rows go on from where they were held, which rows that ran on meanwhile may
+            // have passed: the held op only ever lies further down the plan than the last settle.
+            floor = None;
         }
         exits = spread(follow.store, follow.graph_id, exits)?;
         let lowest = exits.iter().map(progress).min();
@@ -517,6 +560,7 @@ mod tests {
                 dst,
                 cost: bytes(cost),
             }),
+            optional_origin: None,
         }
     }
 
@@ -534,13 +578,18 @@ mod tests {
                 cost: None,
             }),
             candidate: None,
+            optional_origin: None,
         }
     }
 
     fn exit(shard: u32, resume: WalkResumeV1, rows: Vec<WalkRowV1>) -> WalkExitV1 {
         WalkExitV1 {
             shard_id: ShardId::new(shard),
-            rows: WalkRowsV1 { resume, rows },
+            rows: WalkRowsV1 {
+                resume,
+                rows,
+                within: None,
+            },
         }
     }
 
@@ -803,6 +852,37 @@ mod tests {
                 .all(|row| row.candidate.as_ref().is_some_and(|key| key.dst == dst)),
             "each row names its group"
         );
+    }
+
+    #[test]
+    fn a_padded_row_goes_on_only_when_no_shard_matched_its_optional_match() {
+        let row = |origin: u8| WalkRowV1 {
+            variables: Vec::new(),
+            trail: None,
+            candidate: None,
+            optional_origin: Some(vec![origin]),
+        };
+        let mut candidates = Candidates::default();
+        let run = candidates
+            .sort(
+                &[],
+                vec![
+                    exit(0, WalkResumeV1::Padding(2), vec![row(1), row(2)]),
+                    exit(1, WalkResumeV1::Matched(2), vec![row(1)]),
+                ],
+            )
+            .expect("sort");
+        assert!(
+            run.is_empty(),
+            "paddings and matches are the Router's to settle"
+        );
+        let settled = candidates.settle(&[]).expect("settle");
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].shard_id, ShardId::new(0));
+        assert_eq!(settled[0].rows.resume, WalkResumeV1::Before(3));
+        assert_eq!(settled[0].rows.rows.len(), 1, "origin 1 matched on shard 1");
+        assert!(settled[0].rows.rows[0].optional_origin.is_none());
+        assert!(candidates.settle(&[]).expect("settle").is_empty());
     }
 
     #[test]

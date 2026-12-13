@@ -115,3 +115,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0164](0164-a-shortest-path-across-shards-is-chosen-by-the-router-among-candidates.md) | A shortest path across shards is chosen by the Router among candidates |
 | [0165](0165-a-k-shortest-or-bounded-search-across-shards-keeps-paths-others-cannot-stand-in-for.md) | A k-shortest or bounded search across shards keeps the paths no others can stand in for |
 | [0166](0166-a-join-across-shards-meets-every-shard-with-its-left-rows.md) | A join across shards meets every shard with its left rows |
+| [0167](0167-an-optional-match-across-shards-pads-a-row-only-when-no-shard-matched.md) | An optional match across shards pads a row only when no shard matched |
