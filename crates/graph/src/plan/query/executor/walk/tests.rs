@@ -1115,21 +1115,54 @@ fn a_row_writes_where_its_written_vertex_lives_not_where_it_ended() {
 }
 
 #[test]
-fn a_row_that_writes_two_shards_is_refused_before_anything_is_written() {
+fn a_row_that_writes_two_shards_is_written_by_each() {
+    let (home, away) = write_fixture();
+    write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET a.age = 1, b.age = 2",
+    )
+    .expect("write");
+    assert_eq!(age_of(&home, "ann"), 1);
+    assert_eq!(age_of(&away, "bob"), 2);
+}
+
+#[test]
+fn a_row_that_writes_two_shards_and_inserts_a_vertex_is_refused_before_anything_is_written() {
     let (home, away) = write_fixture();
     let refused = write_across(
         &home,
         &away,
-        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET a.age = 1, b.age = 2",
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' SET a.age = 1, b.age = 2 \
+         INSERT (:Person {name: 'zed', age: 9})",
     );
     assert!(
         refused
             .as_ref()
-            .is_err_and(|error| error.contains("more than one shard")),
+            .is_err_and(|error| error.contains("cannot insert a vertex")),
         "{refused:?}"
     );
     assert_eq!(age_of(&home, "ann"), 30);
     assert_eq!(age_of(&away, "bob"), 5);
+}
+
+#[test]
+fn both_ends_of_an_edge_between_shards_are_deleted_by_their_shards() {
+    let (home, away) = write_fixture();
+    write_across(
+        &home,
+        &away,
+        "MATCH (a)-[e]->(b) WHERE a.name = 'ann' DETACH DELETE a, b",
+    )
+    .expect("delete");
+    let names = |shard: &Shard| {
+        shard
+            .run(|store| run_query(store, "MATCH (p) RETURN p.name AS name", None))
+            .0
+            .len()
+    };
+    assert_eq!(names(&home), 0);
+    assert_eq!(names(&away), 0);
 }
 
 #[test]

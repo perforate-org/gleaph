@@ -255,7 +255,7 @@ pub(crate) async fn apply_mutation_ops_async(
                             }
                             other => return Err(PlanMutationError::UnsupportedDirection(*other)),
                         };
-                        let handle = insert_edge_across(
+                        let Some(handle) = insert_edge_across(
                             store,
                             &execution,
                             EdgeAcross {
@@ -266,7 +266,10 @@ pub(crate) async fn apply_mutation_ops_async(
                             },
                             sidecar_properties,
                             mutation_id,
-                        )?;
+                        )?
+                        else {
+                            continue;
+                        };
                         if let Some(label_id) = resolved_label {
                             bindings.add_edge_label_delta(label_id, 1);
                         }
@@ -339,7 +342,8 @@ pub(crate) async fn apply_mutation_ops_async(
                 .await?;
             }
             PlanOp::SetProperties { items } => {
-                let items = &*set_items_read(store, parameters, &execution, bindings, items)?;
+                let items = written_here(items, bindings, set_item_variable);
+                let items = &*set_items_read(store, parameters, &execution, bindings, &items)?;
                 let mut at = 0;
                 while at < items.len() {
                     let end = set_property_run_end(items, at, &execution, bindings);
@@ -367,10 +371,15 @@ pub(crate) async fn apply_mutation_ops_async(
                 }
             }
             PlanOp::RemoveProperties { items } => {
-                for item in items {
+                for item in written_here(items, bindings, remove_item_variable).iter() {
                     execute_remove_item(store, item, &execution, bindings, mutation_id)?;
                 }
             }
+            // ADR 0168: another shard deletes its own element of the row.
+            PlanOp::DeleteVertex { variable }
+            | PlanOp::DetachDeleteVertex { variable }
+            | PlanOp::DeleteEdge { variable }
+                if bindings.carried.contains_key(variable.as_ref()) => {}
             PlanOp::DeleteVertex { variable } => {
                 let vertex_id = *bindings.vertices.get(variable.as_ref()).ok_or_else(|| {
                     PlanMutationError::MissingVertexBinding {
@@ -2142,7 +2151,7 @@ fn insert_edge_across(
     edge: EdgeAcross<'_>,
     sidecar_properties: Vec<(PropertyId, Value)>,
     mutation_id: MutationId,
-) -> Result<EdgeHandle, PlanMutationError> {
+) -> Result<Option<EdgeHandle>, PlanMutationError> {
     use crate::facade::RemoteEdgeEnds;
     let (from, to) = edge.ends;
     let labels = |end: &EdgeEnd<'_>| match end {
@@ -2177,23 +2186,53 @@ fn insert_edge_across(
         | (Directedness::Undirected, EdgeEnd::Remote(remote, _), EdgeEnd::Local(local)) => {
             RemoteEdgeEnds::Undirected { local, remote }
         }
-        _ => {
-            return Err(PlanMutationError::UnsupportedOp(
-                "an inserted edge across shards has one end on the shard that writes it",
-            ));
-        }
+        // Both ends live elsewhere: the shard of its home copy inserts it.
+        _ => return Ok(None),
     };
     if !store.holds_home_copy(ends) {
-        return Err(PlanMutationError::UnsupportedOp(
-            "an edge across shards is inserted on the shard of its home copy",
-        ));
+        // The shard of its home copy, which the row also went to, inserts it.
+        return Ok(None);
     }
     let bytes = edge
         .inline_property
         .map_or(&[][..], |property| &property.inline_property_bytes[..]);
     let (handle, _) =
         store.insert_remote_edge(ends, edge.label, bytes, sidecar_properties, mutation_id)?;
-    Ok(handle)
+    Ok(Some(handle))
+}
+
+/// The items of a write that change elements of this shard: another shard the row went to
+/// writes the elements it carried here (ADR 0168).
+fn written_here<'i, T: Clone>(
+    items: &'i [T],
+    bindings: &PlanMutationBindings,
+    variable: fn(&T) -> &str,
+) -> Cow<'i, [T]> {
+    if items
+        .iter()
+        .all(|item| !bindings.carried.contains_key(variable(item)))
+    {
+        return Cow::Borrowed(items);
+    }
+    Cow::Owned(
+        items
+            .iter()
+            .filter(|item| !bindings.carried.contains_key(variable(item)))
+            .cloned()
+            .collect(),
+    )
+}
+
+fn set_item_variable(item: &SetPlanItem) -> &str {
+    let (SetPlanItem::Property { variable, .. }
+    | SetPlanItem::AllProperties { variable, .. }
+    | SetPlanItem::Label { variable, .. }) = item;
+    variable.as_ref()
+}
+
+fn remove_item_variable(item: &RemovePlanItem) -> &str {
+    let (RemovePlanItem::Property { variable, .. } | RemovePlanItem::Label { variable, .. }) = item;
+    variable.as_ref()
 }
 
 fn check_edge_endpoints(

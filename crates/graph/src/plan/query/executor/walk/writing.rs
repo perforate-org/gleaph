@@ -1,10 +1,10 @@
 //! A write whose read prefix walks across shards (ADR 0168).
 //!
-//! Nothing is written while the prefix walks. Each row that finishes the prefix leaves for the
-//! shard that holds every element its write changes, and the Router sends each shard its rows
-//! once every walk of the prefix has ended.
+//! Nothing is written while the prefix walks. Each row that finishes the prefix leaves for every
+//! shard that holds an element its write changes, and the Router sends each shard its rows once
+//! every walk of the prefix has ended. Each shard writes its own elements of a row.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::WalkResumeV1;
@@ -21,12 +21,12 @@ use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 
 /// The rows that finished the read prefix of a write whose tail (from op `at`) is `tail`, each
-/// leaving for the shard that holds the elements it writes.
+/// leaving for every shard that holds an element it writes.
 ///
 /// # Errors
 ///
-/// Returns [`PlanQueryError::UnsupportedOp`] for a row that writes elements of more than one
-/// shard, or an edge another shard carried here.
+/// Returns [`PlanQueryError::UnsupportedOp`] for a row that writes an edge another shard carried
+/// here, or that writes several shards and inserts a vertex or writes an element it inserted.
 pub(crate) fn writing_exits(
     store: &GraphStore,
     parameters: &BTreeMap<String, Value>,
@@ -41,41 +41,65 @@ pub(crate) fn writing_exits(
             "a write walks across shards only on a shard with federation routing",
         ))?;
     let ctx = ExecuteCtx::new(store, parameters, None, execution);
-    rows.into_iter()
-        .map(|row| {
-            let shard = writer(store, &row, tail, own)?;
-            carry_out(&ctx, shard, WalkResumeV1::Writing(at), &row, None)
-        })
-        .collect()
+    let mut exits = Vec::with_capacity(rows.len());
+    for row in rows {
+        for shard in writers(store, &row, tail, own)? {
+            exits.push(carry_out(
+                &ctx,
+                shard,
+                WalkResumeV1::Writing(at),
+                &row,
+                None,
+            )?);
+        }
+    }
+    Ok(exits)
 }
 
-/// The shard that holds every element `row`'s write changes: this one when it changes none of
+/// The shards that hold the elements `row`'s write changes: this one when it changes none of
 /// another's. An inserted edge counts as its home copy's shard, which pins the mirror for the
-/// other (ADR 0161).
-fn writer(
+/// other (ADR 0161). Each of them takes the whole row and writes its own elements of it.
+///
+/// A row that writes several shards cannot insert a vertex, which every one of them would
+/// insert, nor write an element it inserted, which only one of them binds.
+fn writers(
     store: &GraphStore,
     row: &PlanRow,
     tail: &[PlanOp],
     own: ShardId,
-) -> Result<ShardId, PlanQueryError> {
-    let mut writer = None;
-    let mut writes = |shard: ShardId| match writer {
-        Some(earlier) if earlier != shard => Err(PlanQueryError::UnsupportedOp(
-            "a row of a write across shards writes elements of more than one shard",
-        )),
-        _ => {
-            writer = Some(shard);
-            Ok(())
-        }
-    };
+) -> Result<BTreeSet<ShardId>, PlanQueryError> {
+    let mut writers = BTreeSet::new();
+    let mut inserted = BTreeSet::new();
+    let mut writes_inserted = false;
+    let mut inserts_vertex = false;
+    let mut target =
+        |variable: &str, inserted: &BTreeSet<&str>, writers: &mut BTreeSet<ShardId>| {
+            if inserted.contains(variable) {
+                writes_inserted = true;
+            } else if let Some(shard) = shard_of(row.get(variable), own)? {
+                writers.insert(shard);
+            }
+            Ok::<(), PlanQueryError>(())
+        };
     for op in tail {
         match op {
+            PlanOp::InsertVertex { variable, .. } => {
+                inserts_vertex = true;
+                writers.insert(own);
+                if let Some(variable) = variable {
+                    inserted.insert(variable.as_ref());
+                }
+            }
             PlanOp::InsertEdge {
+                variable,
                 src,
                 dst,
                 direction,
                 ..
             } => {
+                if let Some(variable) = variable {
+                    inserted.insert(variable.as_ref());
+                }
                 let (Some(src), Some(dst)) = (
                     vertex_of(store, row.get(src.as_ref()), own),
                     vertex_of(store, row.get(dst.as_ref()), own),
@@ -87,38 +111,45 @@ fn writer(
                     EdgeDirection::Undirected => src.max(dst),
                     _ => src,
                 };
-                writes(home.shard_id)?;
+                writers.insert(home.shard_id);
             }
             PlanOp::SetProperties { items } => {
                 for item in items {
                     let (SetPlanItem::Property { variable, .. }
                     | SetPlanItem::AllProperties { variable, .. }
                     | SetPlanItem::Label { variable, .. }) = item;
-                    if let Some(shard) = shard_of(row.get(variable.as_ref()), own)? {
-                        writes(shard)?;
-                    }
+                    target(variable.as_ref(), &inserted, &mut writers)?;
                 }
             }
             PlanOp::RemoveProperties { items } => {
                 for item in items {
                     let (RemovePlanItem::Property { variable, .. }
                     | RemovePlanItem::Label { variable, .. }) = item;
-                    if let Some(shard) = shard_of(row.get(variable.as_ref()), own)? {
-                        writes(shard)?;
-                    }
+                    target(variable.as_ref(), &inserted, &mut writers)?;
                 }
             }
             PlanOp::DeleteVertex { variable }
             | PlanOp::DetachDeleteVertex { variable }
             | PlanOp::DeleteEdge { variable } => {
-                if let Some(shard) = shard_of(row.get(variable.as_ref()), own)? {
-                    writes(shard)?;
-                }
+                target(variable.as_ref(), &inserted, &mut writers)?;
             }
             _ => {}
         }
     }
-    Ok(writer.unwrap_or(own))
+    if writers.len() > 1 && inserts_vertex {
+        return Err(PlanQueryError::UnsupportedOp(
+            "a row of a write across shards that writes several shards cannot insert a vertex",
+        ));
+    }
+    if writers.len() > 1 && writes_inserted {
+        return Err(PlanQueryError::UnsupportedOp(
+            "a row of a write across shards that writes several shards cannot write an element it inserted",
+        ));
+    }
+    if writers.is_empty() {
+        writers.insert(own);
+    }
+    Ok(writers)
 }
 
 /// The shard of the element `binding` names: `None` when it names none.
