@@ -106,8 +106,11 @@ async fn walk_in(
         ops.first()
             .ok_or(PlanQueryError::UnsupportedOp("walk resumes past the plan"))
     };
+    // ADR 0172: rows every shard yields alike meet each shard's own vertices there, so a join
+    // of them hands none on.
+    let alike = matches!(from.entry, WalkEntry::StartAlike);
     match from.entry {
-        WalkEntry::Start => {}
+        WalkEntry::Start | WalkEntry::StartAlike => {}
         WalkEntry::Within {
             resume,
             origins,
@@ -196,12 +199,19 @@ async fn walk_in(
             rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
             let joins = Joins::of(op);
             let deepest = joins.levels.len().saturating_sub(1);
+            let mut spread = Spread::ToOthers;
             if let Some((left, _)) = joins.levels.last().copied() {
+                if alike
+                    && gleaph_gql_integration::write_walk::reads_no_graph(&ops[..at])
+                    && gleaph_gql_integration::write_walk::reads_no_graph(left)
+                {
+                    spread = Spread::Never;
+                }
                 rows = execute_ops_from(ctx, left, rows).await?;
             }
             let resume_at = op_index(from.base + at)?;
             rows = joins
-                .meet(ctx, (own, resume_at), deepest, rows, &mut exits)
+                .meet(ctx, (own, resume_at), (deepest, spread), rows, &mut exits)
                 .await?;
             rows = joins
                 .finish(ctx, (own, resume_at), deepest, rows, &mut exits)
@@ -322,7 +332,7 @@ impl<'a> Joins<'a> {
         &self,
         ctx: &ExecuteCtx<'_>,
         (own, op): (ShardId, u32),
-        depth: usize,
+        (depth, spread): (usize, Spread),
         rows: Vec<PlanRow>,
         exits: &mut Vec<WalkExit>,
     ) -> Result<Vec<PlanRow>, PlanQueryError> {
@@ -340,7 +350,9 @@ impl<'a> Joins<'a> {
                 Meeting::Here => here.push(row),
                 Meeting::There(exit) => exits.push(exit),
                 Meeting::Everywhere(exit) => {
-                    exits.push(exit);
+                    if spread == Spread::ToOthers {
+                        exits.push(exit);
+                    }
                     here.push(row);
                 }
             }
@@ -362,7 +374,9 @@ impl<'a> Joins<'a> {
             if let Some((left, _)) = self.levels.get(level).copied() {
                 rows = execute_ops_from(ctx, left.get(1..).unwrap_or_default(), rows).await?;
             }
-            rows = self.meet(ctx, at, level, rows, exits).await?;
+            rows = self
+                .meet(ctx, at, (level, Spread::ToOthers), rows, exits)
+                .await?;
         }
         Ok(rows)
     }
@@ -371,6 +385,15 @@ impl<'a> Joins<'a> {
 /// Whether the walk may hand a read's rows to other shards for its joins to meet them.
 pub(crate) fn meets_other_shards(ops: &[PlanOp]) -> bool {
     ops.iter().any(|op| join_arms(op).is_some())
+}
+
+/// Whether rows that bind no scanned variable go to the other shards too.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spread {
+    /// Each shard yields its own rows: the others meet them there.
+    ToOthers,
+    /// Every shard yields the same rows: each meets them here only.
+    Never,
 }
 
 /// Where a row of a join's left arm meets the vertices its right arm scans.

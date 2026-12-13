@@ -28,7 +28,8 @@ once.
 - A vertex of an older shard that comes to match between the probe and the write (a `SET` of its
   key) is not seen, and the latest shard may create the pattern too. A shard added between the
   two is not the latest the probe saw.
-- An edge `MERGE` between bound vertices runs on the edge's home shard instead (ADR 0171); any
-  other `MERGE` whose pattern is an edge or a path, or a vertex `MERGE` after a read prefix that
+- An edge `MERGE` between bound vertices runs on the edge's home shard instead (ADR 0171), and
+  one that creates its far end creates it with the near end (ADR 0172); any other `MERGE` whose
+  pattern is a path, or a vertex `MERGE` after a read prefix that
   reads the graph, is still refused on several shards.
 - A retry dispatches the shares its envelope saved instead of probing again.

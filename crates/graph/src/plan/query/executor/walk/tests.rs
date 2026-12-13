@@ -1011,13 +1011,40 @@ fn write_across_as(
     }
     let mut writes: BTreeMap<u32, Vec<gleaph_graph_kernel::walk_wire::WalkRowV1>> = BTreeMap::new();
     let mut rounds = 0;
-    while let Some(exit) = pending.pop() {
-        if let WalkResumeV1::Writing(_) = exit.rows.resume {
-            writes
-                .entry(exit.shard_id.raw())
-                .or_default()
-                .extend(exit.rows.rows);
-            continue;
+    // What the Router does with an optional pattern's rows (ADR 0167): pads wait until every walk
+    // has ended, and go on only when no shard matched them.
+    let mut pads: Vec<WalkExitV1> = Vec::new();
+    let mut matched: BTreeSet<Vec<u8>> = BTreeSet::new();
+    loop {
+        if pending.is_empty() {
+            pending = unmatched(std::mem::take(&mut pads), &matched);
+            matched.clear();
+        }
+        let Some(exit) = pending.pop() else {
+            break;
+        };
+        match exit.rows.resume {
+            WalkResumeV1::Writing(_) => {
+                writes
+                    .entry(exit.shard_id.raw())
+                    .or_default()
+                    .extend(exit.rows.rows);
+                continue;
+            }
+            WalkResumeV1::Padding(_) => {
+                pads.push(exit);
+                continue;
+            }
+            WalkResumeV1::Matched(_) => {
+                matched.extend(
+                    exit.rows
+                        .rows
+                        .into_iter()
+                        .filter_map(|row| row.optional_origin),
+                );
+                continue;
+            }
+            _ => {}
         }
         // What the Router makes of spread rows: joining rows for the other shard.
         let exit = match exit.rows.resume {
@@ -1486,4 +1513,99 @@ fn an_edge_merge_whose_row_writes_another_shard_too_is_refused_before_anything_i
     assert!(error.contains("home shard"), "{error}");
     assert!(known_by_ann(&home, &away).is_empty());
     assert_eq!(age_of(&away, "bob"), 5);
+}
+
+/// The ages of the people `ann` reaches by `KNOWS` who are called `name`, read across both shards.
+fn ages_known_by_ann(home: &Shard, away: &Shard, name: &'static str) -> Vec<i64> {
+    let query: &'static str = match name {
+        "bob" => {
+            "MATCH (a)-[e:KNOWS]->(b) WHERE a.name = 'ann' AND b.name = 'bob' RETURN b.age AS age"
+        }
+        "cat" => {
+            "MATCH (a)-[e:KNOWS]->(b) WHERE a.name = 'ann' AND b.name = 'cat' RETURN b.age AS age"
+        }
+        _ => "MATCH (a)-[e:KNOWS]->(b) WHERE a.name = 'ann' AND b.name = 'dan' RETURN b.age AS age",
+    };
+    let mut ages: Vec<i64> = follow(home, away, query)
+        .iter()
+        .map(|row| match row.get("age") {
+            Some(Value::Int64(age)) => *age,
+            other => panic!("expected an age, got {other:?}"),
+        })
+        .collect();
+    ages.sort_unstable();
+    ages
+}
+
+/// `ann` (30) at home knows `bob` (5) away by a `KNOWS` edge.
+fn new_end_fixture() -> (Shard, Shard) {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    write_across_as(
+        &home,
+        &away,
+        "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' INSERT (a)-[:KNOWS]->(b)",
+        40,
+    )
+    .expect("knows");
+    deliver_mirrors(&home, &away, 0, 40);
+    (home, away)
+}
+
+#[test]
+fn a_merge_whose_far_end_matched_on_another_shard_creates_nothing() {
+    let (home, away) = new_end_fixture();
+    write_across_as(
+        &home,
+        &away,
+        "MATCH (a) WHERE a.name = 'ann' \
+         MERGE (a)-[r:KNOWS]->(b:Person {name: 'bob'}) ON CREATE SET b.age = 1 ON MATCH SET b.age = 6",
+        41,
+    )
+    .expect("merge matches away");
+    assert_eq!(ages_known_by_ann(&home, &away, "bob"), vec![6]);
+    assert_eq!(ages_named(&home, "bob"), Vec::<i64>::new());
+}
+
+#[test]
+fn a_merge_no_shard_matched_creates_its_far_end_with_the_near_end_once() {
+    let (home, away) = new_end_fixture();
+    let query = "MATCH (a) WHERE a.name = 'ann' \
+                 MERGE (a)-[r:KNOWS]->(b:Person {name: 'cat'}) ON CREATE SET b.age = 1 ON MATCH SET b.age = 2";
+    write_across_as(&home, &away, query, 51).expect("merge creates");
+    assert_eq!(ages_named(&home, "cat"), vec![1], "created beside ann");
+    assert_eq!(ages_named(&away, "cat"), Vec::<i64>::new());
+    write_across_as(&home, &away, query, 52).expect("merge matches");
+    assert_eq!(ages_known_by_ann(&home, &away, "cat"), vec![2]);
+}
+
+#[test]
+fn merged_rows_with_a_repeated_far_end_create_it_once() {
+    let (home, away) = new_end_fixture();
+    write_across_as(
+        &home,
+        &away,
+        "FOR name IN ['dan', 'dan'] MATCH (a) WHERE a.name = 'ann' \
+         MERGE (a)-[r:KNOWS]->(b:Person {name: name}) ON CREATE SET b.age = 1 ON MATCH SET b.age = b.age + 10",
+        61,
+    )
+    .expect("merge");
+    assert_eq!(ages_known_by_ann(&home, &away, "dan"), vec![11]);
+}
+
+#[test]
+fn rows_every_shard_yields_alike_meet_each_shards_vertices_once() {
+    let (home, away) = new_end_fixture();
+    let mut names: Vec<String> = follow(
+        &home,
+        &away,
+        "FOR name IN ['dan', 'eve'] MATCH (a) WHERE a.age > 1 RETURN name AS n, a.name AS an",
+    )
+    .iter()
+    .map(|row| format!("{}-{}", text(row, "n"), text(row, "an")))
+    .collect();
+    names.sort();
+    assert_eq!(names, ["dan-ann", "dan-bob", "eve-ann", "eve-bob"]);
 }

@@ -579,6 +579,29 @@ impl<'a> MutationRowReader<'a> {
         .await
     }
 
+    /// The rows `matcher` binds from the row among this shard's own elements: a pattern that
+    /// reaches another shard's vertex is left there, as a walk that already read the other
+    /// shards found no match of it there (ADR 0172).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] when the matcher fails.
+    pub(crate) async fn matches_here(
+        &self,
+        matcher: &[PlanOp],
+        execution: GqlExecutionContext,
+    ) -> Result<Vec<PlanRow>, PlanQueryError> {
+        Ok(execute_plan_query_bindings_with_outcome(
+            self.evaluator.store,
+            SeededPlan::plain(matcher, vec![self.row.clone()]).walking(matcher),
+            self.evaluator.parameters,
+            None,
+            execution,
+        )
+        .await?
+        .rows)
+    }
+
     /// The value of `expr` for the row.
     ///
     /// # Errors
