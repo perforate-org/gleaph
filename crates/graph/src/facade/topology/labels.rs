@@ -5,7 +5,7 @@
 use core::ops::ControlFlow;
 
 use gleaph_graph_kernel::entry::{VertexId, VertexLabelId};
-use lara_next::NodeLabel;
+use lara_graph::NodeLabel;
 
 use super::{TopologyError, node, vertex_of, with_graph, with_graph_mut};
 

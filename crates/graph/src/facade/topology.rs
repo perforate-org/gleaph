@@ -1,5 +1,5 @@
 //! The Graph shard's topology: its vertices, edges, their labels and inline values, held by one
-//! lara-next store. This module is the one owner of that store's state and the only code that
+//! lara-graph store. This module is the one owner of that store's state and the only code that
 //! names it (ADR 0160): the rest of the crate speaks Gleaph's vocabulary
 //! (`VertexId`, `TaggedEdgeLabelId`, `EdgeSlotIndex`, `EdgeOrientation`) and this module
 //! translates.
@@ -8,7 +8,7 @@
 //! - A tagged label is a bucket: `0x8000 | l` on the forward side is `l` outgoing, on the reverse
 //!   side `l` incoming; an undirected `l` is `l` undirected on either side (Decision 3).
 //! - An edge is named by its owner, its bucket, its other end and its rank: its place among the
-//!   bucket's edges to that other end, ordered by value (lara-next keeps no positions). Both
+//!   bucket's edges to that other end, ordered by value (lara-graph keeps no positions). Both
 //!   halves of an edge have the same rank. Adding, removing or rewriting one edge shifts the
 //!   ranks of its parallel edges alone, and the change that does so reports every shift
 //!   ([`change::SlotMoves`]).
@@ -32,7 +32,7 @@ use gleaph_graph_kernel::entry::{
     Edge, EdgeInlinePropertyBytes, EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId,
     VertexRef,
 };
-use lara_next::{Direction, Graph, Label, NodeId};
+use lara_graph::{Direction, Graph, Label, NodeId};
 
 use super::stable::memory::{self, Memory};
 

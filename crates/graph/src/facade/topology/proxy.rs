@@ -2,7 +2,7 @@
 //! edge keeps both of its halves, each on its own shard, and the store's rule that every edge
 //! has two halves holds inside every shard.
 //!
-//! A proxy is an ordinary lara-next node. It carries no labels and no columns, and no edge joins
+//! A proxy is an ordinary lara-graph node. It carries no labels and no columns, and no edge joins
 //! two proxies. Two maps say what it stands for: `PROXY_NODES` from the remote vertex to its
 //! proxy, so a shard holds at most one proxy for each remote vertex, and `PROXY_TARGETS` back
 //! from the proxy to the remote vertex. A node with no entry in `PROXY_TARGETS` is a local
@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use gleaph_graph_kernel::entry::{RemoteVertexId, VertexId, VertexRef};
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use ic_stable_structures::StableBTreeMap;
-use lara_next::{Direction, NodeId};
+use lara_graph::{Direction, NodeId};
 
 use super::{Bucket, TopologyError, node, parallel, vertex, vertex_of, with_graph};
 use crate::facade::stable::memory::{self, Memory};

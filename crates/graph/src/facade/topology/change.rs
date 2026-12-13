@@ -7,7 +7,7 @@
 //! indexes (ADR 0160). A vertex delete starts here and finishes in the work list's detach steps.
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId, VertexRef};
-use lara_next::{Direction, Progress};
+use lara_graph::{Direction, Progress};
 
 use super::parallel::Group;
 use super::{
