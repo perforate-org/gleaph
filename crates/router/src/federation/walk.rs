@@ -742,7 +742,11 @@ mod tests {
             .expect("sort");
         let settled = candidates.settle(&ops).expect("settle");
         assert_eq!(settled.len(), 1, "{settled:?}");
-        assert_eq!(settled[0].shard_id, ShardId::new(0), "where the cheapest is");
+        assert_eq!(
+            settled[0].shard_id,
+            ShardId::new(0),
+            "where the cheapest is"
+        );
         assert_eq!(settled[0].rows.resume, WalkResumeV1::Grouping(0));
         assert_eq!(settled[0].rows.rows.len(), 2);
         assert!(
