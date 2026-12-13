@@ -25,6 +25,6 @@ other shards carried in the row, as the prefix read them.
   writes several shards and inserts a vertex (each would insert it) or writes an element it
   inserted (only one binds it). An edge whose label constrains its ends needs the labels the other
   end carried.
-- A write whose tail matches a pattern of its own (`MERGE`), calls a procedure or uses another
-  graph does not walk and stays on its anchors' shards.
+- A write whose tail matches a pattern of its own (`MERGE`, ADR 0170), calls a procedure or uses
+  another graph does not walk and stays on its anchors' shards.
 - A retry dispatches the rows its envelope saved instead of walking again.

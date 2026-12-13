@@ -1,5 +1,7 @@
 //! Parse, plan, and execute GQL against [`GraphStore`] (library / unit tests; RBAC on router).
 
+mod merge_across;
+
 use crate::facade::{CanonicalSegmentGuard, GraphStore};
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::index::lookup::PropertyIndexLookup;
@@ -418,6 +420,67 @@ async fn read_before_write(
         search_chain_receipt: None,
         next_page: None,
         walk_exits,
+    })
+}
+
+/// Ask whether a vertex `MERGE`'s pattern matches each of the write's read-prefix rows here, and
+/// write nothing (ADR 0170): one row per read-prefix row, in order, whose
+/// [`gleaph_graph_kernel::walk_wire::MERGE_PROBE_MATCHED`] says whether it matched.
+async fn merge_probe(
+    run: WirePlanRun<'_>,
+    plans: &[leaph_gql_planner::PhysicalPlan],
+) -> Result<TransactionBlockRun, GqlRunError> {
+    let WirePlanRun {
+        store,
+        parameters,
+        index,
+        execution,
+        seeds,
+        mutation_id,
+        ..
+    } = run;
+    let [plan] = plans else {
+        return Err(GqlRunError::Plan(
+            "a MERGE across shards is a write of one plan".into(),
+        ));
+    };
+    let tail = plan
+        .ops()
+        .get(read_prefix_len(plan.ops())..)
+        .unwrap_or_default();
+    let matcher = merge_across::matcher(tail)
+        .filter(|_| gleaph_gql_integration::write_walk::merges_across(plan.ops()))
+        .filter(|_| seeds.is_none() && mutation_id.is_none())
+        .ok_or_else(|| {
+            GqlRunError::Plan(
+                "only a vertex MERGE after a read prefix that reads no graph is probed, unseeded"
+                    .into(),
+            )
+        })?;
+    let rows = merge_across::rows_or_one(
+        read_phase_seed_rows(store, plan, parameters, index, &execution, None, false).await?,
+    );
+    let matched = merge_across::probe(store, parameters, &execution, matcher, &rows).await?;
+    let rows: Vec<_> = matched
+        .into_iter()
+        .map(|matched| {
+            PlanQueryRow::single(
+                gleaph_graph_kernel::walk_wire::MERGE_PROBE_MATCHED.to_owned(),
+                PlanBinding::Value(Value::Bool(matched)),
+            )
+        })
+        .collect();
+    Ok(TransactionBlockRun {
+        last_query_rows: PlanQueryResult::default(),
+        last_read_row_count: rows.len(),
+        last_read_plan_rows: rows,
+        label_stats_delta: LabelStatsDelta::default(),
+        emitted_delta_first_seq: None,
+        emitted_delta_last_seq: None,
+        hot_forward_vertices: Vec::new(),
+        search_chain_receipt: None,
+        next_page: None,
+        walk_exits: Vec::new(),
     })
 }
 
@@ -1173,6 +1236,8 @@ fn seed_initial_rows(
         }
         // Walked rows are the write's own seeds, read with its plan (`walked_seed_rows`).
         SeedBindingsWire::Walked(_) => return Ok((Vec::new(), true)),
+        // A MERGE share marks the rows the write's own read prefix yields.
+        SeedBindingsWire::Merging(_) => return Ok((Vec::new(), false)),
     };
     let mut all_rows = Vec::new();
     for entry in &relation.entries {
@@ -1469,6 +1534,8 @@ pub enum WireWalk {
     /// Walk a write's read prefix, from its start or from these rows, and write nothing: rows
     /// that finish the prefix leave for the shard that writes them (ADR 0168).
     BeforeWrite(Option<gleaph_graph_kernel::walk_wire::WalkRowsV1>),
+    /// Ask which read-prefix rows of a vertex `MERGE` match here, and write nothing (ADR 0170).
+    MergeProbe,
 }
 
 async fn run_wire_plans_inner(
@@ -1487,22 +1554,41 @@ async fn run_wire_plans_inner(
         mutation_id,
         mut walk,
     } = run;
-    if let Some(WireWalk::BeforeWrite(resume)) = walk.take() {
-        return read_before_write(
-            WirePlanRun {
-                store,
-                parameters,
-                mode,
-                index,
-                execution,
-                seeds,
-                mutation_id,
-                walk: None,
-            },
-            plans,
-            resume,
-        )
-        .await;
+    match walk.take() {
+        Some(WireWalk::BeforeWrite(resume)) => {
+            return read_before_write(
+                WirePlanRun {
+                    store,
+                    parameters,
+                    mode,
+                    index,
+                    execution,
+                    seeds,
+                    mutation_id,
+                    walk: None,
+                },
+                plans,
+                resume,
+            )
+            .await;
+        }
+        Some(WireWalk::MergeProbe) => {
+            return merge_probe(
+                WirePlanRun {
+                    store,
+                    parameters,
+                    mode,
+                    index,
+                    execution,
+                    seeds,
+                    mutation_id,
+                    walk: None,
+                },
+                plans,
+            )
+            .await;
+        }
+        other => walk = other,
     }
     crate::plan_wire_guard::validate_wire_plan_execution(
         match mode {
@@ -1526,7 +1612,26 @@ async fn run_wire_plans_inner(
 
     let mutation_target = match &seeds {
         Some(SeedBindingsWire::MutationTarget(target)) => Some(target),
-        Some(SeedBindingsWire::Relation(_) | SeedBindingsWire::Walked(_)) | None => None,
+        Some(
+            SeedBindingsWire::Relation(_)
+            | SeedBindingsWire::Walked(_)
+            | SeedBindingsWire::Merging(_),
+        )
+        | None => None,
+    };
+    // ADR 0170: which rows of a vertex MERGE across shards other shards matched.
+    let merging = match &seeds {
+        Some(SeedBindingsWire::Merging(share)) => {
+            if !matches!(plans, [plan] if gleaph_gql_integration::write_walk::merges_across(plan.ops()))
+            {
+                return Err(GqlRunError::Plan(
+                    "a MERGE share seeds a vertex MERGE after a read prefix that reads no graph"
+                        .into(),
+                ));
+            }
+            Some(share)
+        }
+        _ => None,
     };
     // ADR 0168: rows other shards' walks of the read prefix finished, to write here.
     let mut walked = match &seeds {
@@ -1611,6 +1716,21 @@ async fn run_wire_plans_inner(
                 )
                 .await?
             };
+            // ADR 0170: every read-prefix row says whether another shard matched it, and the
+            // MERGE creates only the rows none did.
+            let merging_tail = merging.map(|share| {
+                let mut rows = merge_across::rows_or_one(mutation_seed_rows.take());
+                merge_across::mark(&mut rows, share);
+                mutation_seed_rows = Some(rows);
+                merge_across::skipping_creation_elsewhere(
+                    plan.ops()
+                        .get(read_prefix_len(plan.ops())..)
+                        .unwrap_or_default(),
+                )
+            });
+            let mutation_ops = merging_tail
+                .as_deref()
+                .unwrap_or_else(|| &plan.ops()[read_prefix_len(plan.ops())..]);
             let target_row_count = if let Some(target) = mutation_target {
                 let rows = mutation_seed_rows.as_mut().ok_or_else(|| {
                     GqlRunError::Plan("mutation_target requires a read prefix".into())
@@ -1651,7 +1771,7 @@ async fn run_wire_plans_inner(
                         parameters,
                         execution.clone(),
                         CanonicalMutationSegment {
-                            mutation_ops: &plan.ops()[read_prefix_len(plan.ops())..],
+                            mutation_ops,
                             seed_rows: &[],
                             executed: CanonicalWriteCursors {
                                 mutation_id,
@@ -1673,7 +1793,7 @@ async fn run_wire_plans_inner(
                         parameters,
                         execution.clone(),
                         CanonicalMutationSegment {
-                            mutation_ops: &plan.ops()[read_prefix_len(plan.ops())..],
+                            mutation_ops,
                             seed_rows: &rows,
                             executed: CanonicalWriteCursors {
                                 mutation_id,

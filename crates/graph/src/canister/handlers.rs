@@ -1769,6 +1769,18 @@ async fn execute_plan_impl(
         {
             Some(crate::gql_run::WireWalk::BeforeWrite(rows))
         }
+        // ADR 0170: which read-prefix rows of a vertex MERGE match here, with nothing written.
+        None if args.walk_purpose
+            == Some(gleaph_graph_kernel::walk_wire::WalkPurposeV1::MergeProbe) =>
+        {
+            Some(crate::gql_run::WireWalk::MergeProbe)
+        }
+        Some(_)
+            if args.walk_purpose
+                == Some(gleaph_graph_kernel::walk_wire::WalkPurposeV1::MergeProbe) =>
+        {
+            return Err("a MERGE probe resumes no walk".into());
+        }
         Some(rows) => Some(crate::gql_run::WireWalk::Resume(rows)),
         None if args.mode == GqlExecutionMode::Query
             && page.is_none()

@@ -8,12 +8,13 @@
 //! Layout, every integer an unsigned LEB128 varint:
 //!
 //! ```text
-//! seeds   = flags:u8 [entries] [rows] | 8 target | 16 walked
-//!           flags: 1 entries, 2 rows, 4 complete_prefix_rows, 8 target, 16 walked
+//! seeds   = flags:u8 [entries] [rows] | 8 target | 16 walked | 32 merging
+//!           flags: 1 entries, 2 rows, 4 complete_prefix_rows, 8 target, 16 walked, 32 merging
 //! entries = count { str count{vertex} count{owner label slot} }
 //! rows    = count { count{binding} count{str f64-le} }
 //! target  = binding
 //! walked  = the walk rows' Candid bytes, to the end of the blob
+//! merging = 0 (matches only) | 1 count{row}, rows strictly ascending (creates unless)
 //! binding = str vertex count{label}
 //! str     = len utf-8
 //! ```
@@ -24,8 +25,8 @@
 //! the blob must end with the last section.
 
 use crate::plan_exec::{
-    LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRelationWire,
-    SeedRowWire, SeedVertexBinding,
+    LocalEdgePosting, MergeShareV1, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding,
+    SeedRelationWire, SeedRowWire, SeedVertexBinding,
 };
 
 const ENTRIES: u8 = 1;
@@ -33,6 +34,7 @@ const ROWS: u8 = 2;
 const COMPLETE_PREFIX_ROWS: u8 = 4;
 const TARGET: u8 = 8;
 const WALKED: u8 = 16;
+const MERGING: u8 = 32;
 
 /// The `seed_bindings_blob` bytes of `seeds`.
 #[must_use]
@@ -47,6 +49,19 @@ pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
         SeedBindingsWire::Walked(rows) => {
             out.push(WALKED);
             out.extend_from_slice(rows);
+        }
+        SeedBindingsWire::Merging(share) => {
+            out.push(MERGING);
+            match share {
+                MergeShareV1::MatchesOnly => out.push(0),
+                MergeShareV1::CreatesUnless(rows) => {
+                    out.push(1);
+                    put_len(&mut out, rows.len());
+                    for &row in rows {
+                        put_varint(&mut out, row.into());
+                    }
+                }
+            }
         }
     }
     out
@@ -151,6 +166,19 @@ impl Reader<'_> {
             let rows = self.bytes.get(self.at..).unwrap_or_default().to_vec();
             self.at = self.bytes.len();
             return Ok(SeedBindingsWire::Walked(rows));
+        }
+        if flags == MERGING {
+            return Ok(SeedBindingsWire::Merging(match self.byte()? {
+                0 => MergeShareV1::MatchesOnly,
+                1 => {
+                    let rows = self.list(Reader::u32)?;
+                    if !rows.iter().zip(rows.iter().skip(1)).all(|(a, b)| a < b) {
+                        return Err("seed bindings: merge rows not strictly ascending");
+                    }
+                    MergeShareV1::CreatesUnless(rows)
+                }
+                _ => return Err("seed bindings: unknown merge share"),
+            }));
         }
         if flags & !(ENTRIES | ROWS | COMPLETE_PREFIX_ROWS) != 0 {
             return Err("seed bindings: unknown flags, or a target mixed with a relation");
@@ -330,7 +358,18 @@ mod tests {
             complete_prefix_rows: false,
         });
         let walked = SeedBindingsWire::Walked(vec![1, 2, 3]);
-        for seeds in [sample(), target(), empty, walked] {
+        let matches_only = SeedBindingsWire::Merging(MergeShareV1::MatchesOnly);
+        let creates = SeedBindingsWire::Merging(MergeShareV1::CreatesUnless(vec![0, 2, 300]));
+        let creates_all = SeedBindingsWire::Merging(MergeShareV1::CreatesUnless(Vec::new()));
+        for seeds in [
+            sample(),
+            target(),
+            empty,
+            walked,
+            matches_only,
+            creates,
+            creates_all,
+        ] {
             let bytes = encode_seed_bindings(&seeds);
             assert_eq!(decode_seed_bindings(&bytes), Ok(seeds));
         }
@@ -357,8 +396,8 @@ mod tests {
 
     #[test]
     fn malformed_fields_are_rejected() {
-        let cases: [&[u8]; 10] = [
-            &[0x20],                                         // unknown flag
+        let cases: [&[u8]; 13] = [
+            &[0x40],                                         // unknown flag
             &[WALKED | ROWS, 0],                             // walked rows mixed with a relation
             &[TARGET | ENTRIES, 1, 0, 0, 0, 1, b'v', 0, 0],  // target mixed with a relation
             &[TARGET | COMPLETE_PREFIX_ROWS, 1, b'v', 0, 0], // target marked complete
@@ -368,6 +407,9 @@ mod tests {
             &[TARGET, 0, 0, 1, 0x80, 0x80, 0x04],            // label past u16
             &[TARGET, 0, 0x80, 0x00, 0],                     // overlong varint
             &[ROWS, 0xff, 0xff, 0xff, 0x0f],                 // count past the end
+            &[MERGING, 2],                                   // unknown merge share
+            &[MERGING, 1, 2, 3, 3],                          // merge rows repeated
+            &[MERGING | ROWS, 0],                            // merge mixed with a relation
         ];
         for bytes in cases {
             assert!(decode_seed_bindings(bytes).is_err(), "{bytes:?}");

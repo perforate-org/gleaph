@@ -4869,15 +4869,20 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // ADR 0029: a completely-new INSERT-only write has no index anchor and
     // no existing-state reads, so it is placed on the graph's latest shard rather than rejected.
     let pure_insert_write = has_dml && plans.iter().all(PhysicalPlan::is_pure_insert);
-    // ADR 0151: a shard runs `MERGE` against its own store only, so on a federated graph each
-    // shard would miss the matches on the others and create the pattern again.
-    if shards.len() > 1
-        && plans.iter().any(|plan| {
-            crate::plan_subplans::any_op(plan.ops(), &|op| matches!(op, PlanOp::Merge { .. }))
-        })
-    {
+    // ADR 0170: a shard runs `MERGE` against its own store only, so on a federated graph the
+    // Router asks every shard for its matches first. Other shapes of MERGE would miss the matches
+    // on the other shards and create the pattern again.
+    let merges = plans.iter().any(|plan| {
+        crate::plan_subplans::any_op(plan.ops(), &|op| matches!(op, PlanOp::Merge { .. }))
+    });
+    let merges_across = merges
+        && shards.len() > 1
+        && matches!(plans, [plan] if gleaph_gql_integration::write_walk::merges_across(plan.ops()));
+    if merges && shards.len() > 1 && !merges_across {
         return Err(RouterError::NotImplemented(
-            "MERGE on a graph with more than one shard is not supported yet (ADR 0151)".into(),
+            "MERGE on a graph with more than one shard runs only for one vertex pattern after \
+             FOR, LET or FILTER (ADR 0170)"
+                .into(),
         ));
     }
     if mode == GqlExecutionMode::Query && !has_dml {
@@ -5282,18 +5287,21 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     }
                 }
             }
-            None if pure_insert_write => match crate::federation::latest_shard_routing(&shards) {
-                Ok(routings) => routings,
-                Err(err) => {
-                    release_routing_if_owner(
-                        store,
-                        graph_id,
-                        client_mutation_key,
-                        mutation_reservation,
-                    )?;
-                    return Err(err);
+            // ADR 0170: a vertex MERGE's dispatches come from its probe below.
+            None if pure_insert_write || merges_across => {
+                match crate::federation::latest_shard_routing(&shards) {
+                    Ok(routings) => routings,
+                    Err(err) => {
+                        release_routing_if_owner(
+                            store,
+                            graph_id,
+                            client_mutation_key,
+                            mutation_reservation,
+                        )?;
+                        return Err(err);
+                    }
                 }
-            },
+            }
             None => match policy.resolve_without_anchor(&shards) {
                 Ok(routings) => routings,
                 Err(err) => {
@@ -5312,22 +5320,26 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
 
     _instr_logger.mark("routing");
     // ADR 0168: a write whose read prefix may walk to other shards walks it first, with nothing
-    // written, then writes each shard's rows there. A retry keeps the rows its envelope saved.
-    if walks_before_write {
-        let walked = walk_write_prefix(
-            WritePrefixWalk {
-                store,
-                graph_id,
-                caller,
-                plans,
-                plan_blob: &dispatch_plan_blob,
-                params,
-                resolved: (&resolved_labels, &resolved_properties),
-                merge_mode: &merge_mode,
-            },
-            dispatches,
-        )
-        .await;
+    // written, then writes each shard's rows there. ADR 0170: a vertex MERGE asks every shard for
+    // its matches first, then writes where it matched and creates on the latest shard. A retry
+    // keeps the dispatches its envelope saved.
+    let merges_across = merges_across && fresh_dispatch;
+    if walks_before_write || merges_across {
+        let walk = WritePrefixWalk {
+            store,
+            graph_id,
+            caller,
+            plans,
+            plan_blob: &dispatch_plan_blob,
+            params,
+            resolved: (&resolved_labels, &resolved_properties),
+            merge_mode: &merge_mode,
+        };
+        let walked = if merges_across {
+            merge_across_dispatches(walk).await
+        } else {
+            walk_write_prefix(walk, dispatches).await
+        };
         dispatches = match walked {
             Ok(dispatches) => dispatches,
             Err(err) => {
@@ -5698,31 +5710,16 @@ async fn walk_write_prefix(
         return Ok(dispatches);
     }
     let element_id_encoding_key = store.graph_element_id_encoding_key(graph_id)?.0;
-    let other_live_shards = u32::try_from(live.saturating_sub(1)).ok();
-    let build_args = |dispatch: &ShardDispatch| gleaph_graph_kernel::plan_exec::ExecutePlanArgs {
-        target_shard_id: dispatch.shard_id,
-        element_id_encoding_key,
-        mutation_id: None,
+    let read = ReadBeforeWrite {
         caller,
-        plan_blob: plan_blob.to_vec(),
-        params_blob: params.to_vec(),
-        mode: GqlExecutionMode::Query,
-        seed_bindings_blob: dispatch.seed_bindings_blob.clone(),
-        resolved_labels: Some(resolved_labels.clone()),
-        resolved_properties: Some(resolved_properties.clone()),
-        indexed_properties: None,
-        unique_claims: None,
-        constrained_properties: None,
-        local_unique_claims: None,
-        local_constrained_properties: None,
-        indexed_embeddings: None,
-        resolved_search_blob: None,
-        vertex_columns_blob: None,
-        page: None,
-        walk_resume_blob: None,
-        other_live_shards,
-        walk_purpose: Some(gleaph_graph_kernel::walk_wire::WalkPurposeV1::ReadBeforeWrite),
+        plan_blob,
+        params,
+        resolved: (resolved_labels, resolved_properties),
+        element_id_encoding_key,
+        other_live_shards: u32::try_from(live.saturating_sub(1)).ok(),
+        purpose: gleaph_graph_kernel::walk_wire::WalkPurposeV1::ReadBeforeWrite,
     };
+    let build_args = |dispatch: &ShardDispatch| read.args(dispatch);
     let writes = crate::federation::walk_before_write(
         crate::federation::WalkFollow {
             store,
@@ -5736,6 +5733,74 @@ async fn walk_write_prefix(
     )
     .await?;
     writes.into_dispatches(store, graph_id)
+}
+
+/// How the Router asks a shard to read for a write before it writes, with nothing written
+/// (ADR 0168, ADR 0170).
+struct ReadBeforeWrite<'a> {
+    caller: Principal,
+    plan_blob: &'a [u8],
+    params: &'a [u8],
+    resolved: (&'a ResolvedLabelTable, &'a ResolvedPropertyTable),
+    element_id_encoding_key: [u8; 16],
+    other_live_shards: Option<u32>,
+    purpose: gleaph_graph_kernel::walk_wire::WalkPurposeV1,
+}
+
+impl ReadBeforeWrite<'_> {
+    /// The args of the read on `dispatch`'s shard.
+    fn args(&self, dispatch: &ShardDispatch) -> gleaph_graph_kernel::plan_exec::ExecutePlanArgs {
+        gleaph_graph_kernel::plan_exec::ExecutePlanArgs {
+            target_shard_id: dispatch.shard_id,
+            element_id_encoding_key: self.element_id_encoding_key,
+            mutation_id: None,
+            caller: self.caller,
+            plan_blob: self.plan_blob.to_vec(),
+            params_blob: self.params.to_vec(),
+            mode: GqlExecutionMode::Query,
+            seed_bindings_blob: dispatch.seed_bindings_blob.clone(),
+            resolved_labels: Some(self.resolved.0.clone()),
+            resolved_properties: Some(self.resolved.1.clone()),
+            indexed_properties: None,
+            unique_claims: None,
+            constrained_properties: None,
+            local_unique_claims: None,
+            local_constrained_properties: None,
+            indexed_embeddings: None,
+            resolved_search_blob: None,
+            vertex_columns_blob: None,
+            page: None,
+            walk_resume_blob: None,
+            other_live_shards: self.other_live_shards,
+            walk_purpose: Some(self.purpose),
+        }
+    }
+}
+
+/// The dispatches of a vertex `MERGE` on a graph of several live shards (ADR 0170): every shard
+/// probed for its matches with nothing written, then one dispatch per shard that writes.
+async fn merge_across_dispatches(
+    walk: WritePrefixWalk<'_>,
+) -> Result<Vec<ShardDispatch>, RouterError> {
+    let WritePrefixWalk {
+        store,
+        graph_id,
+        caller,
+        plan_blob,
+        params,
+        resolved,
+        ..
+    } = walk;
+    let read = ReadBeforeWrite {
+        caller,
+        plan_blob,
+        params,
+        resolved,
+        element_id_encoding_key: store.graph_element_id_encoding_key(graph_id)?.0,
+        other_live_shards: None,
+        purpose: gleaph_graph_kernel::walk_wire::WalkPurposeV1::MergeProbe,
+    };
+    crate::federation::merge_dispatches(store, graph_id, &|dispatch| read.args(dispatch)).await
 }
 
 /// The batch of the index walk that answers `set` which the page `request` runs over; `None` when
@@ -11600,6 +11665,49 @@ mod tests {
         );
         assert!(read.finish.is_none());
         assert!(read.dispatch_plans.is_none());
+    }
+
+    /// ADR 0170: on a graph of several shards a vertex MERGE after FOR/LET/FILTER passes the
+    /// MERGE gate and goes on to probe the shards; any other MERGE is refused before dispatch.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn only_a_vertex_merge_runs_across_shards() {
+        let store = store_with_shards();
+        let fake_index = FakeIndex::new(vec![]);
+        let run = |gql: &str, key: &str| {
+            let plan = super::build_router_block_plan(
+                &parse_block(gql),
+                &leaph_gql::type_check::NoSchema,
+                &tenant_main_stats(),
+            )
+            .expect("plan");
+            futures::executor::block_on(dispatch_with_fake_index(
+                &store,
+                &fake_index,
+                &plan,
+                &seeded_dml_bundle(&plan),
+                key,
+            ))
+        };
+        let refused = run(
+            "MATCH (a:Person {name: 'ann'}) MERGE (a)-[:KNOWS]->(b:Person {name: 'bob'})",
+            "merge-edge",
+        )
+        .expect_err("an edge MERGE across shards is refused");
+        assert!(
+            matches!(&refused, RouterError::NotImplemented(message) if message.contains("ADR 0170")),
+            "got {refused:?}"
+        );
+        // Native builds reach no shard: the probe is where the vertex MERGE stops here.
+        let probed = run(
+            "FOR name IN ['ann', 'bob'] MERGE (p:Person {name: name}) ON MATCH SET p.seen = TRUE",
+            "merge-vertex",
+        )
+        .expect_err("no shard answers a native probe");
+        assert!(
+            matches!(&probed, RouterError::InvalidArgument(message) if message.contains("unavailable")),
+            "got {probed:?}"
+        );
     }
 
     #[test]

@@ -162,7 +162,7 @@ client
 
 `cypher_query` and `cypher_mutate` take one openCypher query and return the same results as their
 GQL counterparts. The Router reads the Cypher into the GQL it means, so it plans and runs as that
-GQL does; `MERGE` and `CALL` are refused for now. `$name` parameters bind like GQL parameters.
+GQL does; `CALL` is refused for now. `$name` parameters bind like GQL parameters.
 
 ```rust,no_run
 # use gleaph_sdk::{connect, transport::GleaphClientOptions, gql};

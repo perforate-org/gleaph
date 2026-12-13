@@ -94,6 +94,8 @@ fn seeds_are_effective(seeds: Option<&SeedBindingsWire>) -> bool {
                 })
         }
         SeedBindingsWire::MutationTarget(_) | SeedBindingsWire::Walked(_) => true,
+        // A MERGE share binds no anchor: its write's read prefix reads no graph (ADR 0170).
+        SeedBindingsWire::Merging(_) => false,
     })
 }
 
