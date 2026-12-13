@@ -321,9 +321,19 @@ impl ExpandDst {
                     Ok(Some(Self::Local(vertex_id)))
                 }
             }
-            Some(EdgeTarget::Remote(_)) => Err(PlanQueryError::UnsupportedOp(
-                "expand across remote CSR edge endpoints",
-            )),
+            // ADR 0161: the edge's other end is a proxy; the row names the vertex it stands for,
+            // and the walk goes on on that vertex's shard. A detaching proxy hides its edges.
+            Some(EdgeTarget::Remote(handle)) => {
+                let proxy = VertexId::from(handle.raw());
+                if crate::facade::vertex_hidden_by_pending_purge(proxy) {
+                    return Ok(None);
+                }
+                crate::facade::topology::proxy::remote_of(handle)
+                    .map(|remote| Some(Self::Remote(remote)))
+                    .ok_or(PlanQueryError::UnsupportedOp(
+                        "expand to a remote handle that names no proxy",
+                    ))
+            }
             None => Ok(None),
         }
     }

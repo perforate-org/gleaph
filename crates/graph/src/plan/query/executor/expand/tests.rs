@@ -3426,3 +3426,31 @@ fn vertex_label_filter_uses_the_resolved_table_when_it_is_present() {
         .rows;
     assert_eq!(rows.len(), 1);
 }
+
+#[test]
+fn expand_to_a_proxy_yields_the_remote_vertex_it_stands_for() {
+    use crate::facade::RemoteEdgeEnds;
+
+    let store = GraphStore::new();
+    configure_test_federation(&store);
+    let source = store.insert_vertex().expect("source");
+    let remote = GlobalVertexId::new(ShardId::new(1), LocalVertexId::new(7));
+    store
+        .insert_remote_edge(
+            RemoteEdgeEnds::Outgoing {
+                source,
+                target: remote,
+            },
+            None,
+            &[],
+            Vec::new(),
+            0.into(),
+        )
+        .expect("remote edge");
+
+    let plan = plan_gql("MATCH (a)-[e]->(b) RETURN b");
+    let result = store
+        .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
+        .expect("expand across a proxy");
+    assert_eq!(result.rows.len(), 1, "the proxy is no vertex of its own");
+}
