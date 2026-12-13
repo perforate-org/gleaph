@@ -427,7 +427,8 @@ impl GraphStore {
 
     /// The lowest mutation that still has a copy pinned here.
     pub(crate) fn lowest_pinned_remote_copy_mutation(&self) -> Option<MutationId> {
-        REMOTE_COPIES.with_borrow(crate::facade::stable::remote_copies::RemoteCopies::lowest_pinned_mutation)
+        REMOTE_COPIES
+            .with_borrow(crate::facade::stable::remote_copies::RemoteCopies::lowest_pinned_mutation)
     }
 
     /// Unpins the copies `ids`, which the Router has delivered.
