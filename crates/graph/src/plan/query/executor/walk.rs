@@ -42,6 +42,20 @@ pub(crate) struct WalkExit {
     pub(crate) trail: Option<Trail>,
     /// What the Router chooses the row by, for [`WalkResumeV1::Candidate`].
     pub(crate) candidate: Option<WalkCandidateV1>,
+    /// Where the row stands towards an `OPTIONAL MATCH` across shards (ADR 0167).
+    pub(crate) optional: Optional,
+}
+
+/// Where a row stands towards an `OPTIONAL MATCH` across shards (ADR 0167).
+#[derive(Debug, Default)]
+pub(crate) enum Optional {
+    /// Outside any optional match's pattern.
+    #[default]
+    Outside,
+    /// Inside the pattern of the optional match at this op, begun from the row these bytes name.
+    Within(u32, Vec<u8>),
+    /// A padding or matched signal for the optional match begun from the row these bytes name.
+    Origin(Vec<u8>),
 }
 
 /// What a walk left on this shard and what it handed on.
@@ -57,6 +71,24 @@ pub(crate) async fn execute_walk(
     ops: &[PlanOp],
     from: WalkFrom,
     rows: Vec<PlanRow>,
+) -> Result<Walked, PlanQueryError> {
+    walk_in(ctx, ops, from, rows, Scope::Plan).await
+}
+
+/// What a walk runs: the plan's own ops, or an `OPTIONAL MATCH` pattern's, where only expands
+/// cross shards (ADR 0167).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Plan,
+    Optional,
+}
+
+async fn walk_in(
+    ctx: &ExecuteCtx<'_>,
+    ops: &[PlanOp],
+    from: WalkFrom,
+    rows: Vec<PlanRow>,
+    scope: Scope,
 ) -> Result<Walked, PlanQueryError> {
     let Some(own) = ctx
         .store
@@ -76,6 +108,24 @@ pub(crate) async fn execute_walk(
     };
     match from.entry {
         WalkEntry::Start => {}
+        WalkEntry::Within {
+            resume,
+            origins,
+            trails,
+        } => {
+            let op = first()?;
+            let at = op_index(from.base)?;
+            rows = optional::resume(
+                ctx,
+                (own, at),
+                op,
+                (resume, origins, trails),
+                rows,
+                &mut exits,
+            )
+            .await?;
+            done = 1;
+        }
         WalkEntry::FinishingHop => {
             rows = finish_hop(ctx, first()?, rows)?;
             done = 1;
@@ -131,7 +181,16 @@ pub(crate) async fn execute_walk(
     // A scan pairs rows with this shard's vertices, so it runs only before the walk can stop a row.
     let mut scans = Scans::Lead;
     while let Some(op) = ops.get(at) {
-        if join_arms(op).is_some() {
+        if let (Scope::Plan, PlanOp::OptionalMatch { sub_plan }) = (scope, op) {
+            scans = Scans::Behind;
+            rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
+            let resume_at = op_index(from.base + at)?;
+            rows = optional::begin(ctx, (own, resume_at), sub_plan, rows, &mut exits).await?;
+            done = at + 1;
+            at += 1;
+            continue;
+        }
+        if scope == Scope::Plan && join_arms(op).is_some() {
             // The left arm's rows meet this shard's vertices here and every other shard's there.
             scans = Scans::Behind;
             rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
@@ -151,7 +210,9 @@ pub(crate) async fn execute_walk(
             at += 1;
             continue;
         }
-        if let Some(targets) = shortest::targets(ctx, ops, done, at)? {
+        if scope == Scope::Plan
+            && let Some(targets) = shortest::targets(ctx, ops, done, at)?
+        {
             let resume_at = op_index(from.base + at)?;
             exits.extend(shortest::begin(ctx, ops, (done, at, resume_at), targets, rows).await?);
             rows = Vec::new();
@@ -392,6 +453,7 @@ fn carry_out(
         row: carried,
         trail,
         candidate: None,
+        optional: Optional::Outside,
     })
 }
 
@@ -500,7 +562,8 @@ fn op_index(index: usize) -> Result<u32, PlanQueryError> {
 /// and [`PlanQueryError::UnsupportedOp`] for a binding [`super::QueryExprEvaluator::carry`]
 /// would have read.
 pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, PlanQueryError> {
-    let mut grouped: BTreeMap<(ShardId, WalkResumeV1), Vec<WalkRowV1>> = BTreeMap::new();
+    let mut grouped: BTreeMap<(ShardId, WalkResumeV1, Option<u32>), Vec<WalkRowV1>> =
+        BTreeMap::new();
     for exit in exits {
         let mut variables = Vec::new();
         for (variable, binding) in exit.row.iter() {
@@ -509,20 +572,30 @@ pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, Pla
                 binding: binding_to_wire(binding)?,
             });
         }
+        let (within, optional_origin) = match exit.optional {
+            Optional::Outside => (None, None),
+            Optional::Within(at, origin) => (Some(at), Some(origin)),
+            Optional::Origin(origin) => (None, Some(origin)),
+        };
         grouped
-            .entry((exit.shard, exit.resume))
+            .entry((exit.shard, exit.resume, within))
             .or_default()
             .push(WalkRowV1 {
                 variables,
                 trail: exit.trail.map(trail_to_wire).transpose()?,
                 candidate: exit.candidate,
+                optional_origin,
             });
     }
     Ok(grouped
         .into_iter()
-        .map(|((shard_id, resume), rows)| WalkExitV1 {
+        .map(|((shard_id, resume, within), rows)| WalkExitV1 {
             shard_id,
-            rows: WalkRowsV1 { resume, rows },
+            rows: WalkRowsV1 {
+                resume,
+                rows,
+                within,
+            },
         })
         .collect())
 }
@@ -635,11 +708,23 @@ pub(crate) fn rows_from_wire(
     walk: WalkRowsV1,
 ) -> Result<(WalkResumeV1, Vec<PlanRow>, WalkCarry), PlanQueryError> {
     let own = store.federation_routing().map(|routing| routing.shard_id);
+    // The ops the resume point counts in: the plan's, or an optional match's pattern (ADR 0167).
+    let scope = match walk.within {
+        None => plan.ops(),
+        Some(at) => match usize::try_from(at).ok().and_then(|at| plan.ops().get(at)) {
+            Some(PlanOp::OptionalMatch { sub_plan }) => sub_plan.as_slice(),
+            _ => {
+                return Err(PlanQueryError::InvalidExpressionValue {
+                    expression: format!("walk resumes inside op {at}, which is no optional match"),
+                });
+            }
+        },
+    };
     let hop = match walk.resume {
         WalkResumeV1::FinishingHop(op) => {
             let op = usize::try_from(op)
                 .ok()
-                .and_then(|op| plan.ops().get(op))
+                .and_then(|op| scope.get(op))
                 .filter(|op| walks_from_source(op))
                 .ok_or_else(|| PlanQueryError::InvalidExpressionValue {
                     expression: format!("walk finishes a hop at op {op}, which is no expand"),
@@ -663,6 +748,12 @@ pub(crate) fn rows_from_wire(
                     .into(),
             });
         }
+        WalkResumeV1::Padding(_) | WalkResumeV1::Matched(_) => {
+            return Err(PlanQueryError::InvalidExpressionValue {
+                expression: "an optional match's paddings and matches are the Router's to settle"
+                    .into(),
+            });
+        }
     };
     let extending = matches!(
         walk.resume,
@@ -673,12 +764,24 @@ pub(crate) fn rows_from_wire(
     let mut rows = Vec::with_capacity(walk.rows.len());
     let mut trails = Vec::new();
     let mut groups: Vec<(WalkCandidateV1, usize)> = Vec::new();
+    let mut origins = Vec::new();
     'rows: for WalkRowV1 {
         variables,
         trail,
         candidate,
+        optional_origin,
     } in walk.rows
     {
+        let origin = match (walk.within, optional_origin) {
+            (Some(_), Some(origin)) => Some(origin),
+            (None, None) => None,
+            _ => {
+                return Err(PlanQueryError::InvalidExpressionValue {
+                    expression: "walk rows name their optional match's origin only inside it"
+                        .into(),
+                });
+            }
+        };
         let candidate = match (grouping, candidate) {
             (true, Some(candidate)) => Some(candidate),
             (false, _) => None,
@@ -729,6 +832,7 @@ pub(crate) fn rows_from_wire(
         }
         rows.push(row);
         trails.extend(trail);
+        origins.extend(origin);
         if let Some(candidate) = candidate {
             match groups.last_mut() {
                 Some((last, size))
@@ -740,10 +844,14 @@ pub(crate) fn rows_from_wire(
             }
         }
     }
-    let carry = if grouping {
-        WalkCarry::Groups(groups.into_iter().map(|(_, size)| size).collect())
-    } else {
-        WalkCarry::Trails(trails)
+    let carry = match walk.within {
+        Some(at) => WalkCarry::Within {
+            at,
+            origins,
+            trails,
+        },
+        None if grouping => WalkCarry::Groups(groups.into_iter().map(|(_, size)| size).collect()),
+        None => WalkCarry::Trails(trails),
     };
     Ok((walk.resume, rows, carry))
 }
@@ -756,6 +864,13 @@ pub(crate) enum WalkCarry {
     Trails(Vec<Trail>),
     /// For [`WalkResumeV1::Grouping`], how many rows in a row make each group.
     Groups(Vec<usize>),
+    /// For rows inside the pattern of the optional match at op `at` (ADR 0167): each row's
+    /// origin, and its trail when it extends a path.
+    Within {
+        at: u32,
+        origins: Vec<Vec<u8>>,
+        trails: Vec<Trail>,
+    },
 }
 
 fn element_from_wire(element: CarriedElementV1) -> Result<CarriedElement, PlanQueryError> {
@@ -788,6 +903,7 @@ fn value_from_bytes(bytes: &[u8]) -> Result<Value, PlanQueryError> {
     )
 }
 
+mod optional;
 mod shortest;
 
 pub(crate) use shortest::{Destination, DestinationScan, destination_scan};

@@ -83,6 +83,13 @@ pub(crate) enum WalkEntry {
     /// The first op is a join (or holds it this many levels down its left arms) whose left arm
     /// another shard ran: run its right arm over the rows, then the joins around it (ADR 0166).
     Joining { depth: u32 },
+    /// The first op is an optional match inside whose pattern other shards' walks handed rows
+    /// here at `resume`: walk on inside it, row by row, each from its origin (ADR 0167).
+    Within {
+        resume: gleaph_graph_kernel::walk_wire::WalkResumeV1,
+        origins: Vec<Vec<u8>>,
+        trails: Vec<super::query::Trail>,
+    },
 }
 
 impl<'a> SeededPlan<'a> {
@@ -108,7 +115,11 @@ impl<'a> SeededPlan<'a> {
         carry: super::query::WalkCarry,
     ) -> Result<Self, super::query::PlanQueryError> {
         use gleaph_graph_kernel::walk_wire::WalkResumeV1;
-        let base = usize::try_from(resume.op()).unwrap_or(usize::MAX);
+        let within = match &carry {
+            super::query::WalkCarry::Within { at, .. } => Some(*at),
+            _ => None,
+        };
+        let base = usize::try_from(within.unwrap_or_else(|| resume.op())).unwrap_or(usize::MAX);
         let rest = ops
             .get(base..)
             .filter(|rest| !rest.is_empty())
@@ -118,6 +129,23 @@ impl<'a> SeededPlan<'a> {
         let (trails, groups) = match carry {
             super::query::WalkCarry::Trails(trails) => (trails, Vec::new()),
             super::query::WalkCarry::Groups(groups) => (Vec::new(), groups),
+            super::query::WalkCarry::Within {
+                origins, trails, ..
+            } => {
+                return Ok(Self {
+                    ops: Cow::Borrowed(rest),
+                    replaced: Vec::new(),
+                    rows,
+                    walk: Some(WalkFrom {
+                        base,
+                        entry: WalkEntry::Within {
+                            resume,
+                            origins,
+                            trails,
+                        },
+                    }),
+                });
+            }
         };
         let entry = match resume {
             WalkResumeV1::Before(_) => WalkEntry::Start,
@@ -145,9 +173,9 @@ impl<'a> SeededPlan<'a> {
                     _ => None,
                 },
             },
-            WalkResumeV1::Candidate(_) => {
+            WalkResumeV1::Candidate(_) | WalkResumeV1::Padding(_) | WalkResumeV1::Matched(_) => {
                 return Err(super::query::PlanQueryError::InvalidExpressionValue {
-                    expression: "a shortest-path candidate is no point to resume at".into(),
+                    expression: "the Router settles candidates, paddings and matches; none is a point to resume at".into(),
                 });
             }
         };

@@ -188,6 +188,8 @@ fn follow_keeping(
     let mut found = Vec::new();
     let mut pending = Vec::new();
     let mut held: Vec<WalkExitV1> = Vec::new();
+    let mut pads: Vec<WalkExitV1> = Vec::new();
+    let mut matched: BTreeSet<Vec<u8>> = BTreeSet::new();
     for shard in [home, away] {
         let (rows, exits) = shard.run(move |store| run_query(store, query, None));
         found.extend(rows);
@@ -196,17 +198,35 @@ fn follow_keeping(
     let mut rounds = 0;
     loop {
         if pending.is_empty() {
-            if held.is_empty() {
+            if held.is_empty() && pads.is_empty() {
                 break;
             }
             pending = settle(std::mem::take(&mut held), keep);
+            pending.extend(unmatched(std::mem::take(&mut pads), &matched));
+            matched.clear();
         }
         let Some(exit) = pending.pop() else {
             break;
         };
-        if matches!(exit.rows.resume, WalkResumeV1::Candidate(_)) {
-            held.push(exit);
-            continue;
+        match exit.rows.resume {
+            WalkResumeV1::Candidate(_) => {
+                held.push(exit);
+                continue;
+            }
+            WalkResumeV1::Padding(_) => {
+                pads.push(exit);
+                continue;
+            }
+            WalkResumeV1::Matched(_) => {
+                matched.extend(
+                    exit.rows
+                        .rows
+                        .into_iter()
+                        .filter_map(|row| row.optional_origin),
+                );
+                continue;
+            }
+            _ => {}
         }
         // What the Router makes of spread rows: joining rows for every other shard.
         let exit = match exit.rows.resume {
@@ -219,6 +239,7 @@ fn follow_keeping(
                 rows: WalkRowsV1 {
                     resume: WalkResumeV1::Joining(join),
                     rows: exit.rows.rows,
+                    within: None,
                 },
             },
             _ => exit,
@@ -280,6 +301,7 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
                 rows: WalkRowsV1 {
                     resume: WalkResumeV1::Grouping(op),
                     rows: Vec::new(),
+                    within: None,
                 },
             });
             let mut row = row;
@@ -296,10 +318,33 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
             rows: WalkRowsV1 {
                 resume: WalkResumeV1::Before(op + 1),
                 rows: vec![row],
+                within: None,
             },
         });
     }
     out.extend(gathered.into_values());
+    out
+}
+
+/// The padded rows of optional matches no shard matched, resumed after the optional match.
+fn unmatched(pads: Vec<WalkExitV1>, matched: &BTreeSet<Vec<u8>>) -> Vec<WalkExitV1> {
+    let mut out = Vec::new();
+    for pad in pads {
+        let op = pad.rows.resume.op();
+        for mut row in pad.rows.rows {
+            let origin = row.optional_origin.take().expect("padding origin");
+            if !matched.contains(&origin) {
+                out.push(WalkExitV1 {
+                    shard_id: pad.shard_id,
+                    rows: WalkRowsV1 {
+                        resume: WalkResumeV1::Before(op + 1),
+                        rows: vec![row],
+                        within: None,
+                    },
+                });
+            }
+        }
+    }
     out
 }
 
@@ -792,4 +837,109 @@ fn three_patterns_across_shards_pair_every_row_once() {
         .collect();
     assert_eq!(rows.len(), 27, "every triple once");
     assert_eq!(distinct.len(), 27);
+}
+
+/// `ann` and `dora` at home, `bob` (5) and `carl` (50) away; `ann` knows `bob` and `carl`.
+fn optional_fixture() -> (Shard, Shard, GlobalVertexId) {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let (ann, _) = home.run(|store| {
+        (
+            insert_person(store, "ann", 30),
+            insert_person(store, "dora", 40),
+        )
+    });
+    let (bob, carl) = away.run(|store| {
+        (
+            insert_person(store, "bob", 5),
+            insert_person(store, "carl", 50),
+        )
+    });
+    link(&home, &away, ann, bob);
+    link(&home, &away, ann, carl);
+    (home, away, bob)
+}
+
+fn optional_pairs(rows: &[BTreeMap<String, Value>]) -> Vec<(String, Option<String>)> {
+    let mut pairs: Vec<(String, Option<String>)> = rows
+        .iter()
+        .map(|row| {
+            let b = match row.get("bn") {
+                Some(Value::Text(name)) => Some(name.clone()),
+                Some(Value::Null) | None => None,
+                other => panic!("expected a name or null, got {other:?}"),
+            };
+            (text(row, "an"), b)
+        })
+        .collect();
+    pairs.sort();
+    pairs
+}
+
+#[test]
+fn an_optional_match_completes_on_another_shard_without_padding() {
+    let (home, away, _) = optional_fixture();
+    let query = "MATCH (a) WHERE a.age > 20 AND a.age < 45 \
+                 OPTIONAL MATCH (a)-[e]->(b) WHERE b.age < 10 \
+                 RETURN a.name AS an, b.name AS bn";
+    let pairs = optional_pairs(&follow(&home, &away, query));
+    assert_eq!(
+        pairs,
+        vec![
+            ("ann".to_owned(), Some("bob".to_owned())),
+            ("dora".to_owned(), None),
+        ]
+    );
+}
+
+#[test]
+fn an_optional_match_no_shard_matched_pads_its_row_once() {
+    let (home, away, _) = optional_fixture();
+    let query = "MATCH (a) WHERE a.name = 'ann' \
+                 OPTIONAL MATCH (a)-[e]->(b) WHERE b.age > 100 \
+                 RETURN a.name AS an, b.name AS bn";
+    let (rows, exits) = home.run(move |store| run_query(store, query, None));
+    assert!(
+        rows.is_empty(),
+        "the pattern went on to the other shard: {rows:?}"
+    );
+    assert!(
+        exits
+            .iter()
+            .any(|exit| matches!(exit.rows.resume, WalkResumeV1::Padding(_))),
+        "the padded row waits at the Router"
+    );
+    let pairs = optional_pairs(&follow(&home, &away, query));
+    assert_eq!(pairs, vec![("ann".to_owned(), None)]);
+}
+
+#[test]
+fn an_optional_match_keeps_every_match_from_every_shard() {
+    let (home, away, _) = optional_fixture();
+    let query = "MATCH (a) WHERE a.name = 'ann' \
+                 OPTIONAL MATCH (a)-[e]->(b) \
+                 RETURN a.name AS an, b.name AS bn";
+    let pairs = optional_pairs(&follow(&home, &away, query));
+    assert_eq!(
+        pairs,
+        vec![
+            ("ann".to_owned(), Some("bob".to_owned())),
+            ("ann".to_owned(), Some("carl".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn an_optional_pattern_walks_back_home_and_goes_on_after() {
+    let (home, away, bob) = optional_fixture();
+    // bob knows eve at home: the pattern leaves home and comes back.
+    let eve = home.run(|store| insert_person(store, "eve", 20));
+    link(&away, &home, bob, eve);
+    let query = "MATCH (a) WHERE a.name = 'ann' \
+                 OPTIONAL MATCH (a)-[e]->(b)-[f]->(c) \
+                 RETURN a.name AS an, b.name AS bn, c.name AS cn";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(text(&rows[0], "bn"), "bob");
+    assert_eq!(text(&rows[0], "cn"), "eve");
 }

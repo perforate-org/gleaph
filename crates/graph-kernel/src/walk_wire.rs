@@ -45,6 +45,14 @@ pub enum WalkResumeV1 {
     /// Only from a shard to the Router: rows of a join that every other live shard of the graph
     /// meets, as [`Self::Joining`]. The exit names the shard that sent them.
     Spread(WalkJoinV1),
+    /// Only from a shard to the Router: the row an `OPTIONAL MATCH` at this operator began from,
+    /// with its pattern's variables bound to null, for a row whose pattern went on to other
+    /// shards and found no match here (ADR 0167). The Router holds it until every shard is done
+    /// and sends it on, from the next operator, only when no shard matched it.
+    Padding(u32),
+    /// Only from a shard to the Router: rows the `OPTIONAL MATCH` at this operator began from
+    /// matched here, so their padding is not needed.
+    Matched(u32),
 }
 
 /// A join a walk's rows meet other shards at: the join at operator `op`, or for `depth` above
@@ -68,7 +76,9 @@ impl WalkResumeV1 {
             | Self::Extending(op)
             | Self::Searching(op)
             | Self::Candidate(op)
-            | Self::Grouping(op) => op,
+            | Self::Grouping(op)
+            | Self::Padding(op)
+            | Self::Matched(op) => op,
             Self::Joining(join) | Self::Spread(join) => join.op,
         }
     }
@@ -158,6 +168,10 @@ pub struct WalkRowV1 {
     /// For [`WalkResumeV1::Candidate`], what the Router chooses the row by; for
     /// [`WalkResumeV1::Grouping`], which group the row belongs to.
     pub candidate: Option<WalkCandidateV1>,
+    /// For rows inside an `OPTIONAL MATCH` pattern ([`WalkRowsV1::within`]), and for
+    /// [`WalkResumeV1::Padding`] and [`WalkResumeV1::Matched`], the row the optional match began
+    /// from, as the shard that began it encoded it (ADR 0167).
+    pub optional_origin: Option<Vec<u8>>,
 }
 
 /// Rows that resume the plan at one point on one shard.
@@ -165,6 +179,10 @@ pub struct WalkRowV1 {
 pub struct WalkRowsV1 {
     pub resume: WalkResumeV1,
     pub rows: Vec<WalkRowV1>,
+    /// The `OPTIONAL MATCH` operator the rows are inside the pattern of: `resume` then names an
+    /// operator of its sub-plan, and once the rows match it they run the plan from the operator
+    /// after it (ADR 0167). `None` for the plan's own operators.
+    pub within: Option<u32>,
 }
 
 /// Rows a shard hands to another shard.
@@ -266,7 +284,9 @@ mod tests {
                         dst: vertex,
                         cost: vec![2],
                     }),
+                    optional_origin: Some(vec![6]),
                 }],
+                within: Some(7),
             },
         }];
         let bytes = encode_walk_exits(&exits).expect("encode");

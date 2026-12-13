@@ -23,5 +23,5 @@ edges to them.
 ## Consequences
 - A join costs one more round, and sends the left arm's rows to every shard unless they bind the
   scanned variable.
-- `OPTIONAL MATCH` across shards still stays on its shard: padding with nulls needs to know that
-  no shard matched.
+- `OPTIONAL MATCH` across shards needs to know that no shard matched before padding with nulls
+  (ADR 0167).
