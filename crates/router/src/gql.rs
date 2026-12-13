@@ -5969,7 +5969,6 @@ async fn execute_prepared_mutation(
             build_args: &build_execute_args,
             merge_mode: &merge_mode,
             mode,
-            max_rounds: plans.iter().map(|plan| plan.ops().len()).sum::<usize>() + 1,
         },
         walk_exits,
         &mut merged,

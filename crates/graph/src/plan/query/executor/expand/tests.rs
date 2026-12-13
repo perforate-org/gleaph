@@ -83,8 +83,14 @@ fn federated_var_len_rejects_peer_expand_source() {
         path_var: None,
         emit_path_binding: false,
     };
-    let err = pollster::block_on(execute_var_len_expand(&op, &ctx, vec![seed], &[]))
-        .expect_err("peer expand var_len source");
+    let err = pollster::block_on(execute_var_len_expand(
+        &op,
+        &ctx,
+        vec![seed],
+        &[],
+        super::VarLenCrossings::Stop,
+    ))
+    .expect_err("peer expand var_len source");
 
     assert!(matches!(err, PlanQueryError::UnsupportedOp(_)));
 }

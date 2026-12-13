@@ -84,8 +84,9 @@ fn run_query(
     let execution = execution();
     let start = match resume {
         Some(rows) => {
-            let (at, rows) = rows_from_wire(store, &execution, &plan, rows).expect("rows decode");
-            SeededPlan::resumed(plan.ops(), at, rows).expect("resume point")
+            let (at, rows, trails) =
+                rows_from_wire(store, &execution, &plan, rows).expect("rows decode");
+            SeededPlan::resumed(plan.ops(), at, rows, trails).expect("resume point")
         }
         None => SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(&plan)])
             .walking(plan.ops()),
@@ -142,6 +143,50 @@ fn link(from: &Shard, to: &Shard, source: GlobalVertexId, target: GlobalVertexId
             target: store.resolve_local_vertex(target).expect("local target"),
         });
     });
+}
+
+/// What the Router makes of `query`: the plan on every shard, then every exit followed.
+fn follow(home: &Shard, away: &Shard, query: &'static str) -> Vec<BTreeMap<String, Value>> {
+    let mut found = Vec::new();
+    let mut pending = Vec::new();
+    for shard in [home, away] {
+        let (rows, exits) = shard.run(move |store| run_query(store, query, None));
+        found.extend(rows);
+        pending.extend(exits);
+    }
+    let mut rounds = 0;
+    while let Some(exit) = pending.pop() {
+        rounds += 1;
+        assert!(rounds < 16, "a walk ends");
+        let shard = if exit.shard_id == ShardId::new(0) {
+            home
+        } else {
+            away
+        };
+        let resume = exit.rows.clone();
+        let (rows, exits) = shard.run(move |store| run_query(store, query, Some(resume)));
+        found.extend(rows);
+        pending.extend(exits);
+    }
+    found
+}
+
+fn local_edge(shard: &Shard, source: GlobalVertexId, target: GlobalVertexId) {
+    shard.run(move |store| {
+        let source = store.resolve_local_vertex(source).expect("source");
+        let target = store.resolve_local_vertex(target).expect("target");
+        store
+            .insert_directed_edge_named(source, target, None::<&str>, Vec::<(&str, Value)>::new())
+            .expect("local edge");
+    });
+}
+
+fn count(row: &BTreeMap<String, Value>, column: &str) -> u64 {
+    match row.get(column) {
+        Some(Value::Int64(n)) => u64::try_from(*n).expect("count"),
+        Some(Value::Uint64(n)) => *n,
+        other => panic!("expected a count in {column}, got {other:?}"),
+    }
 }
 
 fn text(row: &BTreeMap<String, Value>, column: &str) -> String {
@@ -245,31 +290,94 @@ fn an_expand_from_a_carried_vertex_goes_back_to_its_shard() {
     // lives.
     let query = "MATCH (b)<-[e]-(a)-[f]->(c) WHERE b.age < 10 RETURN b.name AS bn, c.name AS cn";
 
-    // The Router runs the plan on every shard and follows each shard's exits.
-    let mut found: Vec<(String, String)> = Vec::new();
-    let mut pending = Vec::new();
-    for shard in [&home, &away] {
-        let (rows, exits) = shard.run(move |store| run_query(store, query, None));
-        found.extend(rows.iter().map(|row| (text(row, "bn"), text(row, "cn"))));
-        pending.extend(exits);
-    }
-    let mut rounds = 0;
-    while let Some(exit) = pending.pop() {
-        rounds += 1;
-        assert!(rounds < 8, "a walk ends");
-        let shard = if exit.shard_id == ShardId::new(0) {
-            &home
-        } else {
-            &away
-        };
-        let resume = exit.rows.clone();
-        let (rows, exits) = shard.run(move |store| run_query(store, query, Some(resume)));
-        found.extend(rows.iter().map(|row| (text(row, "bn"), text(row, "cn"))));
-        pending.extend(exits);
-    }
+    let found: Vec<(String, String)> = follow(&home, &away, query)
+        .iter()
+        .map(|row| (text(row, "bn"), text(row, "cn")))
+        .collect();
     assert!(found.iter().all(|(b, _)| b == "bob"), "{found:?}");
     assert!(
         found.contains(&("bob".to_owned(), "dora".to_owned())),
         "the second hop ran at `a`'s shard: {found:?}"
+    );
+}
+
+#[test]
+fn a_variable_length_path_walks_on_through_other_shards() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let (ann, dora, eve, fay) = home.run(|store| {
+        (
+            insert_person(store, "ann", 30),
+            insert_person(store, "dora", 40),
+            insert_person(store, "eve", 20),
+            insert_person(store, "fay", 50),
+        )
+    });
+    local_edge(&home, ann, eve);
+    link(&home, &away, ann, bob);
+    link(&away, &home, bob, dora);
+    local_edge(&home, dora, fay);
+    // Back to where the path started: no vertex repeats on a path, here or across shards.
+    local_edge(&home, dora, ann);
+    let query = "MATCH p = (a)-[e]->{1,3}(c) WHERE a.name = 'ann' \
+                 RETURN c.name AS cn, CARDINALITY(e) AS hops, p";
+
+    let mut found: Vec<(String, u64)> = Vec::new();
+    for row in follow(&home, &away, query) {
+        let hops = count(&row, "hops");
+        match row.get("p") {
+            Some(Value::Path(elements)) => assert_eq!(
+                u64::try_from(elements.len()).expect("len"),
+                2 * hops + 1,
+                "the path holds every vertex and edge, on both shards"
+            ),
+            other => panic!("expected a path, got {other:?}"),
+        }
+        found.push((text(&row, "cn"), hops));
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            ("bob".to_owned(), 1),
+            ("dora".to_owned(), 2),
+            ("eve".to_owned(), 1),
+            ("fay".to_owned(), 3),
+        ]
+    );
+}
+
+#[test]
+fn a_variable_length_path_stops_at_its_bound_on_another_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let (bob, carl) = away.run(|store| {
+        (
+            insert_person(store, "bob", 5),
+            insert_person(store, "carl", 1),
+        )
+    });
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    local_edge(&away, bob, carl);
+    let query = "MATCH (a)-[e]->{2,2}(c) WHERE a.name = 'ann' RETURN c.name AS cn";
+
+    let (rows, exits) = home.run(move |store| run_query(store, query, None));
+    assert!(rows.is_empty());
+    assert_eq!(exits.len(), 1);
+    assert!(matches!(exits[0].rows.resume, WalkResumeV1::Extending(_)));
+    let trail = exits[0].rows.rows[0].trail.clone().expect("trail");
+    assert_eq!(trail.arrival, bob);
+    assert_eq!(trail.vertices, vec![ann]);
+
+    let found: Vec<String> = follow(&home, &away, query)
+        .iter()
+        .map(|row| text(row, "cn"))
+        .collect();
+    assert_eq!(
+        found,
+        vec!["carl".to_owned()],
+        "bob is one hop short of the bound"
     );
 }

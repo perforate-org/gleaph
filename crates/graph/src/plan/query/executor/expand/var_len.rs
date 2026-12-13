@@ -5,15 +5,22 @@ use std::sync::Arc;
 
 use gleaph_graph_kernel::entry::EdgeLabelId;
 use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::federation::GlobalVertexId;
 use leaph_gql::Value;
 use leaph_gql::ast::Expr;
+use leaph_gql::types::PathElement;
 use leaph_gql_planner::plan::PlanOp;
 
 use super::super::bindings::{
-    edge_bindings_along_var_len_path, hop_aux_group, vertices_along_var_len_path,
+    EdgeBinding, edge_bindings_along_var_len_path, hop_aux_group, hop_aux_scalar,
+    vertices_along_var_len_path,
 };
 use super::super::context::ExecuteCtx;
-use super::super::path::{PathBinding, PathSearchNode, local_shard_id};
+use super::super::eval::ElementNames;
+use super::super::path::{
+    PathBinding, PathSearchNode, edge_element_id_bytes, local_shard_id,
+    materialize_path_from_search_states,
+};
 use super::{
     ExpandDst, edge_binding_matches_label_expr, expand_candidates_for_expand_op_into,
     expand_dst_binding,
@@ -23,6 +30,41 @@ use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::expand::{ExpandCommon, expand_common};
 use crate::plan::query::executor::{PlanBinding, edge_to_projected_record};
 use crate::plan::query::row::{Bound, PlanRow};
+
+mod trail;
+
+pub(crate) use trail::Trail;
+use trail::{ElementValues, TrailPart};
+
+/// Where a variable-length collection starts.
+#[derive(Clone, Copy)]
+pub(crate) enum VarLenStart<'a> {
+    /// The expand's source, a vertex of this shard.
+    Source(VertexId),
+    /// The vertex of this shard a path walked on another shard arrived at (ADR 0163).
+    Arrived { at: VertexId, trail: &'a Trail },
+}
+
+/// A row whose path reached a vertex of another shard, with the path so far.
+#[derive(Debug)]
+pub(crate) struct Crossing {
+    pub(crate) row: PlanRow,
+    pub(crate) trail: Trail,
+}
+
+/// What a variable-length collection does with a path that reaches a vertex of another shard.
+pub(crate) enum VarLenCrossings<'a> {
+    /// Drop it: the path ends where this shard's graph does.
+    Stop,
+    /// Hand it to a walk that continues it on that shard (ADR 0163).
+    HandOff(&'a mut Vec<Crossing>),
+}
+
+/// Where a variable-length collection puts what it finds.
+pub(crate) struct VarLenSink<'a> {
+    pub(crate) rows: &'a mut Vec<PlanRow>,
+    pub(crate) crossings: VarLenCrossings<'a>,
+}
 
 fn var_len_path_contains_vertex(
     states: &[PathSearchNode],
@@ -46,50 +88,101 @@ pub(crate) async fn execute_var_len_expand(
     ctx: &ExecuteCtx<'_>,
     rows: Vec<PlanRow>,
     dst_filter: &[Expr],
+    mut crossings: VarLenCrossings<'_>,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
-    let ExpandCommon {
-        src,
-        direction,
-        label,
-        ..
-    } = expand_common(op);
-    let execution = &ctx.execution;
-
-    let label_id = match label {
-        Some(label) => execution
-            .resolved_edge_label_id(label)
-            .map(Some)
-            .ok_or_else(|| PlanQueryError::MissingResolvedLabel {
-                namespace: "edge",
-                name: label.to_owned(),
-            })?,
-        None => None,
+    let src = expand_common(op).src;
+    let label_id = var_len_label_id(op, ctx)?;
+    let env = VarLenEnv {
+        store: ctx.store,
+        execution: &ctx.execution,
+        parameters: ctx.parameters,
+        caller: ctx.caller(),
     };
-
-    let caller = ctx.caller();
     let mut out = Vec::new();
     for row in rows {
+        let direction = expand_common(op).direction;
         match resolve_traversal_expand_source(ctx.store, row.get(src.as_ref()), direction).await? {
             None => continue,
             Some(TraversalExpandSource::LocalCsr(src_id)) => {
                 collect_var_len_expand_rows(
                     op,
-                    &VarLenEnv {
-                        store: ctx.store,
-                        execution,
-                        parameters: ctx.parameters,
-                        caller,
-                    },
+                    &env,
                     &row,
-                    src_id,
+                    VarLenStart::Source(src_id),
                     label_id,
                     dst_filter,
-                    &mut out,
+                    VarLenSink {
+                        rows: &mut out,
+                        crossings: crossings.reborrow(),
+                    },
                 )?;
             }
         }
     }
     Ok(out)
+}
+
+/// Walk on the paths other shards' runs of the variable-length expand `op` handed here, each from
+/// the vertex its trail arrived at (ADR 0163).
+pub(crate) fn continue_var_len_expand(
+    op: &PlanOp,
+    ctx: &ExecuteCtx<'_>,
+    legs: Vec<(PlanRow, Trail)>,
+    dst_filter: &[Expr],
+    mut crossings: VarLenCrossings<'_>,
+) -> Result<Vec<PlanRow>, PlanQueryError> {
+    let label_id = var_len_label_id(op, ctx)?;
+    let env = VarLenEnv {
+        store: ctx.store,
+        execution: &ctx.execution,
+        parameters: ctx.parameters,
+        caller: ctx.caller(),
+    };
+    let mut out = Vec::new();
+    for (row, trail) in legs {
+        let Some(at) = ctx.store.resolve_local_vertex(trail.arrival) else {
+            continue;
+        };
+        collect_var_len_expand_rows(
+            op,
+            &env,
+            &row,
+            VarLenStart::Arrived { at, trail: &trail },
+            label_id,
+            dst_filter,
+            VarLenSink {
+                rows: &mut out,
+                crossings: crossings.reborrow(),
+            },
+        )?;
+    }
+    Ok(out)
+}
+
+fn var_len_label_id(
+    op: &PlanOp,
+    ctx: &ExecuteCtx<'_>,
+) -> Result<Option<EdgeLabelId>, PlanQueryError> {
+    match expand_common(op).label {
+        Some(label) => ctx
+            .execution
+            .resolved_edge_label_id(label)
+            .map(Some)
+            .ok_or_else(|| PlanQueryError::MissingResolvedLabel {
+                namespace: "edge",
+                name: label.to_owned(),
+            }),
+        None => Ok(None),
+    }
+}
+
+impl VarLenCrossings<'_> {
+    fn reborrow(&mut self) -> VarLenCrossings<'_> {
+        match self {
+            Self::Stop => VarLenCrossings::Stop,
+            Self::HandOff(crossings) => VarLenCrossings::HandOff(crossings),
+        }
+    }
 }
 
 /// What a var-length collection runs against: the execution, its graph, and the evaluator over both.
@@ -107,10 +200,10 @@ pub(crate) fn collect_var_len_expand_rows(
     op: &PlanOp,
     env: &VarLenEnv<'_>,
     row: &PlanRow,
-    src_id: VertexId,
+    start: VarLenStart<'_>,
     label_id: Option<EdgeLabelId>,
     dst_filter: &[Expr],
-    out: &mut Vec<PlanRow>,
+    sink: VarLenSink<'_>,
 ) -> Result<(), PlanQueryError> {
     let ExpandCommon {
         edge,
@@ -138,17 +231,42 @@ pub(crate) fn collect_var_len_expand_rows(
         parameters,
         caller,
     } = env;
-    let vertex_count = u64::from(store.vertex_count());
-    let max_hops = var_len
-        .max
-        .unwrap_or_else(|| vertex_count.saturating_sub(1));
+    let VarLenSink {
+        rows: out,
+        mut crossings,
+    } = sink;
+    // No vertex repeats on a path, so an unbounded one ends with the graph; it may run through
+    // other shards' vertices, which this shard does not count.
+    let max_hops = var_len.max.unwrap_or(u64::MAX);
     let min_hops = var_len.min;
+    let (src_id, trail) = match start {
+        VarLenStart::Source(src_id) => (src_id, None),
+        VarLenStart::Arrived { at, trail } => (at, Some(trail)),
+    };
+    // This shard's vertices the path went through before it left and came back.
+    let trail_here: Vec<VertexId> = trail.map_or_else(Vec::new, |trail| {
+        trail
+            .vertices
+            .iter()
+            .filter_map(|vertex| store.resolve_local_vertex(*vertex))
+            .collect()
+    });
+    let element_id_key =
+        crate::element_id_encoding::resolve_or_host_fixture(execution.element_id_encoding_key());
+    let values = ElementValues {
+        store,
+        key: &element_id_key,
+        names: ElementNames::new(
+            execution.resolved_labels.as_ref(),
+            execution.resolved_properties.as_ref(),
+        ),
+    };
 
     let mut states = vec![PathSearchNode {
         current: src_id,
         previous: None,
         edge: None,
-        depth: 0,
+        depth: trail.map_or(0, Trail::depth),
     }];
     let mut queue = vec![0usize];
     let mut head = 0usize;
@@ -199,6 +317,7 @@ pub(crate) fn collect_var_len_expand_rows(
                         shard_id,
                         states: &states,
                         state_idx,
+                        trail: trail.map(|trail| (trail, values)),
                     },
                     edge_dst,
                 )?;
@@ -233,10 +352,37 @@ pub(crate) fn collect_var_len_expand_rows(
             {
                 continue;
             }
-            let ExpandDst::Local(next) = edge_dst else {
-                continue;
+            let next = match edge_dst {
+                ExpandDst::Local(next) => next,
+                ExpandDst::Remote(vertex) => {
+                    if let VarLenCrossings::HandOff(crossings) = &mut crossings
+                        && !trail.is_some_and(|trail| trail.visits(vertex))
+                    {
+                        crossings.push(Crossing {
+                            row: row.clone(),
+                            trail: extend_trail(
+                                &values,
+                                TrailKeys {
+                                    vertices: near_key.is_some() || far_key.is_some(),
+                                    edges: edge_key.is_some(),
+                                    hop_aux: hop_aux_key.is_some(),
+                                    path: path_key.is_some(),
+                                    edge_property_projection,
+                                    execution,
+                                    shard_id,
+                                },
+                                trail,
+                                (&states, state_idx),
+                                &edge_binding,
+                                vertex,
+                            )?,
+                        });
+                    }
+                    continue;
+                }
             };
-            if var_len_path_contains_vertex(&states, state_idx, next) {
+            if var_len_path_contains_vertex(&states, state_idx, next) || trail_here.contains(&next)
+            {
                 continue;
             }
             let next_depth = depth + 1;
@@ -265,6 +411,8 @@ struct VarLenPathView<'a> {
     shard_id: gleaph_graph_kernel::federation::ShardId,
     states: &'a [PathSearchNode],
     state_idx: usize,
+    /// The path other shards walked before it arrived at the run's first state (ADR 0163).
+    trail: Option<(&'a Trail, ElementValues<'a>)>,
 }
 
 fn build_var_len_row(
@@ -289,7 +437,15 @@ fn build_var_len_row(
         shard_id,
         states,
         state_idx,
+        trail,
     } = path;
+    // With a trail, each part of the path is its value after the trail's: the elements before
+    // the run's first state are not this shard's.
+    let arrival = PlanBinding::Vertex(states[0].current);
+    let continued = |part: TrailPart, binding: PlanBinding| match trail {
+        Some((trail, values)) => values.continued(trail, part, &binding, &arrival),
+        None => Ok(binding),
+    };
     let dst_binding = expand_dst_binding(store, execution, dst, dst_property_projection)?;
     let mut updates = vec![(dst_key, Bound::vertex(dst, dst_binding))];
     let path_edges = (edge_key.is_some() || hop_aux_key.is_some()).then(|| {
@@ -321,13 +477,14 @@ fn build_var_len_row(
         } else {
             PlanBinding::EdgeGroup(edges.clone())
         };
-        updates.push((edge_key, edge_binding.into()));
+        updates.push((edge_key, continued(TrailPart::Edges, edge_binding)?.into()));
     }
     if let Some(hop_aux_key) = hop_aux_key {
         let edges = path_edges
             .as_ref()
             .expect("edge or hop_aux requested path edges");
-        updates.push((hop_aux_key, PlanBinding::Value(hop_aux_group(edges)).into()));
+        let hop_aux = PlanBinding::Value(hop_aux_group(edges));
+        updates.push((hop_aux_key, continued(TrailPart::HopAux, hop_aux)?.into()));
     }
     if let Some(near_key) = near_key {
         let vertices = vertices_along_var_len_path(
@@ -338,7 +495,8 @@ fn build_var_len_row(
             |state| state.previous,
             true,
         );
-        updates.push((near_key, PlanBinding::VertexGroup(vertices).into()));
+        let near = PlanBinding::VertexGroup(vertices);
+        updates.push((near_key, continued(TrailPart::NearVertices, near)?.into()));
     }
     if let Some(far_key) = far_key {
         let vertices = vertices_along_var_len_path(
@@ -349,18 +507,113 @@ fn build_var_len_row(
             |state| state.previous,
             false,
         );
-        updates.push((far_key, PlanBinding::VertexGroup(vertices).into()));
+        let far = PlanBinding::VertexGroup(vertices);
+        updates.push((far_key, continued(TrailPart::FarVertices, far)?.into()));
     }
     if let Some(path_key) = path_key {
-        updates.push((
-            path_key,
-            PlanBinding::Path(PathBinding {
-                shard_id,
-                states: Arc::new(states.to_vec()),
-                leaf_state_idx: state_idx,
-            })
-            .into(),
-        ));
+        let path = PlanBinding::Path(PathBinding {
+            shard_id,
+            states: Arc::new(states.to_vec()),
+            leaf_state_idx: state_idx,
+        });
+        updates.push((path_key, continued(TrailPart::Path, path)?.into()));
     }
     Ok(row.bind(updates))
+}
+
+/// Which parts of the path the expand binds, so a trail carries those and no more.
+struct TrailKeys<'a> {
+    vertices: bool,
+    edges: bool,
+    hop_aux: bool,
+    path: bool,
+    edge_property_projection: Option<&'a [leaph_gql_planner::plan::Str]>,
+    execution: &'a crate::gql_execution_context::GqlExecutionContext,
+    shard_id: gleaph_graph_kernel::federation::ShardId,
+}
+
+/// The trail of a path that leaves this shard: `before` (when it came from another shard), this
+/// shard's run up to `at`, and the hop over `edge` to `arrival`.
+fn extend_trail(
+    values: &ElementValues<'_>,
+    keys: TrailKeys<'_>,
+    before: Option<&Trail>,
+    (states, at): (&[PathSearchNode], usize),
+    edge: &EdgeBinding,
+    arrival: GlobalVertexId,
+) -> Result<Trail, PlanQueryError> {
+    let mut run = Vec::new();
+    let mut idx = Some(at);
+    while let Some(i) = idx {
+        let state = &states[i];
+        run.push(state);
+        idx = state.previous;
+    }
+    run.reverse();
+    let mut vertices = before.map_or_else(Vec::new, |trail| trail.vertices.clone());
+    for state in &run {
+        vertices.push(
+            values
+                .store
+                .global_vertex_id(state.current)
+                .ok_or_else(|| PlanQueryError::MissingBinding {
+                    variable: format!("global vertex id for {:?}", state.current),
+                })?,
+        );
+    }
+    let mut hops: Vec<EdgeBinding> = run.iter().filter_map(|state| state.edge.clone()).collect();
+    hops.push(edge.clone());
+    let carried = |part: Option<&Vec<Value>>| part.cloned().unwrap_or_default();
+    let vertex_values = if keys.vertices {
+        let mut list = carried(before.and_then(|trail| trail.vertex_values.as_ref()));
+        for state in &run {
+            list.push(values.value(&PlanBinding::Vertex(state.current))?);
+        }
+        Some(list)
+    } else {
+        None
+    };
+    let edges = if keys.edges {
+        let mut list = carried(before.and_then(|trail| trail.edges.as_ref()));
+        for hop in &hops {
+            list.push(match keys.edge_property_projection {
+                Some(props) if !props.is_empty() => {
+                    edge_to_projected_record(values.store, keys.execution, hop.clone(), props)?
+                }
+                _ => values.value(&PlanBinding::Edge(hop.clone()))?,
+            });
+        }
+        Some(list)
+    } else {
+        None
+    };
+    let hop_aux = keys.hop_aux.then(|| {
+        let mut list = carried(before.and_then(|trail| trail.hop_aux.as_ref()));
+        list.extend(hops.iter().map(hop_aux_scalar));
+        list
+    });
+    let path = if keys.path {
+        let mut elements = before
+            .and_then(|trail| trail.path.clone())
+            .unwrap_or_default();
+        if let Value::Path(run) =
+            materialize_path_from_search_states(values.store, values.key, keys.shard_id, states, at)
+        {
+            elements.extend(run);
+        }
+        elements.push(PathElement::Edge(
+            edge_element_id_bytes(values.key, keys.shard_id, edge.handle)?.into(),
+        ));
+        Some(elements)
+    } else {
+        None
+    };
+    Ok(Trail {
+        arrival,
+        vertices,
+        vertex_values,
+        edges,
+        hop_aux,
+        path,
+    })
 }
