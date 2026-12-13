@@ -428,6 +428,19 @@ impl GraphStore {
         });
     }
 
+    /// Forgets that the copies `ids` from `from` were written, once `from` has unpinned them.
+    pub(crate) fn forget_remote_copies(
+        &self,
+        from: ShardId,
+        ids: impl IntoIterator<Item = RemoteCopyId>,
+    ) {
+        REMOTE_COPIES.with_borrow_mut(|copies| {
+            for id in ids {
+                copies.forget_applied(from, id);
+            }
+        });
+    }
+
     /// Writes the copies `effects` that shard `from` sent, each once, and answers for each.
     pub(crate) fn apply_remote_copies(
         &self,

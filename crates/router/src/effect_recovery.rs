@@ -24,21 +24,20 @@
 //!     persistent diagnostic and a long backoff, keeping the row and its evidence.
 //! - **Remote copies** (ADR 0161): the same row also stands for the mirror copies of remote edges
 //!   the shard pinned for other shards. Each page is grouped by the shard that owes each copy,
-//!   applied there (idempotently, by sending shard and copy id), and acked on the sending shard
-//!   only for the copies the owing shard answered `Written`. A copy refused for good stays pinned
+//!   applied there (idempotently, by sending shard and copy id), acked on the sending shard only
+//!   for the copies the owing shard answered `Written`, and then forgotten on the owing shard. A copy refused for good stays pinned
 //!   and quarantines the row like an orphan.
 //! - **Removal**: only after the termination gate passed **and** fresh `cursor=None` re-scans of
 //!   both the effects and the copies come back empty (every one acked) is the row removed — which
-//!   un-pins the owning record for GC, so the Router retires a mutation only after delivering all
-//!   its copies.
+//!   un-pins the owning record for GC.
 
 use crate::facade::stable::unique_effect_pending::{
     PendingEffectDisposition, PendingEffectRow, UniqueEffectPendingKey,
 };
 use crate::facade::store::RouterStore;
 use crate::graph_client::{
-    ack_remote_copies, ack_unique_effects, apply_remote_copies, read_remote_copies,
-    read_unique_mutation_effects,
+    ack_remote_copies, ack_unique_effects, apply_remote_copies, forget_remote_copies,
+    read_remote_copies, read_unique_mutation_effects,
 };
 use candid::Principal;
 use gleaph_graph_kernel::entry::GraphId;
@@ -213,8 +212,12 @@ async fn deliver_remote_copies(
                 return CopyDelivery::Unreachable;
             };
             let sorted = sort_copy_answers(&batch, answers);
-            if !sorted.acks.is_empty() {
-                let _ = ack_remote_copies(source, sorted.acks).await;
+            // Unpin on the sender first: the owing shard may forget a copy it wrote only once
+            // the copy can no longer arrive again.
+            if !sorted.acks.is_empty()
+                && ack_remote_copies(source, sorted.acks.clone()).await.is_ok()
+            {
+                let _ = forget_remote_copies(target.graph_canister, from, sorted.acks).await;
             }
             if refused.is_none() {
                 refused = sorted.refused;

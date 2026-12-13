@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{EdgeOrientation, TaggedEdgeLabelId, VertexId};
+use gleaph_graph_kernel::federation::GlobalVertexId;
+use gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1;
 use leaph_gql::{Value, ValueBinaryError};
 
 use super::store::helpers::{canonical_undirected_owner, edge_storage_label, lara_label};
@@ -28,7 +30,7 @@ pub struct BatchEdgeInput {
     /// Source endpoint. For undirected edges this is endpoint A.
     pub source_vertex_id: VertexId,
     /// Destination endpoint. For undirected edges this is endpoint B.
-    pub target_vertex_id: VertexId,
+    pub target: BatchEdgeTarget,
     /// Optional catalog label. `None` means the default unlabeled edge.
     pub catalog_label: Option<EdgeLabelId>,
     /// Whether the edge is directed (`source -> target`) or undirected.
@@ -37,6 +39,25 @@ pub struct BatchEdgeInput {
     pub inline_property_bytes: Vec<u8>,
     /// Initial non-inline edge properties owned by the canonical forward row.
     pub initial_edge_properties: Vec<(PropertyId, Value)>,
+}
+
+/// The destination of a batch edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchEdgeTarget {
+    /// A vertex of this shard.
+    Local(VertexId),
+    /// A vertex of another shard (ADR 0161): the edge is written as its home copy here, with the
+    /// mirror copy that shard owes pinned for the Router.
+    Remote(GlobalVertexId),
+}
+
+impl From<OrderedEdgeTargetV1> for BatchEdgeTarget {
+    fn from(target: OrderedEdgeTargetV1) -> Self {
+        match target {
+            OrderedEdgeTargetV1::Local(local) => Self::Local(local.into()),
+            OrderedEdgeTargetV1::Remote(remote) => Self::Remote(remote),
+        }
+    }
 }
 
 /// Role of one physical half-edge intent within a logical edge.
@@ -377,12 +398,14 @@ fn expand_logical_edge_to_intents(
     ordinal: u32,
     out: &mut Vec<BatchEdgeIntent>,
 ) -> Result<(), BatchPlacementError> {
-    // Validate endpoints are live local vertices.
+    // Validate endpoints are live local vertices; a remote end is its own shard's to check.
     if !store.is_vertex_live(input.source_vertex_id) {
         return Err(BatchPlacementError::VertexNotLive(input.source_vertex_id));
     }
-    if !store.is_vertex_live(input.target_vertex_id) {
-        return Err(BatchPlacementError::VertexNotLive(input.target_vertex_id));
+    if let BatchEdgeTarget::Local(target) = input.target
+        && !store.is_vertex_live(target)
+    {
+        return Err(BatchPlacementError::VertexNotLive(target));
     }
 
     // Validate a catalog label when present; the absent label uses the default zero-width profile.
@@ -404,6 +427,11 @@ fn expand_logical_edge_to_intents(
         });
     }
 
+    // A remote edge has no halves of its own in this shard's plan: it is written as its home
+    // copy, beside a proxy, by the scalar path.
+    let BatchEdgeTarget::Local(target) = input.target else {
+        return Ok(());
+    };
     let storage_label = lara_label(edge_storage_label(
         input.catalog_label,
         if input.directed {
@@ -420,7 +448,7 @@ fn expand_logical_edge_to_intents(
             orientation: EdgeOrientation::Forward,
             role: BatchEdgeIntentRole::CanonicalForward,
             owner_vertex_id: input.source_vertex_id,
-            neighbor_vertex_id: input.target_vertex_id,
+            neighbor_vertex_id: target,
             storage_label,
             inline_property_width: expected_width,
             inline_property_bytes: input.inline_property_bytes.clone(),
@@ -429,7 +457,7 @@ fn expand_logical_edge_to_intents(
             logical_ordinal: ordinal,
             orientation: EdgeOrientation::Reverse,
             role: BatchEdgeIntentRole::DerivedReverse,
-            owner_vertex_id: input.target_vertex_id,
+            owner_vertex_id: target,
             neighbor_vertex_id: input.source_vertex_id,
             storage_label,
             inline_property_width: expected_width,
@@ -437,9 +465,9 @@ fn expand_logical_edge_to_intents(
         });
     } else {
         // Undirected: two forward halves. The canonical owner is the higher id.
-        let owner = canonical_undirected_owner(input.source_vertex_id, input.target_vertex_id);
+        let owner = canonical_undirected_owner(input.source_vertex_id, target);
         let alias = if owner == input.source_vertex_id {
-            input.target_vertex_id
+            target
         } else {
             input.source_vertex_id
         };
@@ -449,7 +477,7 @@ fn expand_logical_edge_to_intents(
             role: BatchEdgeIntentRole::UndirectedOwnerForward,
             owner_vertex_id: owner,
             neighbor_vertex_id: if owner == input.source_vertex_id {
-                input.target_vertex_id
+                target
             } else {
                 input.source_vertex_id
             },
@@ -514,7 +542,7 @@ mod tests {
     ) -> BatchEdgeInput {
         BatchEdgeInput {
             source_vertex_id: source,
-            target_vertex_id: target,
+            target: BatchEdgeTarget::Local(target),
             catalog_label: label,
             directed,
             inline_property_bytes: bytes,

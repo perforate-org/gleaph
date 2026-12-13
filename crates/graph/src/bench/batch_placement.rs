@@ -6,7 +6,7 @@
 
 use crate::facade::EdgeHandle;
 use crate::facade::mutation_executor::GraphMutationExecutor;
-use crate::facade::{BatchEdgeInput, GraphStore};
+use crate::facade::{BatchEdgeInput, BatchEdgeTarget, GraphStore};
 use canbench_rs::bench;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
@@ -15,6 +15,14 @@ use gleaph_graph_kernel::entry::{
 };
 use leaph_gql::Value;
 use std::hint::black_box;
+
+/// The destination of a bench edge, which is always a vertex of this shard.
+fn local_target(edge: &BatchEdgeInput) -> VertexId {
+    match edge.target {
+        BatchEdgeTarget::Local(target) => target,
+        BatchEdgeTarget::Remote(_) => panic!("bench edges join vertices of one shard"),
+    }
+}
 
 fn label_id(name: &str) -> EdgeLabelId {
     crate::test_labels::edge_label_id_for_name(name)
@@ -71,7 +79,7 @@ fn setup_directed_edges(
         .zip(&targets)
         .map(|(&s, &t)| BatchEdgeInput {
             source_vertex_id: s,
-            target_vertex_id: t,
+            target: BatchEdgeTarget::Local(t),
             catalog_label: Some(label),
             directed: true,
             inline_property_bytes: inline_property_bytes.clone(),
@@ -110,7 +118,7 @@ fn setup_fan_out_directed_edges(
         .into_iter()
         .map(|target| BatchEdgeInput {
             source_vertex_id: source,
-            target_vertex_id: target,
+            target: BatchEdgeTarget::Local(target),
             catalog_label: Some(label),
             directed: true,
             inline_property_bytes: inline_property_bytes.clone(),
@@ -143,7 +151,7 @@ fn setup_two_parallel_directed_edges_per_bucket(
         for _ in 0..2 {
             input.push(BatchEdgeInput {
                 source_vertex_id: source,
-                target_vertex_id: target,
+                target: BatchEdgeTarget::Local(target),
                 catalog_label: Some(label),
                 directed: true,
                 inline_property_bytes: Vec::new(),
@@ -161,7 +169,7 @@ fn bench_scalar_directed_128_width_0() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("scalar_directed_128_w0");
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
     })
@@ -176,7 +184,7 @@ fn bench_scalar_directed_128_width_8() -> canbench_rs::BenchResult {
             store
                 .insert_directed_edge_with_inline_property_bytes(
                     edge.source_vertex_id,
-                    edge.target_vertex_id,
+                    local_target(edge),
                     Some(label),
                     &edge.inline_property_bytes,
                 )
@@ -200,7 +208,7 @@ fn bench_scalar_directed_128_sidecar_4_bulk() -> canbench_rs::BenchResult {
             GraphMutationExecutor::insert_directed_edge_with(
                 &store,
                 edge.source_vertex_id,
-                edge.target_vertex_id,
+                local_target(edge),
                 Some(label),
                 properties.iter().cloned(),
                 0.into(),
@@ -223,7 +231,7 @@ fn bench_scalar_directed_128_sidecar_4_per_property() -> canbench_rs::BenchResul
         let _scope = canbench_rs::bench_scope("scalar_directed_128_sidecar_4_per_property");
         for edge in &input {
             let handle = store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
             for (property_id, value) in properties.iter().cloned() {
                 store
@@ -269,7 +277,7 @@ fn bench_scalar_directed_1024_width_0() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("scalar_directed_1024_w0");
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
     })
@@ -284,7 +292,7 @@ fn bench_scalar_directed_1024_width_8() -> canbench_rs::BenchResult {
             store
                 .insert_directed_edge_with_inline_property_bytes(
                     edge.source_vertex_id,
-                    edge.target_vertex_id,
+                    local_target(edge),
                     Some(label),
                     &edge.inline_property_bytes,
                 )
@@ -300,7 +308,7 @@ fn bench_scalar_fan_out_128_width_0() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("scalar_fan_out_128_w0");
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
     })
@@ -313,7 +321,7 @@ fn bench_scalar_fan_out_1024_width_0() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("scalar_fan_out_1024_w0");
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
     })
@@ -326,7 +334,7 @@ fn bench_scalar_two_parallel_per_bucket_128_width_0() -> canbench_rs::BenchResul
         let _scope = canbench_rs::bench_scope("scalar_two_parallel_per_bucket_128_w0");
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
     })
@@ -409,7 +417,7 @@ fn setup_fan_in_directed_edges(
         .into_iter()
         .map(|source| BatchEdgeInput {
             source_vertex_id: source,
-            target_vertex_id: hub,
+            target: BatchEdgeTarget::Local(hub),
             catalog_label: Some(label),
             directed: true,
             inline_property_bytes: inline_property_bytes.clone(),
@@ -426,7 +434,7 @@ fn bench_scalar_fan_in_128_width_0() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
         black_box(input.len());
@@ -440,7 +448,7 @@ fn bench_scalar_fan_in_8_width_0() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
         black_box(input.len());
@@ -454,7 +462,7 @@ fn bench_scalar_fan_in_32_width_0() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
         black_box(input.len());
@@ -468,7 +476,7 @@ fn bench_scalar_directed_128_width_0_message_drain() -> canbench_rs::BenchResult
     canbench_rs::bench_fn(|| {
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
         store
@@ -488,7 +496,7 @@ fn bench_scalar_fan_in_128_width_0_message_drain() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         for edge in &input {
             store
-                .insert_directed_edge(edge.source_vertex_id, edge.target_vertex_id, Some(label))
+                .insert_directed_edge(edge.source_vertex_id, local_target(edge), Some(label))
                 .expect("scalar insert");
         }
         let drain = canbench_rs::bench_scope("message_boundary_drain");

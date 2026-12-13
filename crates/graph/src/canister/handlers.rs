@@ -451,7 +451,7 @@ async fn execute_ordered_edge_batch_impl(
                 .collect::<Result<Vec<_>, String>>()?;
             Ok(BatchEdgeInput {
                 source_vertex_id: item.source_local_vertex_id.into(),
-                target_vertex_id: item.target_local_vertex_id.into(),
+                target: item.target.into(),
                 catalog_label: item.catalog_edge_label_id,
                 directed: item.directed,
                 inline_property_bytes: item.inline_property_bytes.clone(),
@@ -551,7 +551,7 @@ async fn execute_ordered_edge_batch_resumable(
             .collect::<Result<Vec<_>, String>>()?;
         edges.push(BatchEdgeInput {
             source_vertex_id: item.source_local_vertex_id.into(),
-            target_vertex_id: item.target_local_vertex_id.into(),
+            target: item.target.into(),
             catalog_label: item.catalog_edge_label_id,
             directed: item.directed,
             inline_property_bytes: item.inline_property_bytes.clone(),
@@ -714,31 +714,44 @@ async fn execute_ordered_vertex_batch_impl(
     ))
 }
 
-/// Execute the largest budget-fitting prefix of a candidate ordered batch and return the
-/// committed prefix length (ADR 0060 `Resumable` mode).
-///
-/// `instruction_source` reads the current per-message instruction count; `perform(item_index)`
-/// executes one pre-validated item and must be infallible — an unexpected failure traps so the IC
-/// rolls back the whole message instead of exposing a partially committed prefix.
 /// Refuses an edge batch with an edge its graph type does not let connect its ends.
 fn refuse_unconnectable_batch_edges(
     store: &GraphStore,
     table: &LabelIndex,
     edges: &[BatchEdgeInput],
 ) -> Result<(), String> {
+    use crate::facade::BatchEdgeTarget;
+    // A remote end's labels are on its own shard, so a label that constrains its endpoints
+    // (ADR 0147) cannot be checked here, and does not yet join two shards.
+    for edge in edges {
+        if let BatchEdgeTarget::Remote(_) = edge.target
+            && let Some(entry) = edge.catalog_label.and_then(|id| table.edge(id))
+            && !entry.endpoints.is_empty()
+        {
+            return Err(format!(
+                "edge label `{}` constrains its endpoints, so it cannot join vertices of two shards yet",
+                entry.name
+            ));
+        }
+    }
     crate::facade::batch_write::refuse_unconnectable_edges(
         table,
-        edges.iter().map(|edge| {
-            (
-                edge.catalog_label,
-                edge.source_vertex_id,
-                edge.target_vertex_id,
-            )
+        edges.iter().filter_map(|edge| match edge.target {
+            BatchEdgeTarget::Local(target) => {
+                Some((edge.catalog_label, edge.source_vertex_id, target))
+            }
+            BatchEdgeTarget::Remote(_) => None,
         }),
         |vertex| store.vertex_labels(vertex),
     )
 }
 
+/// Execute the largest budget-fitting prefix of a candidate ordered batch and return the
+/// committed prefix length (ADR 0060 `Resumable` mode).
+///
+/// `instruction_source` reads the current per-message instruction count; `perform(item_index)`
+/// executes one pre-validated item and must be infallible — an unexpected failure traps so the IC
+/// rolls back the whole message instead of exposing a partially committed prefix.
 pub(crate) fn resumable_prefix_len(
     item_count: usize,
     mut instruction_source: impl FnMut() -> u64,
@@ -1035,7 +1048,7 @@ pub async fn execute_ordered_mixed_batch(
         .zip(edge_properties)
         .map(|(item, initial_edge_properties)| BatchEdgeInput {
             source_vertex_id: item.source_local_vertex_id.into(),
-            target_vertex_id: item.target_local_vertex_id.into(),
+            target: item.target.into(),
             catalog_label: item.catalog_edge_label_id,
             directed: item.directed,
             inline_property_bytes: item.inline_property_bytes,
@@ -2283,6 +2296,14 @@ pub fn apply_remote_copies(
 /// Router → graph: unpins delivered remote-edge copies.
 pub fn ack_remote_copies(ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>) {
     GraphStore::new().ack_remote_copies(ids);
+}
+
+/// Router → graph: forgets that copies `from` sent were written, once `from` has unpinned them.
+pub fn forget_remote_copies(
+    from: gleaph_graph_kernel::federation::ShardId,
+    ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>,
+) {
+    GraphStore::new().forget_remote_copies(from, ids);
 }
 
 /// Router → graph: unpin (ack) unique effects after the Router has durably applied them. Per-effect;
@@ -3763,7 +3784,7 @@ mod tests {
             resolved_properties: ResolvedPropertyTable::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: tokyo.into(),
-                target_local_vertex_id: ann.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(ann.into()),
                 directed: true,
                 catalog_edge_label_id: Some(road),
                 inline_property_bytes: Vec::new(),
@@ -4812,7 +4833,7 @@ mod tests {
             resolved_properties: ResolvedPropertyTable::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: 3.into(),
-                target_local_vertex_id: 9.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(9.into()),
                 directed: true,
                 catalog_edge_label_id: None,
                 inline_property_bytes: Vec::new(),
@@ -4857,7 +4878,8 @@ mod tests {
 
         let mut conflicting = request;
         let OrderedEdgeBatchGraphRequest::V1(ref mut request) = conflicting;
-        request.items[0].target_local_vertex_id = 10.into();
+        request.items[0].target =
+            gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(10.into());
         let conflicting_args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
             mutation_id: 71_001.into(),
             graph_request_fingerprint: fingerprint,
@@ -4978,7 +5000,7 @@ mod tests {
             resolved_properties: ResolvedPropertyTable::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: source.into(),
-                target_local_vertex_id: target.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(target.into()),
                 directed: true,
                 catalog_edge_label_id: Some(label),
                 inline_property_bytes: Vec::new(),
@@ -5026,7 +5048,9 @@ mod tests {
             items: vec![
                 OrderedEdgeBatchGraphItemV1 {
                     source_local_vertex_id: source.into(),
-                    target_local_vertex_id: first_target.into(),
+                    target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(
+                        first_target.into(),
+                    ),
                     directed: true,
                     catalog_edge_label_id: Some(label),
                     inline_property_bytes: Vec::new(),
@@ -5034,7 +5058,9 @@ mod tests {
                 },
                 OrderedEdgeBatchGraphItemV1 {
                     source_local_vertex_id: source.into(),
-                    target_local_vertex_id: second_target.into(),
+                    target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(
+                        second_target.into(),
+                    ),
                     directed: true,
                     catalog_edge_label_id: Some(label),
                     inline_property_bytes: Vec::new(),
@@ -5173,6 +5199,82 @@ mod tests {
         );
     }
 
+    fn remote_edge_args(
+        mutation_id: MutationId,
+        source: VertexId,
+        target: GlobalVertexId,
+        labels: (ResolvedLabelTable, Option<EdgeLabelId>),
+    ) -> OrderedEdgeBatchGraphArgs {
+        let request = OrderedEdgeBatchGraphRequest::V1(OrderedEdgeBatchGraphRequestV1 {
+            graph_id: GraphId::from_raw(77),
+            target_shard_id: TEST_SHARD_ID,
+            target_graph_canister: Principal::management_canister(),
+            resolved_labels: labels.0,
+            resolved_properties: ResolvedPropertyTable::default(),
+            items: vec![OrderedEdgeBatchGraphItemV1 {
+                source_local_vertex_id: source.into(),
+                target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Remote(target),
+                directed: true,
+                catalog_edge_label_id: labels.1,
+                inline_property_bytes: Vec::new(),
+                resolved_initial_edge_properties: Vec::new(),
+            }],
+        });
+        OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
+            mutation_id,
+            graph_request_fingerprint: ordered_edge_batch_graph_request_fingerprint(&request)
+                .expect("fingerprint"),
+            execution_mode: OrderedBatchExecutionModeV1::Atomic,
+            indexed_property_catalog: gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
+            request,
+        })
+    }
+
+    #[test]
+    fn ordered_edge_batch_with_a_remote_target_pins_the_mirror_copy() {
+        attach_test_federation(TEST_SHARD_ID);
+        let store = GraphStore::new();
+        let source = store.insert_vertex().expect("source vertex");
+        let target = GlobalVertexId::new(ShardId::new(5), 3.into());
+        let mutation_id = MutationId::new(77_001);
+        let result = pollster::block_on(execute_ordered_edge_batch(remote_edge_args(
+            mutation_id,
+            source,
+            target,
+            (ResolvedLabelTable::default(), None),
+        )))
+        .expect("remote edge batch");
+        let GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) =
+            result
+        else {
+            panic!("expected a completed receipt");
+        };
+        assert_eq!(receipt.logical_edge_count, 1);
+        let copies = store.remote_copies_page(mutation_id, None, 16);
+        assert_eq!(copies.len(), 1, "the home shard pins one mirror copy");
+        assert_eq!(copies[0].to_shard, ShardId::new(5));
+        assert_eq!(copies[0].copy.target, target);
+    }
+
+    #[test]
+    fn ordered_edge_batch_refuses_a_constrained_label_across_shards() {
+        attach_test_federation(TEST_SHARD_ID);
+        let (table, _, _, road) = city_roads();
+        let source = GraphStore::new().insert_vertex().expect("source vertex");
+        let target = GlobalVertexId::new(ShardId::new(5), 3.into());
+        let error = pollster::block_on(execute_ordered_edge_batch(remote_edge_args(
+            MutationId::new(77_002),
+            source,
+            target,
+            (table, Some(road)),
+        )))
+        .unwrap_err();
+        assert!(
+            error.contains("cannot join vertices of two shards"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn resumable_edge_handler_commits_the_budget_fitting_prefix() {
         let store = GraphStore::new();
@@ -5192,7 +5294,9 @@ mod tests {
                 .iter()
                 .map(|&target| OrderedEdgeBatchGraphItemV1 {
                     source_local_vertex_id: source.into(),
-                    target_local_vertex_id: target.into(),
+                    target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(
+                        target.into(),
+                    ),
                     directed: true,
                     catalog_edge_label_id: Some(label),
                     inline_property_bytes: Vec::new(),

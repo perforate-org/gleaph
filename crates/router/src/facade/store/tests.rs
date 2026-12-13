@@ -3817,7 +3817,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         resolved_properties: Default::default(),
         items: vec![OrderedEdgeBatchGraphItemV1 {
             source_local_vertex_id: 10.into(),
-            target_local_vertex_id: 11.into(),
+            target: gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(11.into()),
             directed: true,
             catalog_edge_label_id: None,
             inline_property_bytes: Vec::new(),

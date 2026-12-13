@@ -345,6 +345,16 @@ fn ack_remote_copies(ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>) {
     canister::handlers::ack_remote_copies(ids);
 }
 
+/// Router → graph: forgets that remote-edge copies shard `from` sent were written, once `from`
+/// has unpinned them, so a copy is never written twice (ADR 0161).
+#[update(guard = "guard_router_canister")]
+fn forget_remote_copies(
+    from: gleaph_graph_kernel::federation::ShardId,
+    ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>,
+) {
+    canister::handlers::forget_remote_copies(from, ids);
+}
+
 /// Router → graph: bounded purge of a `ShardLocalGlobal` constraint's local unique entries for the
 /// DROP drain, returning whether the constraint's local table is now empty (ADR 0030). An
 /// update so the purge is replicated.

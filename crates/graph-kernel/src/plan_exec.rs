@@ -18,7 +18,7 @@ use crate::entry::{
     ConstraintNameId, EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, GraphId,
     MAX_EDGE_INLINE_PROPERTY_BYTES, PropertyId, VertexLabelId,
 };
-use crate::federation::{LocalVertexId, LocalVertexIds, ShardId};
+use crate::federation::{GlobalVertexId, LocalVertexId, LocalVertexIds, ShardId};
 
 /// Router-issued mutation id. `0` is reserved; ids are never reused.
 #[repr(transparent)]
@@ -379,11 +379,22 @@ pub struct ResolvedOrderedEdgePropertyV1 {
     pub value: CanonicalGqlValueBytesV1,
 }
 
+/// The far end of an ordered edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum OrderedEdgeTargetV1 {
+    /// A vertex of the request's target shard.
+    Local(LocalVertexId),
+    /// A vertex of another shard (ADR 0161). The target shard writes the edge's home copy and
+    /// pins the mirror copy that shard owes, so the source is the home end: a directed edge's
+    /// source, an undirected edge's larger end by global id.
+    Remote(GlobalVertexId),
+}
+
 /// One logical edge in the immutable Router → Graph ordered request.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct OrderedEdgeBatchGraphItemV1 {
     pub source_local_vertex_id: LocalVertexId,
-    pub target_local_vertex_id: LocalVertexId,
+    pub target: OrderedEdgeTargetV1,
     pub directed: bool,
     pub catalog_edge_label_id: Option<EdgeLabelId>,
     pub inline_property_bytes: Vec<u8>,
@@ -622,7 +633,7 @@ impl OrderedMixedBatchGraphRequest {
                     let target = resolve_ordered_mixed_endpoint(item.target, allocated_vertex_ids)?;
                     edges.push(OrderedEdgeBatchGraphItemV1 {
                         source_local_vertex_id: source,
-                        target_local_vertex_id: target,
+                        target: OrderedEdgeTargetV1::Local(target),
                         directed: item.directed,
                         catalog_edge_label_id: item.catalog_edge_label_id,
                         inline_property_bytes: item.inline_property_bytes.clone(),
@@ -837,6 +848,20 @@ impl OrderedEdgeBatchGraphRequest {
                     "ordered edge item {ordinal} inline property bytes exceed bound"
                 ));
             }
+            if let OrderedEdgeTargetV1::Remote(target) = item.target {
+                if target.shard_id == request.target_shard_id {
+                    return Err(format!(
+                        "ordered edge item {ordinal} has a remote target on the target shard"
+                    ));
+                }
+                let source =
+                    GlobalVertexId::new(request.target_shard_id, item.source_local_vertex_id);
+                if !item.directed && source < target {
+                    return Err(format!(
+                        "ordered edge item {ordinal} is undirected and its home end is remote"
+                    ));
+                }
+            }
             let mut property_ids = BTreeSet::new();
             for property in &item.resolved_initial_edge_properties {
                 if !property_ids.insert(property.property_id) {
@@ -958,7 +983,16 @@ pub fn encode_ordered_edge_batch_graph_request(
     out.extend_from_slice(&(request.items.len() as u32).to_le_bytes());
     for item in &request.items {
         out.extend_from_slice(&item.source_local_vertex_id.to_le_bytes());
-        out.extend_from_slice(&item.target_local_vertex_id.to_le_bytes());
+        match item.target {
+            OrderedEdgeTargetV1::Local(target) => {
+                out.push(0);
+                out.extend_from_slice(&target.to_le_bytes());
+            }
+            OrderedEdgeTargetV1::Remote(target) => {
+                out.push(1);
+                out.extend_from_slice(&target.to_le_bytes());
+            }
+        }
         out.push(u8::from(item.directed));
         match item.catalog_edge_label_id {
             None => out.push(0),
@@ -2715,7 +2749,7 @@ mod tests {
             resolved_properties: ResolvedPropertyTable::default(),
             items: vec![OrderedEdgeBatchGraphItemV1 {
                 source_local_vertex_id: 3.into(),
-                target_local_vertex_id: 9.into(),
+                target: OrderedEdgeTargetV1::Local(9.into()),
                 directed: true,
                 catalog_edge_label_id: None,
                 inline_property_bytes: Vec::new(),
@@ -2747,10 +2781,55 @@ mod tests {
     }
 
     #[test]
+    fn ordered_graph_request_remote_target_names_another_shard_from_the_home_end() {
+        let request = |target, directed| {
+            OrderedEdgeBatchGraphRequest::V1(OrderedEdgeBatchGraphRequestV1 {
+                graph_id: GraphId::from_raw(7),
+                target_shard_id: ShardId::new(2),
+                target_graph_canister: Principal::management_canister(),
+                resolved_labels: ResolvedLabelTable::default(),
+                resolved_properties: ResolvedPropertyTable::default(),
+                items: vec![OrderedEdgeBatchGraphItemV1 {
+                    source_local_vertex_id: 3.into(),
+                    target: OrderedEdgeTargetV1::Remote(target),
+                    directed,
+                    catalog_edge_label_id: None,
+                    inline_property_bytes: Vec::new(),
+                    resolved_initial_edge_properties: Vec::new(),
+                }],
+            })
+        };
+        let lower = GlobalVertexId::new(ShardId::new(1), 9.into());
+        let higher = GlobalVertexId::new(ShardId::new(3), 1.into());
+        request(higher, true).validate().expect("directed remote");
+        request(lower, false).validate().expect("home end is local");
+        assert!(
+            request(higher, false)
+                .validate()
+                .unwrap_err()
+                .contains("home end is remote")
+        );
+        assert!(
+            request(GlobalVertexId::new(ShardId::new(2), 9.into()), true)
+                .validate()
+                .unwrap_err()
+                .contains("remote target on the target shard")
+        );
+        let remote = encode_ordered_edge_batch_graph_request(&request(lower, true)).unwrap();
+        let OrderedEdgeBatchGraphRequest::V1(mut swapped) = request(lower, true);
+        swapped.items[0].target = OrderedEdgeTargetV1::Local(9.into());
+        assert_ne!(
+            remote,
+            encode_ordered_edge_batch_graph_request(&OrderedEdgeBatchGraphRequest::V1(swapped))
+                .unwrap()
+        );
+    }
+
+    #[test]
     fn ordered_edge_request_uses_payload_instead_of_fixed_item_count() {
         let item = OrderedEdgeBatchGraphItemV1 {
             source_local_vertex_id: 1.into(),
-            target_local_vertex_id: 2.into(),
+            target: OrderedEdgeTargetV1::Local(2.into()),
             directed: true,
             catalog_edge_label_id: None,
             inline_property_bytes: Vec::new(),
@@ -2925,7 +3004,7 @@ mod tests {
         let OrderedEdgeBatchGraphRequest::V1(edges) = phases.edge_request;
         assert_eq!(edges.items.len(), 1);
         assert_eq!(edges.items[0].source_local_vertex_id, 41);
-        assert_eq!(edges.items[0].target_local_vertex_id, 9);
+        assert_eq!(edges.items[0].target, OrderedEdgeTargetV1::Local(9.into()));
 
         let error = request
             .plan_phases(&[])
@@ -2937,7 +3016,7 @@ mod tests {
     fn ordered_graph_fingerprint_changes_with_item_order_and_payload() {
         let item = |source, target| OrderedEdgeBatchGraphItemV1 {
             source_local_vertex_id: source,
-            target_local_vertex_id: target,
+            target: OrderedEdgeTargetV1::Local(target),
             directed: true,
             catalog_edge_label_id: None,
             inline_property_bytes: Vec::new(),

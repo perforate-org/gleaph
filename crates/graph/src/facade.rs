@@ -40,7 +40,8 @@ pub(crate) use store::{
     reason = "batch placement types are re-exported for canbench and test callers"
 )]
 pub(crate) use batch_placement::{
-    BatchEdgeInput, BatchEdgeIntent, BatchEdgeIntentRole, BatchPlacementError, BatchPlacementKey,
+    BatchEdgeInput, BatchEdgeIntent, BatchEdgeIntentRole, BatchEdgeTarget, BatchPlacementError,
+    BatchPlacementKey,
 };
 
 pub(crate) use stable::memory::stable_memory_stats;

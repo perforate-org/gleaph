@@ -1019,12 +1019,12 @@ fn build_graph_request(
         }
         crate::types::ClassifiedAtomicInsertRequest::Edge(request) => {
             let endpoints = request
-                .decode_same_shard_endpoints(encoding_key)
+                .decode_home_shard_endpoints(encoding_key)
                 .map_err(invalid)?;
-            if endpoints
-                .iter()
-                .any(|(source, _target_id)| source.shard_id != target.shard_id)
-            {
+            // A bulk load writes no remote edges: it registers no delivery of their copies.
+            if endpoints.iter().any(|(home, other)| {
+                home.shard_id != target.shard_id || other.shard_id != target.shard_id
+            }) {
                 return Err(invalid(
                     "bulk-load edge endpoints resolve to a different shard",
                 ));

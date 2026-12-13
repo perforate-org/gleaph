@@ -718,18 +718,23 @@ impl OrderedEdgeBatchRequest {
         Ok(())
     }
 
-    /// Decode every classified endpoint and prove that the complete batch belongs to one shard.
+    /// Decode every classified endpoint and prove that the complete batch has one home shard.
+    ///
+    /// Each edge is returned as `(home, other)`: a directed edge's source and target, an
+    /// undirected edge's larger end by global id and its smaller one. The home end's shard writes
+    /// the edge; an edge whose other end is on another shard is a remote edge (ADR 0161), whose
+    /// mirror copy that shard pins for the Router to deliver.
     ///
     /// This is deliberately a read-only wire-boundary operation. Catalog resolution and the
     /// mutation reservation happen only after this proof succeeds.
-    pub(crate) fn decode_same_shard_endpoints(
+    pub(crate) fn decode_home_shard_endpoints(
         &self,
         key: &gleaph_graph_kernel::federation::ElementIdEncodingKey,
     ) -> Result<Vec<(GlobalVertexId, GlobalVertexId)>, String> {
         self.validate()?;
         let Self::V1(request) = self;
         let mut decoded = Vec::with_capacity(request.items.len());
-        let mut target_shard = None;
+        let mut home_shard = None;
         for (ordinal, item) in request.items.iter().enumerate() {
             let source_bytes: [u8; gleaph_graph_kernel::federation::ENCODED_VERTEX_ID_BYTES] =
                 item.source.as_slice().try_into().map_err(|_| {
@@ -747,19 +752,19 @@ impl OrderedEdgeBatchRequest {
                 key,
                 gleaph_graph_kernel::federation::EncodedVertexId(target_bytes),
             );
-            if source.shard_id != target.shard_id {
-                return Err(format!(
-                    "ordered edge item {ordinal} endpoints resolve to different shards"
-                ));
-            }
-            if let Some(expected) = target_shard {
-                if expected != source.shard_id {
-                    return Err("ordered edge batch resolves to multiple shards".into());
+            let (home, other) = if item.directed || source >= target {
+                (source, target)
+            } else {
+                (target, source)
+            };
+            if let Some(expected) = home_shard {
+                if expected != home.shard_id {
+                    return Err("ordered edge batch resolves to multiple home shards".into());
                 }
             } else {
-                target_shard = Some(source.shard_id);
+                home_shard = Some(home.shard_id);
             }
-            decoded.push((source, target));
+            decoded.push((home, other));
         }
         Ok(decoded)
     }
@@ -785,7 +790,7 @@ impl OrderedEdgeBatchRequest {
             .zip(endpoints)
             .enumerate()
             .map(|(ordinal, (item, (source, target)))| {
-                if source.shard_id != target_shard_id || target.shard_id != target_shard_id {
+                if source.shard_id != target_shard_id {
                     return Err(format!(
                         "ordered edge item {ordinal} does not target the selected shard"
                     ));
@@ -828,7 +833,13 @@ impl OrderedEdgeBatchRequest {
                 Ok(
                     gleaph_graph_kernel::plan_exec::OrderedEdgeBatchGraphItemV1 {
                         source_local_vertex_id: source.local_vertex_id,
-                        target_local_vertex_id: target.local_vertex_id,
+                        target: if target.shard_id == target_shard_id {
+                            gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(
+                                target.local_vertex_id,
+                            )
+                        } else {
+                            gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Remote(*target)
+                        },
                         directed: item.directed,
                         catalog_edge_label_id,
                         inline_property_bytes: item.inline_property.clone().unwrap_or_default(),
@@ -2973,7 +2984,7 @@ mod tests {
     }
 
     #[test]
-    fn ordered_edge_request_decodes_and_requires_one_shard() {
+    fn ordered_edge_request_decodes_with_the_home_end_first() {
         use gleaph_graph_kernel::federation::{
             ElementIdEncodingKey, GlobalVertexId, encode_global_vertex_id,
         };
@@ -3001,10 +3012,10 @@ mod tests {
             }],
         });
         assert_eq!(
-            request.decode_same_shard_endpoints(&key).unwrap(),
+            request.decode_home_shard_endpoints(&key).unwrap(),
             vec![(
-                GlobalVertexId::new(ShardId::new(3), 11.into()),
                 GlobalVertexId::new(ShardId::new(3), 12.into()),
+                GlobalVertexId::new(ShardId::new(3), 11.into()),
             )]
         );
 
@@ -3014,8 +3025,8 @@ mod tests {
                 ShardId::new(3),
                 Principal::self_authenticating([9; 32]),
                 &[(
-                    GlobalVertexId::new(ShardId::new(3), 11.into()),
                     GlobalVertexId::new(ShardId::new(3), 12.into()),
+                    GlobalVertexId::new(ShardId::new(3), 11.into()),
                 )],
                 gleaph_graph_kernel::plan_exec::ResolvedLabelTable::default(),
                 gleaph_graph_kernel::plan_exec::ResolvedPropertyTable {
@@ -3029,11 +3040,74 @@ mod tests {
         let gleaph_graph_kernel::plan_exec::OrderedEdgeBatchGraphRequest::V1(graph_request) =
             graph_request;
         assert_eq!(graph_request.graph_id, GraphId::from_raw(7));
-        assert_eq!(graph_request.items[0].source_local_vertex_id, 11);
+        assert_eq!(graph_request.items[0].source_local_vertex_id, 12);
+        assert_eq!(
+            graph_request.items[0].target,
+            gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Local(11.into())
+        );
         assert_eq!(
             graph_request.items[0].resolved_initial_edge_properties[0].property_id,
             PropertyId::from_raw(4)
         );
+    }
+
+    #[test]
+    fn ordered_edge_request_names_a_remote_end_and_refuses_two_home_shards() {
+        use gleaph_graph_kernel::federation::{
+            ElementIdEncodingKey, GlobalVertexId, encode_global_vertex_id,
+        };
+
+        let key = ElementIdEncodingKey::host_test_fixture();
+        let at = |shard: u32, local: u32| {
+            encode_global_vertex_id(&key, GlobalVertexId::new(ShardId::new(shard), local.into()))
+                .0
+                .to_vec()
+        };
+        let item = |source: Vec<u8>, target: Vec<u8>| OrderedEdgeInsertRequestItemV1 {
+            source,
+            target,
+            directed: true,
+            edge_label_name: None,
+            inline_property: None,
+            initial_edge_properties: vec![],
+        };
+        let request = |items| {
+            OrderedEdgeBatchRequest::V1(OrderedEdgeBatchRequestV1 {
+                mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                    session: 1,
+                    seq: 16,
+                    ack_below: 0,
+                },
+                graph_name: None,
+                items,
+            })
+        };
+
+        let remote = request(vec![item(at(3, 11), at(4, 12))]);
+        let endpoints = remote.decode_home_shard_endpoints(&key).unwrap();
+        let far = GlobalVertexId::new(ShardId::new(4), 12.into());
+        assert_eq!(
+            endpoints,
+            vec![(GlobalVertexId::new(ShardId::new(3), 11.into()), far)]
+        );
+        let gleaph_graph_kernel::plan_exec::OrderedEdgeBatchGraphRequest::V1(graph_request) =
+            remote
+                .to_graph_request(
+                    GraphId::from_raw(7),
+                    ShardId::new(3),
+                    Principal::self_authenticating([9; 32]),
+                    &endpoints,
+                    gleaph_graph_kernel::plan_exec::ResolvedLabelTable::default(),
+                    gleaph_graph_kernel::plan_exec::ResolvedPropertyTable::default(),
+                )
+                .unwrap();
+        assert_eq!(
+            graph_request.items[0].target,
+            gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1::Remote(far)
+        );
+
+        let split = request(vec![item(at(3, 11), at(4, 12)), item(at(4, 13), at(3, 14))]);
+        assert!(split.decode_home_shard_endpoints(&key).is_err());
     }
 }
 
