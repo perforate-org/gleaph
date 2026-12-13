@@ -1,6 +1,5 @@
 //! A walk across two shards, each shard on its own thread (the store is thread-local).
 
-use std::collections::BTreeSet;
 use std::sync::mpsc;
 use std::thread;
 
@@ -168,6 +167,7 @@ fn link_with(
 enum Keep {
     One,
     All,
+    Cheapest(usize),
 }
 
 /// What the Router makes of `query`: the plan on every shard, then every exit followed, and the
@@ -223,52 +223,45 @@ fn follow_keeping(
 /// The shortest candidates per origin and destination, resumed after the search: what the
 /// Router's settling does, with costs ordered as GQL numbers.
 fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
-    let cost = |bytes: &[u8]| Value::from_binary_bytes(bytes).expect("cost decodes");
     let order = |left: &Value, right: &Value| {
         leaph_gql::numeric_order::compare_normalized_numeric(left, right).expect("numeric costs")
     };
-    let mut best: BTreeMap<(Vec<u8>, GlobalVertexId), Value> = BTreeMap::new();
-    for exit in &held {
-        for row in &exit.rows.rows {
-            let candidate = row.candidate.as_ref().expect("candidate key");
-            let this = cost(&candidate.cost);
-            let key = (candidate.origin.clone(), candidate.dst);
-            match best.get(&key) {
-                Some(least) if order(least, &this).is_le() => {}
-                _ => {
-                    best.insert(key, this);
-                }
-            }
-        }
-    }
-    let mut taken = BTreeSet::new();
-    let mut out = Vec::new();
+    let mut rows = Vec::new();
     for exit in held {
         let op = exit.rows.resume.op();
-        let mut rows = Vec::new();
         for mut row in exit.rows.rows {
             let candidate = row.candidate.take().expect("candidate key");
-            let key = (candidate.origin, candidate.dst);
-            if best
-                .get(&key)
-                .is_none_or(|least| order(least, &cost(&candidate.cost)).is_ne())
-            {
-                continue;
-            }
-            if keep == Keep::One && !taken.insert(key) {
-                continue;
-            }
-            rows.push(row);
+            let cost = Value::from_binary_bytes(&candidate.cost).expect("cost decodes");
+            rows.push((
+                cost,
+                (candidate.origin, candidate.dst),
+                exit.shard_id,
+                op,
+                row,
+            ));
         }
-        if !rows.is_empty() {
-            out.push(WalkExitV1 {
-                shard_id: exit.shard_id,
-                rows: WalkRowsV1 {
-                    resume: WalkResumeV1::Before(op + 1),
-                    rows,
-                },
-            });
+    }
+    rows.sort_by(|left, right| order(&left.0, &right.0));
+    let mut taken: BTreeMap<(Vec<u8>, GlobalVertexId), (usize, Value)> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (cost, key, shard_id, op, row) in rows {
+        let (count, least) = taken.entry(key).or_insert((0, cost.clone()));
+        let keeps = match keep {
+            Keep::One => *count < 1,
+            Keep::All => order(least, &cost).is_eq(),
+            Keep::Cheapest(k) => *count < k,
+        };
+        if !keeps {
+            continue;
         }
+        *count += 1;
+        out.push(WalkExitV1 {
+            shard_id,
+            rows: WalkRowsV1 {
+                resume: WalkResumeV1::Before(op + 1),
+                rows: vec![row],
+            },
+        });
     }
     out
 }
@@ -526,7 +519,7 @@ fn a_variable_length_path_stops_at_its_bound_on_another_shard() {
 }
 
 /// ann's shard holds a three-hop path to dora; the two-hop one runs through bob on the other.
-fn shortest_fixture() -> (Shard, Shard, GlobalVertexId, GlobalVertexId) {
+fn shortest_fixture() -> (Shard, Shard, GlobalVertexId, GlobalVertexId, GlobalVertexId) {
     let home = Shard::new(0);
     let away = Shard::new(1);
     let bob = away.run(|store| insert_person(store, "bob", 5));
@@ -543,7 +536,7 @@ fn shortest_fixture() -> (Shard, Shard, GlobalVertexId, GlobalVertexId) {
     local_edge(&home, fay, dora);
     link(&home, &away, ann, bob);
     link(&away, &home, bob, dora);
-    (home, away, ann, dora)
+    (home, away, ann, dora, bob)
 }
 
 fn path_hops(row: &BTreeMap<String, Value>) -> usize {
@@ -555,7 +548,7 @@ fn path_hops(row: &BTreeMap<String, Value>) -> usize {
 
 #[test]
 fn the_shortest_path_may_run_through_another_shard() {
-    let (home, away, _, _) = shortest_fixture();
+    let (home, away, _, _, _) = shortest_fixture();
     let query = "MATCH p = ANY SHORTEST (a)-[e]->{1,5}(c) \
                  WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
     let rows = follow(&home, &away, query);
@@ -569,7 +562,7 @@ fn the_shortest_path_may_run_through_another_shard() {
 
 #[test]
 fn all_shortest_paths_gather_from_every_shard() {
-    let (home, away, ann, dora) = shortest_fixture();
+    let (home, away, ann, dora, _) = shortest_fixture();
     let gus = home.run(|store| insert_person(store, "gus", 60));
     local_edge(&home, ann, gus);
     local_edge(&home, gus, dora);
@@ -628,4 +621,36 @@ fn the_cheapest_path_may_take_more_hops_through_another_shard() {
         2,
         "1 + 2 through bob beats the direct 10"
     );
+}
+
+#[test]
+fn k_shortest_paths_gather_from_every_shard() {
+    let (home, away, _, _, _) = shortest_fixture();
+    let query = "MATCH p = SHORTEST 2 (a)-[e]->{1,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow_keeping(&home, &away, query, Keep::Cheapest(2));
+    let mut hops: Vec<usize> = rows.iter().map(path_hops).collect();
+    hops.sort_unstable();
+    assert_eq!(
+        hops,
+        vec![2, 3],
+        "through bob, then the long way at home: {rows:?}"
+    );
+}
+
+#[test]
+fn a_lower_bound_finds_the_longer_paths_through_another_shard() {
+    let (home, away, _, dora, bob) = shortest_fixture();
+    let ian = away.run(|store| insert_person(store, "ian", 7));
+    local_edge(&away, bob, ian);
+    link(&away, &home, ian, dora);
+    let query = "MATCH p = ALL SHORTEST (a)-[e]->{3,5}(c) \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow_keeping(&home, &away, query, Keep::All);
+    assert_eq!(
+        rows.len(),
+        2,
+        "through eve and fay, and through bob and ian: {rows:?}"
+    );
+    assert!(rows.iter().all(|row| path_hops(row) == 3));
 }
