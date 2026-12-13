@@ -229,6 +229,16 @@ impl PlanRow {
         out
     }
 
+    /// A copy of this row with `name` bound to `binding` in place of what it bound: the one row a
+    /// `SHORTEST k GROUP` search across shards gathers its paths into, from rows that each bound
+    /// one path.
+    #[must_use]
+    pub(crate) fn regrouped(&self, name: &str, binding: PlanBinding) -> Self {
+        let mut out = self.clone();
+        out.insert(name.to_owned(), binding);
+        out
+    }
+
     /// Bind each name in `names` this row leaves unbound to NULL: the row an OPTIONAL subquery
     /// passes through when it matched nothing.
     pub fn pad_unbound_with_null<'a>(&mut self, names: impl IntoIterator<Item = &'a String>) {

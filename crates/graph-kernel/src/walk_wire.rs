@@ -33,6 +33,11 @@ pub enum WalkResumeV1 {
     /// until every search has ended, keeps the shortest for each search and destination, and
     /// sends those on to run the plan from the next operator.
     Candidate(u32),
+    /// The paths the Router kept for this `SHORTEST k GROUP` search (ADR 0165): rows with the
+    /// same candidate origin and destination come together, and the receiver gathers each run
+    /// of them into one row, its path and edge variables bound to lists, then runs the plan from
+    /// the next operator.
+    Grouping(u32),
 }
 
 impl WalkResumeV1 {
@@ -44,7 +49,8 @@ impl WalkResumeV1 {
             | Self::FinishingHop(op)
             | Self::Extending(op)
             | Self::Searching(op)
-            | Self::Candidate(op) => op,
+            | Self::Candidate(op)
+            | Self::Grouping(op) => op,
         }
     }
 }
@@ -130,7 +136,8 @@ pub struct WalkCandidateV1 {
 pub struct WalkRowV1 {
     pub variables: Vec<CarriedVariableV1>,
     pub trail: Option<WalkTrailV1>,
-    /// For [`WalkResumeV1::Candidate`], what the Router chooses the row by.
+    /// For [`WalkResumeV1::Candidate`], what the Router chooses the row by; for
+    /// [`WalkResumeV1::Grouping`], which group the row belongs to.
     pub candidate: Option<WalkCandidateV1>,
 }
 

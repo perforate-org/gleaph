@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
-    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1, decode_walk_exits,
-    encode_walk_rows,
+    WalkCandidateV1, WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
+    decode_walk_exits, encode_walk_rows,
 };
 use leaph_gql_planner::plan::{PlanOp, ShortestMode};
 
@@ -63,6 +63,7 @@ struct Rule {
     /// `ALL SHORTEST` one plus every path as cheap.
     need: usize,
     ties: Ties,
+    rows: Rows,
     /// Whether a path stands in for another by cost alone, or also needs the hop bounds and no
     /// vertex the other lacks (`k` shortest, or a lower bound above one hop).
     reach: Reach,
@@ -72,6 +73,15 @@ struct Rule {
 enum Ties {
     One,
     All,
+}
+
+/// What the kept paths of one search and destination become.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Rows {
+    /// A row each.
+    Each,
+    /// One row together (`SHORTEST k GROUP`).
+    Gathered,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,6 +95,7 @@ impl Rule {
         let least = Self {
             need: 1,
             ties: Ties::One,
+            rows: Rows::Each,
             reach: Reach::Cost,
         };
         let Some(PlanOp::ShortestPath { mode, var_len, .. }) =
@@ -105,7 +116,17 @@ impl Rule {
             }
             ShortestMode::AnyShortest => (1, Ties::One),
         };
-        Self { need, ties, reach }
+        let rows = if matches!(mode, ShortestMode::ShortestKGroup(_)) {
+            Rows::Gathered
+        } else {
+            Rows::Each
+        };
+        Self {
+            need,
+            ties,
+            rows,
+            reach,
+        }
     }
 
     /// Whether `cover` can stand in for `path` on every way `path` could go on.
@@ -260,14 +281,17 @@ impl Candidates {
                 }
                 WalkResumeV1::Before(_)
                 | WalkResumeV1::FinishingHop(_)
-                | WalkResumeV1::Extending(_) => run.push(exit),
+                | WalkResumeV1::Extending(_)
+                | WalkResumeV1::Grouping(_) => run.push(exit),
             }
         }
         Ok(run)
     }
 
     /// Once nothing else runs: for each search and destination, the cheapest candidates its rule
-    /// keeps, sent on from the op after the search to the shard that found each.
+    /// keeps, sent on from the op after the search to the shard that found each; for
+    /// `SHORTEST k GROUP`, all of them together to the shard that found the cheapest, to gather
+    /// into one row.
     fn settle(&mut self, ops: &[PlanOp]) -> Result<Vec<WalkExitV1>, RouterError> {
         let mut held = Vec::with_capacity(self.held.len());
         for (shard, op, mut row) in self.held.drain(..) {
@@ -278,12 +302,18 @@ impl Candidates {
             held.push((cost, (op, candidate.origin, candidate.dst), shard, row));
         }
         held.sort_by(|left, right| left.0.cmp(&right.0));
-        let mut taken: HashMap<(u32, Vec<u8>, GlobalVertexId), (usize, Cost)> = HashMap::new();
-        let mut kept: BTreeMap<(ShardId, u32), Vec<WalkRowV1>> = BTreeMap::new();
-        for (cost, key, shard, row) in held {
+        let mut taken: HashMap<(u32, Vec<u8>, GlobalVertexId), (usize, Cost, ShardId)> =
+            HashMap::new();
+        let mut kept: BTreeMap<(ShardId, WalkResumeV1), Vec<WalkRowV1>> = BTreeMap::new();
+        let mut groups: BTreeMap<(ShardId, u32), Vec<Vec<WalkRowV1>>> = BTreeMap::new();
+        let mut group_of: HashMap<(u32, Vec<u8>, GlobalVertexId), (ShardId, usize)> =
+            HashMap::new();
+        for (cost, key, shard, mut row) in held {
             let op = key.0;
             let rule = Rule::of(ops, op);
-            let (count, least) = taken.entry(key).or_insert((0, cost.clone()));
+            let (count, least, first) = taken
+                .entry(key.clone())
+                .or_insert_with(|| (0, cost.clone(), shard));
             let keeps = match rule.ties {
                 Ties::One => *count < rule.need,
                 Ties::All => *least == cost,
@@ -292,16 +322,41 @@ impl Candidates {
                 continue;
             }
             *count += 1;
-            kept.entry((shard, op)).or_default().push(row);
+            if rule.rows == Rows::Gathered {
+                let (_, origin, dst) = key.clone();
+                row.candidate = Some(WalkCandidateV1 {
+                    origin,
+                    dst,
+                    cost: Vec::new(),
+                });
+                let first = *first;
+                let (shard, at) = *group_of.entry(key).or_insert_with(|| {
+                    let list = groups.entry((first, op)).or_default();
+                    list.push(Vec::new());
+                    (first, list.len() - 1)
+                });
+                if let Some(group) = groups
+                    .get_mut(&(shard, op))
+                    .and_then(|list| list.get_mut(at))
+                {
+                    group.push(row);
+                }
+                continue;
+            }
+            kept.entry((shard, WalkResumeV1::Before(op.saturating_add(1))))
+                .or_default()
+                .push(row);
+        }
+        for ((shard, op), list) in groups {
+            kept.entry((shard, WalkResumeV1::Grouping(op)))
+                .or_default()
+                .extend(list.into_iter().flatten());
         }
         Ok(kept
             .into_iter()
-            .map(|((shard_id, op), rows)| WalkExitV1 {
+            .map(|((shard_id, resume), rows)| WalkExitV1 {
                 shard_id,
-                rows: WalkRowsV1 {
-                    resume: WalkResumeV1::Before(op.saturating_add(1)),
-                    rows,
-                },
+                rows: WalkRowsV1 { resume, rows },
             })
             .collect())
     }
@@ -312,6 +367,8 @@ impl Candidates {
 fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
     let (op, within) = match exit.rows.resume {
         WalkResumeV1::Before(op) => (op, 0),
+        // Gathering finishes the search's op, after every path it held.
+        WalkResumeV1::Grouping(op) => (op, 2),
         WalkResumeV1::FinishingHop(op)
         | WalkResumeV1::Extending(op)
         | WalkResumeV1::Searching(op)
@@ -391,7 +448,7 @@ where
 #[cfg(test)]
 mod tests {
     use gleaph_graph_kernel::federation::LocalVertexId;
-    use gleaph_graph_kernel::walk_wire::{WalkCandidateV1, WalkTrailV1};
+    use gleaph_graph_kernel::walk_wire::WalkTrailV1;
 
     use super::*;
 
@@ -663,5 +720,42 @@ mod tests {
         assert_eq!(settled.len(), 1);
         assert_eq!(settled[0].shard_id, ShardId::new(1));
         assert_eq!(settled[0].rows.rows.len(), 2);
+    }
+
+    #[test]
+    fn k_shortest_group_sends_the_kept_paths_together_to_gather() {
+        let ops = [shortest(ShortestMode::ShortestKGroup(2), 1)];
+        let dst = vertex(1, 4);
+        let mut candidates = Candidates::default();
+        candidates
+            .sort(
+                &ops,
+                vec![
+                    exit(0, WalkResumeV1::Candidate(0), vec![candidate(7, dst, 1)]),
+                    exit(
+                        1,
+                        WalkResumeV1::Candidate(0),
+                        vec![candidate(7, dst, 2), candidate(7, dst, 3)],
+                    ),
+                ],
+            )
+            .expect("sort");
+        let settled = candidates.settle(&ops).expect("settle");
+        assert_eq!(settled.len(), 1, "{settled:?}");
+        assert_eq!(
+            settled[0].shard_id,
+            ShardId::new(0),
+            "where the cheapest is"
+        );
+        assert_eq!(settled[0].rows.resume, WalkResumeV1::Grouping(0));
+        assert_eq!(settled[0].rows.rows.len(), 2);
+        assert!(
+            settled[0]
+                .rows
+                .rows
+                .iter()
+                .all(|row| row.candidate.as_ref().is_some_and(|key| key.dst == dst)),
+            "each row names its group"
+        );
     }
 }
