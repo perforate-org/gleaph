@@ -80,6 +80,9 @@ pub(crate) enum WalkEntry {
     /// The first op is a `SHORTEST k GROUP` search whose kept paths the Router sent here: gather
     /// each run of rows of these sizes into one row (ADR 0165).
     Gathering(Vec<usize>),
+    /// The first op is a join (or holds it this many levels down its left arms) whose left arm
+    /// another shard ran: run its right arm over the rows, then the joins around it (ADR 0166).
+    Joining { depth: u32 },
 }
 
 impl<'a> SeededPlan<'a> {
@@ -119,6 +122,12 @@ impl<'a> SeededPlan<'a> {
         let entry = match resume {
             WalkResumeV1::Before(_) => WalkEntry::Start,
             WalkResumeV1::Grouping(_) => WalkEntry::Gathering(groups),
+            WalkResumeV1::Joining(join) => WalkEntry::Joining { depth: join.depth },
+            WalkResumeV1::Spread(_) => {
+                return Err(super::query::PlanQueryError::InvalidExpressionValue {
+                    expression: "rows spread to every shard resume only as joining rows".into(),
+                });
+            }
             WalkResumeV1::FinishingHop(_) => WalkEntry::FinishingHop,
             WalkResumeV1::Extending(_) => WalkEntry::Extending(trails),
             WalkResumeV1::Searching(_) => WalkEntry::Searching {
@@ -155,13 +164,18 @@ impl<'a> SeededPlan<'a> {
     /// seeded `CartesianProduct` arm) stays on this shard.
     #[must_use]
     pub(crate) fn walking(mut self, plan: &[PlanOp]) -> Self {
-        if self.walk.is_none()
-            && let Cow::Borrowed(ops) = &self.ops
-            && let Some(base) = plan.len().checked_sub(ops.len())
-            && plan
+        let Some(base) = plan.len().checked_sub(self.ops.len()) else {
+            return self;
+        };
+        let suffix = match &self.ops {
+            Cow::Borrowed(ops) => plan
                 .get(base..)
-                .is_some_and(|rest| std::ptr::eq(rest, *ops))
-        {
+                .is_some_and(|rest| std::ptr::eq(rest, *ops)),
+            // Seed rows replaced anchors in the arms of the plan's leading `CartesianProduct`:
+            // the ops are still the plan's from `base`, op for op (ADR 0166).
+            Cow::Owned(_) => matches!(plan.get(base), Some(PlanOp::CartesianProduct { .. })),
+        };
+        if self.walk.is_none() && suffix {
             self.walk = Some(WalkFrom {
                 base,
                 entry: WalkEntry::Start,
@@ -356,6 +370,16 @@ mod tests {
                     vec![labeled("g2")],
                 )]
             )
+        );
+    }
+
+    #[test]
+    fn a_seeded_product_still_walks_from_its_place_in_the_plan() {
+        let ops = three_patterns();
+        let mut seeded = SeededPlan::router_seed(&ops, vec![row_binding(&["g0"])]).walking(&ops);
+        assert!(
+            seeded.take_walk().is_some_and(|walk| walk.base == 0),
+            "seed rows replaced an anchor inside the product's arms, not the plan's ops"
         );
     }
 

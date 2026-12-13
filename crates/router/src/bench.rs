@@ -1358,6 +1358,7 @@ fn bench_execute_args(
         vertex_columns_blob: None,
         page: None,
         walk_resume_blob: None,
+        other_live_shards: None,
     }
 }
 

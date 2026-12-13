@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
-    WalkCandidateV1, WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
+    WalkCandidateV1, WalkExitV1, WalkJoinV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
     decode_walk_exits, encode_walk_rows,
 };
 use leaph_gql_planner::plan::{PlanOp, ShortestMode};
@@ -282,7 +282,9 @@ impl Candidates {
                 WalkResumeV1::Before(_)
                 | WalkResumeV1::FinishingHop(_)
                 | WalkResumeV1::Extending(_)
-                | WalkResumeV1::Grouping(_) => run.push(exit),
+                | WalkResumeV1::Grouping(_)
+                | WalkResumeV1::Joining(_)
+                | WalkResumeV1::Spread(_) => run.push(exit),
             }
         }
         Ok(run)
@@ -364,12 +366,55 @@ impl Candidates {
 
 /// How far down the plan a batch of rows stands: the op it resumes at, whether it resumes
 /// before that op or within it, and the shortest path it carries.
+/// Rows a shard spread for every other live shard of the graph to meet (ADR 0166), one exit for
+/// each of those shards.
+fn spread(
+    store: &RouterStore,
+    graph_id: GraphId,
+    exits: Vec<WalkExitV1>,
+) -> Result<Vec<WalkExitV1>, RouterError> {
+    if !exits
+        .iter()
+        .any(|exit| matches!(exit.rows.resume, WalkResumeV1::Spread(_)))
+    {
+        return Ok(exits);
+    }
+    let shards: Vec<ShardId> = store
+        .list_live_shards_for_graph_id(graph_id)?
+        .into_iter()
+        .map(|shard| shard.shard_id)
+        .collect();
+    Ok(spread_to(&shards, exits))
+}
+
+fn spread_to(shards: &[ShardId], exits: Vec<WalkExitV1>) -> Vec<WalkExitV1> {
+    let mut out = Vec::with_capacity(exits.len());
+    for exit in exits {
+        let WalkResumeV1::Spread(join) = exit.rows.resume else {
+            out.push(exit);
+            continue;
+        };
+        for &shard_id in shards.iter().filter(|&&shard| shard != exit.shard_id) {
+            out.push(WalkExitV1 {
+                shard_id,
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Joining(join),
+                    rows: exit.rows.rows.clone(),
+                },
+            });
+        }
+    }
+    out
+}
+
 fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
     let (op, within) = match exit.rows.resume {
         WalkResumeV1::Before(op) => (op, 0),
         // Gathering finishes the search's op, after every path it held.
         WalkResumeV1::Grouping(op) => (op, 2),
         WalkResumeV1::FinishingHop(op)
+        | WalkResumeV1::Joining(WalkJoinV1 { op, .. })
+        | WalkResumeV1::Spread(WalkJoinV1 { op, .. })
         | WalkResumeV1::Extending(op)
         | WalkResumeV1::Searching(op)
         | WalkResumeV1::Candidate(op) => (op, 1),
@@ -411,6 +456,7 @@ where
                 break;
             }
         }
+        exits = spread(follow.store, follow.graph_id, exits)?;
         let lowest = exits.iter().map(progress).min();
         if floor.is_some() && lowest <= floor {
             return Err(RouterError::Conflict(
@@ -756,6 +802,35 @@ mod tests {
                 .iter()
                 .all(|row| row.candidate.as_ref().is_some_and(|key| key.dst == dst)),
             "each row names its group"
+        );
+    }
+
+    #[test]
+    fn spread_rows_go_to_every_other_shard_to_join() {
+        let shards = [ShardId::new(0), ShardId::new(1), ShardId::new(2)];
+        let join = WalkJoinV1 { op: 4, depth: 1 };
+        let out = spread_to(
+            &shards,
+            vec![
+                exit(
+                    1,
+                    WalkResumeV1::Spread(join),
+                    vec![searching(7, vertex(1, 1), 0)],
+                ),
+                exit(2, WalkResumeV1::Before(5), Vec::new()),
+            ],
+        );
+        let targets: Vec<(ShardId, WalkResumeV1)> = out
+            .iter()
+            .map(|exit| (exit.shard_id, exit.rows.resume))
+            .collect();
+        assert_eq!(
+            targets,
+            vec![
+                (ShardId::new(0), WalkResumeV1::Joining(join)),
+                (ShardId::new(2), WalkResumeV1::Joining(join)),
+                (ShardId::new(2), WalkResumeV1::Before(5)),
+            ]
         );
     }
 }

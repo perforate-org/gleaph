@@ -5731,6 +5731,14 @@ async fn execute_prepared_mutation(
     let plans = prepared.plans.clone();
     let pmap = prepared.pmap.clone();
     let element_id_encoding_key = prepared.element_id_encoding_key.0;
+    // Rows of a join may meet every other live shard's vertices (ADR 0166).
+    let other_live_shards = u32::try_from(
+        store
+            .list_live_shards_for_graph_id(graph_id)?
+            .len()
+            .saturating_sub(1),
+    )
+    .ok();
 
     let build_execute_args =
         |dispatch: &ShardDispatch| gleaph_graph_kernel::plan_exec::ExecutePlanArgs {
@@ -5754,6 +5762,7 @@ async fn execute_prepared_mutation(
             vertex_columns_blob: prepared.vertex_columns_blob.clone(),
             page: prepared.page.clone(),
             walk_resume_blob: None,
+            other_live_shards,
         };
 
     #[cfg(feature = "batch-instr-log")]
@@ -7817,6 +7826,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         }
     }
 

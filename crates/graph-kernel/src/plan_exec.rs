@@ -347,6 +347,9 @@ pub struct ExecutePlanArgs {
     /// [`crate::walk_wire::encode_walk_rows`] (ADR 0162): the plan runs from where they stopped
     /// instead of from its start. `None` runs the plan from its start.
     pub walk_resume_blob: Option<Vec<u8>>,
+    /// How many other live shards the graph has, for a read: rows of a join may meet their
+    /// vertices (ADR 0166). `None` when the Router does not say.
+    pub other_live_shards: Option<u32>,
 }
 
 /// A bounded group of independent plan executions sent in one Router → Graph call.
@@ -3319,6 +3322,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
@@ -3390,6 +3394,7 @@ mod tests {
             vertex_columns_blob: None,
             page: None,
             walk_resume_blob: None,
+            other_live_shards: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");

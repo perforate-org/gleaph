@@ -15,7 +15,7 @@ use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
     CarriedBindingV1, CarriedElementV1, CarriedPropertyV1, CarriedVariableV1, WalkCandidateV1,
-    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
+    WalkExitV1, WalkJoinV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
 };
 use leaph_gql::Value;
 use leaph_gql_planner::PhysicalPlan;
@@ -30,7 +30,7 @@ use super::expand::{
 };
 use super::{CarriedElement, PlanBinding, execute_ops_from, row_matches_all};
 use crate::facade::GraphStore;
-use crate::plan::seed_anchor::{WalkEntry, WalkFrom};
+use crate::plan::seed_anchor::{WalkEntry, WalkFrom, seeded_anchor_variable};
 
 /// A row that leaves this shard, and where it resumes there.
 #[derive(Debug)]
@@ -98,6 +98,20 @@ pub(crate) async fn execute_walk(
             exits.extend(crossed(ctx, op_index(from.base)?, crossings)?);
             done = 1;
         }
+        WalkEntry::Joining { depth } => {
+            let joins = Joins::of(first()?);
+            let depth = usize::try_from(depth).unwrap_or(usize::MAX);
+            let Some((_, right)) = joins.levels.get(depth).copied() else {
+                return Err(PlanQueryError::UnsupportedOp(
+                    "walk joins rows at an op that holds no such join",
+                ));
+            };
+            rows = execute_ops_from(ctx, right, rows).await?;
+            rows = joins
+                .finish(ctx, (own, op_index(from.base)?), depth, rows, &mut exits)
+                .await?;
+            done = 1;
+        }
         WalkEntry::Gathering(groups) => {
             rows = shortest::gather(ctx, first()?, rows, &groups)?;
             done = 1;
@@ -117,6 +131,26 @@ pub(crate) async fn execute_walk(
     // A scan pairs rows with this shard's vertices, so it runs only before the walk can stop a row.
     let mut scans = Scans::Lead;
     while let Some(op) = ops.get(at) {
+        if join_arms(op).is_some() {
+            // The left arm's rows meet this shard's vertices here and every other shard's there.
+            scans = Scans::Behind;
+            rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
+            let joins = Joins::of(op);
+            let deepest = joins.levels.len().saturating_sub(1);
+            if let Some((left, _)) = joins.levels.last().copied() {
+                rows = execute_ops_from(ctx, left, rows).await?;
+            }
+            let resume_at = op_index(from.base + at)?;
+            rows = joins
+                .meet(ctx, (own, resume_at), deepest, rows, &mut exits)
+                .await?;
+            rows = joins
+                .finish(ctx, (own, resume_at), deepest, rows, &mut exits)
+                .await?;
+            done = at + 1;
+            at += 1;
+            continue;
+        }
         if let Some(targets) = shortest::targets(ctx, ops, done, at)? {
             let resume_at = op_index(from.base + at)?;
             exits.extend(shortest::begin(ctx, ops, (done, at, resume_at), targets, rows).await?);
@@ -189,6 +223,129 @@ pub(crate) async fn execute_walk(
     }
     let rows = execute_ops_from(ctx, ops.get(done..).unwrap_or_default(), rows).await?;
     Ok(Walked { rows, exits })
+}
+
+/// The arms of a join whose right arm starts by scanning a variable: its rows meet every shard's
+/// vertices (ADR 0166).
+fn join_arms(op: &PlanOp) -> Option<(&[PlanOp], &[PlanOp])> {
+    let (PlanOp::CartesianProduct { left, right } | PlanOp::HashJoin { left, right, .. }) = op
+    else {
+        return None;
+    };
+    right
+        .first()
+        .and_then(seeded_anchor_variable)
+        .map(|_| (left.as_slice(), right.as_slice()))
+}
+
+/// A join and the joins down the first ops of its left arms (left-deep joins of three or more
+/// patterns), outermost first: each level's left and right arm.
+struct Joins<'a> {
+    levels: Vec<(&'a [PlanOp], &'a [PlanOp])>,
+}
+
+impl<'a> Joins<'a> {
+    fn of(op: &'a PlanOp) -> Self {
+        let mut levels = Vec::new();
+        let mut at = join_arms(op);
+        while let Some((left, right)) = at {
+            levels.push((left, right));
+            at = left.first().and_then(join_arms);
+        }
+        Self { levels }
+    }
+
+    /// Run the right arm of the join at `depth` over its left arm's rows: here for the rows this
+    /// shard's vertices meet, handing on the rows other shards' vertices meet.
+    async fn meet(
+        &self,
+        ctx: &ExecuteCtx<'_>,
+        (own, op): (ShardId, u32),
+        depth: usize,
+        rows: Vec<PlanRow>,
+        exits: &mut Vec<WalkExit>,
+    ) -> Result<Vec<PlanRow>, PlanQueryError> {
+        let Some((_, right)) = self.levels.get(depth).copied() else {
+            return Ok(rows);
+        };
+        let join = WalkJoinV1 {
+            op,
+            depth: u32::try_from(depth)
+                .map_err(|_| PlanQueryError::UnsupportedOp("joins nested too deep to walk"))?,
+        };
+        let mut here = Vec::with_capacity(rows.len());
+        for row in rows {
+            match meeting(ctx, own, join, right, &row)? {
+                Meeting::Here => here.push(row),
+                Meeting::There(exit) => exits.push(exit),
+                Meeting::Everywhere(exit) => {
+                    exits.push(exit);
+                    here.push(row);
+                }
+            }
+        }
+        execute_ops_from(ctx, right, here).await
+    }
+
+    /// From the rows of the join at `depth`, the rows of the outermost: each enclosing level runs
+    /// the rest of its left arm, then meets its right arm.
+    async fn finish(
+        &self,
+        ctx: &ExecuteCtx<'_>,
+        at: (ShardId, u32),
+        depth: usize,
+        mut rows: Vec<PlanRow>,
+        exits: &mut Vec<WalkExit>,
+    ) -> Result<Vec<PlanRow>, PlanQueryError> {
+        for level in (0..depth).rev() {
+            if let Some((left, _)) = self.levels.get(level).copied() {
+                rows = execute_ops_from(ctx, left.get(1..).unwrap_or_default(), rows).await?;
+            }
+            rows = self.meet(ctx, at, level, rows, exits).await?;
+        }
+        Ok(rows)
+    }
+}
+
+/// Whether the walk may hand a read's rows to other shards for its joins to meet them.
+pub(crate) fn meets_other_shards(ops: &[PlanOp]) -> bool {
+    ops.iter().any(|op| join_arms(op).is_some())
+}
+
+/// Where a row of a join's left arm meets the vertices its right arm scans.
+enum Meeting {
+    /// The scanned variable is this shard's vertex, or no vertex.
+    Here,
+    /// The scanned variable is another shard's vertex: only there.
+    There(WalkExit),
+    /// The row binds no scanned variable: on every shard.
+    Everywhere(WalkExit),
+}
+
+fn meeting(
+    ctx: &ExecuteCtx<'_>,
+    own: ShardId,
+    join: WalkJoinV1,
+    right: &[PlanOp],
+    row: &PlanRow,
+) -> Result<Meeting, PlanQueryError> {
+    let binding = right
+        .first()
+        .and_then(seeded_anchor_variable)
+        .and_then(|variable| row.get(variable));
+    Ok(match binding {
+        None => Meeting::Everywhere(carry_out(ctx, own, WalkResumeV1::Spread(join), row, None)?),
+        Some(binding) => match foreign_vertex(Some(binding), own) {
+            Some(vertex) => Meeting::There(carry_out(
+                ctx,
+                vertex.shard_id,
+                WalkResumeV1::Joining(join),
+                row,
+                None,
+            )?),
+            None => Meeting::Here,
+        },
+    })
 }
 
 /// Finish the hop another shard ran into this shard's vertices: the destination's filter.
@@ -493,7 +650,13 @@ pub(crate) fn rows_from_wire(
         WalkResumeV1::Before(_)
         | WalkResumeV1::Extending(_)
         | WalkResumeV1::Searching(_)
-        | WalkResumeV1::Grouping(_) => None,
+        | WalkResumeV1::Grouping(_)
+        | WalkResumeV1::Joining(_) => None,
+        WalkResumeV1::Spread(_) => {
+            return Err(PlanQueryError::InvalidExpressionValue {
+                expression: "rows spread to every shard reach a shard only as joining rows".into(),
+            });
+        }
         WalkResumeV1::Candidate(_) => {
             return Err(PlanQueryError::InvalidExpressionValue {
                 expression: "a shortest-path candidate runs on only once the Router chose it"
