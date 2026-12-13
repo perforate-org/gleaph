@@ -169,7 +169,7 @@ pub struct VertexLabelId(u16);
 pub struct EdgeLabelId(u16);
 
 /// Directed vs undirected interpretation for [`EdgeLabelId::pack`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CandidType, Serialize, Deserialize)]
 pub enum EdgeDirectedness {
     Directed,
     Undirected,

@@ -2251,6 +2251,40 @@ pub async fn stamp_embedding(args: VertexEmbeddingIngestionArgs) -> Result<u64, 
     Ok(args.mutation_id)
 }
 
+/// Hard cap on a [`read_remote_copies`] page and an [`apply_remote_copies`] batch. A copy is a
+/// few dozen bytes plus its inline value of at most 16, so a page stays far under the 2 MiB
+/// response limit, and a batch's writes under a message's instruction limit.
+pub const MAX_REMOTE_COPIES_PAGE: usize = 256;
+
+/// Router → graph (replicated read): one page of a mutation's pinned remote-edge copies.
+pub fn read_remote_copies(
+    mutation_id: MutationId,
+    after: Option<u64>,
+    limit: u32,
+) -> Vec<gleaph_graph_kernel::federation::RemoteCopyEffect> {
+    let limit = usize::try_from(limit)
+        .unwrap_or(MAX_REMOTE_COPIES_PAGE)
+        .min(MAX_REMOTE_COPIES_PAGE);
+    GraphStore::new().remote_copies_page(mutation_id, after, limit)
+}
+
+/// Router → graph: writes the copies `from` pinned for this shard, each once; a batch past
+/// [`MAX_REMOTE_COPIES_PAGE`] is refused whole.
+pub fn apply_remote_copies(
+    from: gleaph_graph_kernel::federation::ShardId,
+    copies: Vec<gleaph_graph_kernel::federation::RemoteCopyEffect>,
+) -> Vec<gleaph_graph_kernel::federation::RemoteCopyApplied> {
+    if copies.len() > MAX_REMOTE_COPIES_PAGE {
+        ic_cdk::trap("remote copy batch exceeds the page limit");
+    }
+    GraphStore::new().apply_remote_copies(from, &copies)
+}
+
+/// Router → graph: unpins delivered remote-edge copies.
+pub fn ack_remote_copies(ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>) {
+    GraphStore::new().ack_remote_copies(ids);
+}
+
 /// Router → graph: unpin (ack) unique effects after the Router has durably applied them. Per-effect;
 /// acking one effect never unpins a sibling of the same mutation (ADR 0030).
 pub fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::EffectId>) {

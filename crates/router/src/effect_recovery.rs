@@ -22,16 +22,32 @@
 //!   - `Acquire` **with** a reservation ⇒ never ack here; delegate to Driver 1 (leave it pinned).
 //!   - `Acquire` **without** a reservation ⇒ an orphan: never ack, quarantine the row with a
 //!     persistent diagnostic and a long backoff, keeping the row and its evidence.
-//! - **Removal**: only after the termination gate passed **and** a fresh `cursor=None` re-scan comes
-//!   back empty (every effect acked) is the row removed — which un-pins the owning record for GC.
+//! - **Remote copies** (ADR 0161): the same row also stands for the mirror copies of remote edges
+//!   the shard pinned for other shards. Each page is grouped by the shard that owes each copy,
+//!   applied there (idempotently, by sending shard and copy id), and acked on the sending shard
+//!   only for the copies the owing shard answered `Written`. A copy refused for good stays pinned
+//!   and quarantines the row like an orphan.
+//! - **Removal**: only after the termination gate passed **and** fresh `cursor=None` re-scans of
+//!   both the effects and the copies come back empty (every one acked) is the row removed — which
+//!   un-pins the owning record for GC, so the Router retires a mutation only after delivering all
+//!   its copies.
 
 use crate::facade::stable::unique_effect_pending::{
     PendingEffectDisposition, PendingEffectRow, UniqueEffectPendingKey,
 };
 use crate::facade::store::RouterStore;
-use crate::graph_client::{ack_unique_effects, read_unique_mutation_effects};
+use crate::graph_client::{
+    ack_remote_copies, ack_unique_effects, apply_remote_copies, read_remote_copies,
+    read_unique_mutation_effects,
+};
+use candid::Principal;
 use gleaph_graph_kernel::entry::GraphId;
-use gleaph_graph_kernel::federation::{EffectId, UniqueEffectOp, UniqueEffectReceipt};
+use gleaph_graph_kernel::federation::{
+    EffectId, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, ShardId, UniqueEffectOp,
+    UniqueEffectReceipt,
+};
+use gleaph_graph_kernel::plan_exec::MutationId;
+use std::collections::BTreeMap;
 
 /// Effects pulled per drain page. The shard clamps to its own hard maximum, so this is an upper
 /// bound; a short page does not imply the last page.
@@ -111,6 +127,103 @@ pub(crate) fn process_effect_page(
     outcome
 }
 
+/// Groups a page of pinned copies by the shard that owes each, in shard order.
+pub(crate) fn copies_by_shard(
+    page: Vec<RemoteCopyEffect>,
+) -> BTreeMap<ShardId, Vec<RemoteCopyEffect>> {
+    let mut by_shard: BTreeMap<ShardId, Vec<RemoteCopyEffect>> = BTreeMap::new();
+    for effect in page {
+        by_shard.entry(effect.to_shard).or_default().push(effect);
+    }
+    by_shard
+}
+
+/// What the owing shard's answers to one batch say: the copies the sending shard may unpin, and
+/// a diagnostic for the first copy refused for good. A copy without an answer (a short reply) is
+/// neither: it stays pinned for a later lap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CopyAnswers {
+    pub acks: Vec<RemoteCopyId>,
+    pub refused: Option<String>,
+}
+
+pub(crate) fn sort_copy_answers(
+    batch: &[RemoteCopyEffect],
+    answers: Vec<RemoteCopyApplied>,
+) -> CopyAnswers {
+    let mut sorted = CopyAnswers::default();
+    for (effect, answer) in batch.iter().zip(answers) {
+        match answer {
+            RemoteCopyApplied::Written => sorted.acks.push(effect.id),
+            RemoteCopyApplied::Refused { detail } => {
+                sorted.refused.get_or_insert_with(|| {
+                    format!(
+                        "remote edge copy (mutation {}, number {}) refused for good by shard {}: \
+                         {detail} (ADR 0161, Driver 2)",
+                        effect.id.mutation_id.raw(),
+                        effect.id.sequence,
+                        effect.to_shard
+                    )
+                });
+            }
+        }
+    }
+    sorted
+}
+
+/// How delivering a shard's pinned copies ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CopyDelivery {
+    /// Every page was walked; a copy refused for good, if any, stays pinned.
+    Walked { refused: Option<String> },
+    /// A shard could not be reached or resolved: hold the row.
+    Unreachable,
+}
+
+/// Delivers every copy `from` (canister `source`) pinned for `mutation_id` to the shards that owe
+/// them, and acks the written ones on `from`.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    allow(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
+)]
+async fn deliver_remote_copies(
+    store: &RouterStore,
+    graph_id: GraphId,
+    from: ShardId,
+    source: Principal,
+    mutation_id: MutationId,
+) -> CopyDelivery {
+    let mut cursor: Option<u64> = None;
+    let mut refused: Option<String> = None;
+    loop {
+        let Ok(page) = read_remote_copies(source, mutation_id, cursor, EFFECT_RECON_PAGE).await
+        else {
+            return CopyDelivery::Unreachable;
+        };
+        // Only an empty page ends the copies.
+        let Some(last) = page.last().map(|effect| effect.id.sequence) else {
+            return CopyDelivery::Walked { refused };
+        };
+        for (shard, batch) in copies_by_shard(page) {
+            let Ok(target) = store.resolve_shard(graph_id, shard) else {
+                return CopyDelivery::Unreachable;
+            };
+            let Ok(answers) = apply_remote_copies(target.graph_canister, from, batch.clone()).await
+            else {
+                return CopyDelivery::Unreachable;
+            };
+            let sorted = sort_copy_answers(&batch, answers);
+            if !sorted.acks.is_empty() {
+                let _ = ack_remote_copies(source, sorted.acks).await;
+            }
+            if refused.is_none() {
+                refused = sorted.refused;
+            }
+        }
+        cursor = Some(last);
+    }
+}
+
 /// Whether reconciling a row left work that should be retried on a later lap (drives the timer's
 /// re-lap decision). `Settled` (drained+removed, or an orphan just parked) needs nothing; `Pending`
 /// (held/non-terminal/unreachable) needs a prompt re-lap; `Skipped { wake_at_ns }` is inside a
@@ -187,8 +300,35 @@ async fn reconcile_row(store: &RouterStore, row: PendingEffectRow, now: u64) -> 
         cursor = Some(last_ordinal);
     }
 
-    // Removal requires a fresh `cursor=None` re-scan that is empty — proving every effect was acked,
-    // not merely that the cursor walked off the end past still-pinned effects.
+    let refused_copy =
+        match deliver_remote_copies(store, key.graph_id, key.shard_id, canister, key.mutation_id)
+            .await
+        {
+            CopyDelivery::Walked { refused } => refused,
+            CopyDelivery::Unreachable => return RowOutcome::Pending,
+        };
+
+    // Removal requires fresh `cursor=None` re-scans that are empty — proving every effect and copy
+    // was acked, not merely that a cursor walked off the end past still-pinned ones.
+    let copies_left = match read_remote_copies(canister, key.mutation_id, None, 1).await {
+        Ok(remaining) => !remaining.is_empty(),
+        Err(_) => return RowOutcome::Pending,
+    };
+    if copies_left {
+        return match refused_copy {
+            Some(diagnostic) => {
+                store.quarantine_pending_unique_effect(
+                    key.graph_id,
+                    key.mutation_id,
+                    key.shard_id,
+                    now.saturating_add(ORPHAN_RECHECK_BACKOFF_NS),
+                    diagnostic,
+                );
+                RowOutcome::Settled
+            }
+            None => RowOutcome::Pending,
+        };
+    }
     match read_unique_mutation_effects(canister, key.mutation_id, None, 1).await {
         Ok(remaining) if remaining.is_empty() => {
             store.remove_pending_unique_effect(key.graph_id, key.mutation_id, key.shard_id);
@@ -219,10 +359,7 @@ async fn reconcile_row(store: &RouterStore, row: PendingEffectRow, now: u64) -> 
     not(target_family = "wasm"),
     allow(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
 )]
-fn orphan_diagnostic(
-    mutation_id: u64,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
-) -> String {
+fn orphan_diagnostic(mutation_id: u64, shard_id: ShardId) -> String {
     format!(
         "orphan unique Acquire: mutation {mutation_id} pinned an Acquire on shard {shard_id} with \
          no Router reservation; it cannot be safely confirmed or freed and is quarantined for \
@@ -520,5 +657,62 @@ mod tests {
             "a record recycled onto another mutation cannot prove this one terminal"
         );
         assert!(unique_effect_pending::lookup(g, mid, ShardId::new(0)).is_some());
+    }
+
+    fn sent_copy(to: u32, sequence: u64) -> RemoteCopyEffect {
+        use gleaph_graph_kernel::entry::EdgeDirectedness;
+        use gleaph_graph_kernel::federation::{
+            GlobalVertexId, LocalVertexId, RemoteCopy, RemoteCopyOp,
+        };
+        RemoteCopyEffect {
+            id: RemoteCopyId {
+                mutation_id: MutationId::new(3),
+                sequence,
+            },
+            to_shard: ShardId::new(to),
+            copy: RemoteCopy {
+                op: RemoteCopyOp::Insert,
+                source: GlobalVertexId::new(ShardId::new(0), LocalVertexId::new(1)),
+                target: GlobalVertexId::new(ShardId::new(to), LocalVertexId::new(2)),
+                directedness: EdgeDirectedness::Directed,
+                label: None,
+                inline_property_bytes: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn copies_go_to_the_shard_that_owes_them() {
+        let by_shard = copies_by_shard(vec![sent_copy(2, 0), sent_copy(1, 1), sent_copy(2, 2)]);
+        let shards: Vec<_> = by_shard
+            .iter()
+            .map(|(shard, batch)| {
+                (
+                    *shard,
+                    batch.iter().map(|c| c.id.sequence).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shards,
+            [(ShardId::new(1), vec![1]), (ShardId::new(2), vec![0, 2])]
+        );
+    }
+
+    #[test]
+    fn only_written_copies_are_acked() {
+        let batch = [sent_copy(1, 0), sent_copy(1, 1), sent_copy(1, 2)];
+        let sorted = sort_copy_answers(
+            &batch,
+            vec![
+                RemoteCopyApplied::Written,
+                RemoteCopyApplied::Refused {
+                    detail: "gone".into(),
+                },
+            ],
+        );
+        assert_eq!(sorted.acks, [batch[0].id]);
+        let refused = sorted.refused.expect("a refusal");
+        assert!(refused.contains("number 1") && refused.contains("gone"));
     }
 }

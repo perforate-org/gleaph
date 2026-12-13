@@ -534,6 +534,35 @@ pub async fn ack_unique_effects(
     call_graph(graph, "ack_unique_effects", effect_ids).await
 }
 
+/// One page of a mutation's pinned remote-edge copies numbered past `after` (ADR 0161). An
+/// `update` call so the answer is replicated.
+pub async fn read_remote_copies(
+    graph: Principal,
+    mutation_id: MutationId,
+    after: Option<u64>,
+    limit: u32,
+) -> Result<Vec<gleaph_graph_kernel::federation::RemoteCopyEffect>, String> {
+    call_graph_args(graph, "read_remote_copies", &(mutation_id, after, limit)).await
+}
+
+/// Writes on `graph` the remote-edge copies shard `from` pinned for it, each once; one answer per
+/// copy (ADR 0161).
+pub async fn apply_remote_copies(
+    graph: Principal,
+    from: gleaph_graph_kernel::federation::ShardId,
+    copies: Vec<gleaph_graph_kernel::federation::RemoteCopyEffect>,
+) -> Result<Vec<gleaph_graph_kernel::federation::RemoteCopyApplied>, String> {
+    call_graph_args(graph, "apply_remote_copies", &(from, copies)).await
+}
+
+/// Unpins remote-edge copies the Router has delivered (ADR 0161).
+pub async fn ack_remote_copies(
+    graph: Principal,
+    ids: Vec<gleaph_graph_kernel::federation::RemoteCopyId>,
+) -> Result<(), String> {
+    call_graph(graph, "ack_remote_copies", ids).await
+}
+
 /// DROP drain (ADR 0030): purge one bounded page of a `ShardLocalGlobal` constraint's local
 /// unique entries on its **owning shard** and report whether that constraint's local table is now
 /// empty. An `update` so the purge is replicated. The Router gates the terminal `Removed` on

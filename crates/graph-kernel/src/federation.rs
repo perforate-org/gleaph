@@ -15,6 +15,7 @@ mod index_sync_status;
 mod mutation_request;
 mod peer_sync;
 mod posting_backfill;
+mod remote_copy;
 mod router_error;
 mod shard_detach;
 mod shard_id;
@@ -53,6 +54,9 @@ pub use mutation_request::MutationRequest;
 pub use peer_sync::{AddGraphPeerArgs, BootstrapGraphPeersArgs, RemoveGraphPeerArgs};
 pub use posting_backfill::{
     PostingBackfillArgs, PostingBackfillResult, VertexPropertyBackfillRequest,
+};
+pub use remote_copy::{
+    RemoteCopy, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, RemoteCopyOp,
 };
 pub use router_error::{
     RouterError, UNIQUENESS_VIOLATION_WIRE_PREFIX, VectorActivationBlockReason,

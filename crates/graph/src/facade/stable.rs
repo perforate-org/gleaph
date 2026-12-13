@@ -39,6 +39,7 @@ pub(crate) mod metadata;
 pub(crate) mod property_arena;
 pub(crate) mod property_buckets;
 pub(crate) mod property_catalog;
+pub(crate) mod remote_copies;
 pub(crate) mod repair_journal;
 pub(crate) mod unique_effect_outbox;
 pub(crate) mod vertex_columns;
@@ -100,6 +101,10 @@ thread_local! {
 
     pub(crate) static UNIQUE_EFFECT_OUTBOX: RefCell<memory::StableUniqueEffectOutbox> =
         RefCell::new(memory::init_unique_effect_outbox());
+
+    /// The remote-edge copies this shard owes others and has received (ADR 0161).
+    pub(crate) static REMOTE_COPIES: RefCell<memory::StableRemoteCopies> =
+        RefCell::new(memory::init_remote_copies());
 
     pub(crate) static GRAPH_LOCAL_UNIQUE_VALUES: RefCell<memory::StableGraphLocalUniqueTable> =
         RefCell::new(memory::init_graph_local_unique_table());
