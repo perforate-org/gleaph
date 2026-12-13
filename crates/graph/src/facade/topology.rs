@@ -20,6 +20,7 @@ mod error;
 pub(crate) mod insert;
 pub(crate) mod labels;
 mod parallel;
+pub(crate) mod proxy;
 pub(crate) mod read;
 pub(crate) mod vertex;
 pub(crate) mod work;
@@ -114,13 +115,22 @@ fn vertex_of(node: NodeId) -> VertexId {
     VertexId::from(node.index())
 }
 
-/// The node an edge's other end is; an end that is no local vertex names no node.
+/// The node an edge's other end is: a local vertex, or the proxy a remote handle names. An end
+/// that names neither names no node.
 fn end(target: VertexRef) -> NodeId {
-    if target.is_remote() || target.is_tombstone() {
+    if target.is_tombstone() {
         NodeId::new(VERTEX_LIMIT)
+    } else if target.is_remote() {
+        proxy::node_of(target.remote_vertex_id()).unwrap_or(NodeId::new(VERTEX_LIMIT))
     } else {
         node(target.local_id())
     }
+}
+
+/// What an edge holds of its other end `node`: a local vertex, or the remote vertex a proxy
+/// stands for.
+fn reference(node: NodeId) -> VertexRef {
+    proxy::reference(node)
 }
 
 /// A bucket: a store label in one direction.
@@ -234,7 +244,7 @@ impl Half {
             orientation,
             owner_vertex_id: vertex_of(self.owner),
             label_id,
-            target: VertexRef::local(vertex_of(self.other)),
+            target: reference(self.other),
             slot_index: EdgeSlotIndex::from_raw(self.rank),
         }
     }
@@ -243,7 +253,7 @@ impl Half {
 /// The edge a reader receives of a `label` bucket, to `target` at `rank`, carrying `value`.
 fn edge_of(label: TaggedEdgeLabelId, target: NodeId, rank: u32, value: &[u8]) -> Edge {
     Edge {
-        target: VertexRef::local(vertex_of(target)),
+        target: reference(target),
         edge_slot_index: EdgeSlotIndex::from_raw(rank),
         label_id: label.raw(),
         inline_property: if value.is_empty() {

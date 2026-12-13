@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
-/// retired watermark (16), default fills (17), vertex columns (18–19): 20 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160.
+/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21): 22 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -479,6 +479,24 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "properties",
             "(PropertyId, VertexId) -> (): a superset of the vertices whose value of a property with a column is in the rows, so a column scan finds every value",
             RebuildPath::SyncCoUpdate,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "PROXY_NODES",
+            20,
+            StableMemoryClass::Canonical,
+            "topology",
+            "GlobalVertexId -> u32: the proxy node (ADR 0161) that stands for a vertex of another shard, at most one per remote vertex",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "PROXY_TARGETS",
+            21,
+            StableMemoryClass::Canonical,
+            "topology",
+            "u32 -> GlobalVertexId: the remote vertex a proxy node stands for; a node with no entry is a vertex of this shard",
+            RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
     ],
@@ -1522,8 +1540,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 20);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(19));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 22);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(21));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1552,6 +1570,8 @@ mod tests {
                 "DEFAULT_FILLS",
                 "VERTEX_COLUMNS",
                 "VERTEX_COLUMN_STRAYS",
+                "PROXY_NODES",
+                "PROXY_TARGETS",
             ]
         );
         assert_eq!(

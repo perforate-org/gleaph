@@ -1,5 +1,6 @@
 //! The store's vertices: lara-next nodes, one to one (ADR 0160). Ids are dense in
-//! creation order and never reused; a vertex keeps no row of its own, only a state.
+//! creation order and never reused; a vertex keeps no row of its own, only a state. A proxy
+//! (ADR 0161) is a node too, and takes ids from the same sequence.
 
 use gleaph_graph_kernel::entry::VertexId;
 use lara_next::NodeState;
@@ -14,6 +15,9 @@ pub(crate) enum VertexState {
     /// edges. Readers treat it as deleted, as they did a tombstoned row from the start of DETACH.
     Detaching,
     Deleted,
+    /// A proxy (ADR 0161): a node that stands for a vertex of another shard. Readers never see
+    /// it as a vertex of this shard; edges name it as the remote vertex.
+    Proxy,
 }
 
 impl VertexState {
@@ -67,6 +71,7 @@ pub(crate) fn add_many(count: u32) -> Result<Vec<VertexId>, TopologyError> {
 /// `vertex_id`'s state; `None` when no vertex has that id.
 pub(crate) fn state(vertex_id: VertexId) -> Option<VertexState> {
     with_graph(|graph| graph.node_state(node(vertex_id)).ok()).map(|state| match state {
+        NodeState::Live if super::proxy::is_proxy_vertex(vertex_id) => VertexState::Proxy,
         NodeState::Live => VertexState::Live,
         NodeState::Deleting => VertexState::Detaching,
         NodeState::Deleted => VertexState::Deleted,

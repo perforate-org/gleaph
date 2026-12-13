@@ -67,6 +67,12 @@ const VERTEX_COLUMNS: MemoryId = MemoryId::new(18);
 /// The vertices whose value of a property with a column stays in the rows.
 const VERTEX_COLUMN_STRAYS: MemoryId = MemoryId::new(19);
 
+// --- Proxies (ADR 0161) (2 memories) ---
+/// Remote vertex to the proxy node that stands for it on this shard.
+const PROXY_NODES: MemoryId = MemoryId::new(20);
+/// Proxy node to the remote vertex it stands for.
+const PROXY_TARGETS: MemoryId = MemoryId::new(21);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -150,6 +156,16 @@ pub(crate) fn topology_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY))
 }
 
+/// The memory of the map from remote vertices to their proxies.
+pub(crate) fn proxy_nodes_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(PROXY_NODES))
+}
+
+/// The memory of the map from proxies to the remote vertices they stand for.
+pub(crate) fn proxy_targets_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(PROXY_TARGETS))
+}
+
 /// The topology store's maintenance work list memory.
 pub(crate) fn work_list_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY_WORK_LIST))
@@ -184,6 +200,8 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("default_fills", 17, DEFAULT_FILLS),
         ("vertex_columns", 18, VERTEX_COLUMNS),
         ("vertex_column_strays", 19, VERTEX_COLUMN_STRAYS),
+        ("proxy_nodes", 20, PROXY_NODES),
+        ("proxy_targets", 21, PROXY_TARGETS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -507,13 +525,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 20);
+        assert_eq!(stats.regions.len(), 22);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((19, "vertex_column_strays"))
+            Some((21, "proxy_targets"))
         );
     }
 }

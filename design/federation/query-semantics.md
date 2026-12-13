@@ -19,9 +19,10 @@
 
 ## Open
 
-- Cross-shard traversal: a shard expanding a vertex owned by another shard, through proxy nodes
-  for remote edges ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)); incoming
-  edges of a vertex would need a fan-out to every shard. Needs its own ADR.
+- Cross-shard traversal: a remote edge has a copy on each of its shards, behind proxy nodes
+  ([ADR 0161](../adr/0161-a-remote-edge-keeps-a-copy-on-each-shard-behind-a-proxy-node.md)), so
+  both its out- and in-edges are found on a vertex's own shard; the Router carrying each hop's
+  remote frontier to its shards is not built yet.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered
