@@ -622,5 +622,6 @@ pub(crate) fn extend_trail(
             .origin
             .map(<[u8]>::to_vec)
             .or_else(|| before.and_then(|trail| trail.origin.clone())),
+        cost: None,
     })
 }

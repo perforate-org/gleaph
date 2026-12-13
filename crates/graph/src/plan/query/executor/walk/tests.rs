@@ -60,7 +60,7 @@ impl Drop for Shard {
 }
 
 fn execution() -> GqlExecutionContext {
-    let properties = ["name", "age"]
+    let properties = ["name", "age", "distance"]
         .into_iter()
         .map(|name| ResolvedProperty {
             name: name.into(),
@@ -125,11 +125,28 @@ fn insert_person(store: &GraphStore, name: &str, age: i64) -> GlobalVertexId {
 
 /// A directed edge between vertices of two shards: its home copy and its mirror.
 fn link(from: &Shard, to: &Shard, source: GlobalVertexId, target: GlobalVertexId) {
+    link_with(from, to, (source, target), None);
+}
+
+/// [`link`] with a `distance` on the home copy.
+fn link_with(
+    from: &Shard,
+    to: &Shard,
+    (source, target): (GlobalVertexId, GlobalVertexId),
+    distance: Option<u16>,
+) {
     let write =
         move |store: &GraphStore,
               ends: fn(&GraphStore, GlobalVertexId, GlobalVertexId) -> RemoteEdgeEnds| {
+            let bytes = distance.map(u16::to_le_bytes);
             store
-                .insert_remote_edge(ends(store, source, target), None, &[], Vec::new(), 0.into())
+                .insert_remote_edge(
+                    ends(store, source, target),
+                    distance.map(|_| road()),
+                    bytes.as_ref().map_or(&[][..], |bytes| &bytes[..]),
+                    Vec::new(),
+                    0.into(),
+                )
                 .expect("remote edge");
         };
     from.run(move |store| {
@@ -203,16 +220,25 @@ fn follow_keeping(
     found
 }
 
-/// The shortest candidates per origin and destination, resumed after the search.
+/// The shortest candidates per origin and destination, resumed after the search: what the
+/// Router's settling does, with costs ordered as GQL numbers.
 fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
-    let mut best: BTreeMap<(Vec<u8>, GlobalVertexId), u64> = BTreeMap::new();
+    let cost = |bytes: &[u8]| Value::from_binary_bytes(bytes).expect("cost decodes");
+    let order = |left: &Value, right: &Value| {
+        leaph_gql::numeric_order::compare_normalized_numeric(left, right).expect("numeric costs")
+    };
+    let mut best: BTreeMap<(Vec<u8>, GlobalVertexId), Value> = BTreeMap::new();
     for exit in &held {
         for row in &exit.rows.rows {
             let candidate = row.candidate.as_ref().expect("candidate key");
-            let least = best
-                .entry((candidate.origin.clone(), candidate.dst))
-                .or_insert(candidate.cost);
-            *least = (*least).min(candidate.cost);
+            let this = cost(&candidate.cost);
+            let key = (candidate.origin.clone(), candidate.dst);
+            match best.get(&key) {
+                Some(least) if order(least, &this).is_le() => {}
+                _ => {
+                    best.insert(key, this);
+                }
+            }
         }
     }
     let mut taken = BTreeSet::new();
@@ -223,7 +249,10 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
         for mut row in exit.rows.rows {
             let candidate = row.candidate.take().expect("candidate key");
             let key = (candidate.origin, candidate.dst);
-            if best.get(&key) != Some(&candidate.cost) {
+            if best
+                .get(&key)
+                .is_none_or(|least| order(least, &cost(&candidate.cost)).is_ne())
+            {
                 continue;
             }
             if keep == Keep::One && !taken.insert(key) {
@@ -245,13 +274,54 @@ fn settle(held: Vec<WalkExitV1>, keep: Keep) -> Vec<WalkExitV1> {
 }
 
 fn local_edge(shard: &Shard, source: GlobalVertexId, target: GlobalVertexId) {
+    local_edge_with(shard, (source, target), None);
+}
+
+fn local_edge_with(
+    shard: &Shard,
+    (source, target): (GlobalVertexId, GlobalVertexId),
+    distance: Option<u16>,
+) {
     shard.run(move |store| {
         let source = store.resolve_local_vertex(source).expect("source");
         let target = store.resolve_local_vertex(target).expect("target");
-        store
-            .insert_directed_edge_named(source, target, None::<&str>, Vec::<(&str, Value)>::new())
-            .expect("local edge");
+        match distance {
+            Some(distance) => store
+                .insert_directed_edge_with_inline_property_bytes(
+                    source,
+                    target,
+                    Some(road()),
+                    &distance.to_le_bytes(),
+                )
+                .map(|_| ()),
+            None => store
+                .insert_directed_edge_named(
+                    source,
+                    target,
+                    None::<&str>,
+                    Vec::<(&str, Value)>::new(),
+                )
+                .map(|_| ()),
+        }
+        .expect("local edge");
     });
+}
+
+/// An edge label whose edges hold an inline `distance` (a little-endian `u16`).
+fn road() -> gleaph_graph_kernel::entry::EdgeLabelId {
+    let label = crate::test_labels::edge_label_id_for_name("WalkRoad");
+    crate::test_labels::install_test_edge_inline_property_profile(
+        label,
+        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+            byte_width: 2,
+            encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+        },
+    );
+    crate::test_labels::install_test_edge_inline_property(
+        label,
+        crate::test_labels::property_id_for_name("distance"),
+    );
+    label
 }
 
 fn count(row: &BTreeMap<String, Value>, column: &str) -> u64 {
@@ -533,4 +603,29 @@ fn a_shortest_path_reaches_a_destination_on_another_shard() {
         "the origin is carried to the destination"
     );
     assert_eq!(path_hops(&rows[0]), 2);
+}
+
+#[test]
+fn the_cheapest_path_may_take_more_hops_through_another_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let bob = away.run(|store| insert_person(store, "bob", 5));
+    let (ann, dora) = home.run(|store| {
+        (
+            insert_person(store, "ann", 30),
+            insert_person(store, "dora", 40),
+        )
+    });
+    local_edge_with(&home, (ann, dora), Some(10));
+    link_with(&home, &away, (ann, bob), Some(1));
+    link_with(&away, &home, (bob, dora), Some(2));
+    let query = "MATCH p = ANY SHORTEST (a)-[e:WalkRoad]->{1,5}(c) COST BY e.distance \
+                 WHERE a.name = 'ann' AND c.name = 'dora' RETURN p";
+    let rows = follow(&home, &away, query);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        path_hops(&rows[0]),
+        2,
+        "1 + 2 through bob beats the direct 10"
+    );
 }

@@ -14,11 +14,13 @@
 
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::plan_exec::{ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
-    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, decode_walk_exits, encode_walk_rows,
+    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1, decode_walk_exits,
+    encode_walk_rows,
 };
 use leaph_gql_planner::plan::{PlanOp, ShortestMode};
 
@@ -72,11 +74,57 @@ impl Ties {
     }
 
     /// Whether a path of `cost` still counts beside the best so far.
-    fn keeps(self, cost: u64, best: u64) -> bool {
+    fn keeps(self, cost: &Cost, best: &Cost) -> bool {
         match self {
             Self::One => cost < best,
             Self::All => cost <= best,
         }
+    }
+}
+
+/// A path's cost as the shard computed it: a GQL number, ordered by exact value.
+#[derive(Clone, Debug)]
+struct Cost(leaph_gql::Value);
+
+impl Cost {
+    fn decode(bytes: &[u8]) -> Result<Self, RouterError> {
+        let value = leaph_gql::Value::from_binary_bytes(bytes)
+            .map_err(|error| RouterError::InvalidArgument(format!("walk cost: {error}")))?;
+        leaph_gql::numeric_order::compare_normalized_numeric(&value, &value)
+            .map(|_| Self(value))
+            .ok_or_else(|| RouterError::InvalidArgument("walk cost is not a number".into()))
+    }
+
+    /// What a search row has paid so far: its trail's cost, or its hops for a hop count.
+    fn of_trail(trail: &WalkTrailV1) -> Result<Self, RouterError> {
+        match trail.cost.as_deref() {
+            Some(bytes) => Self::decode(bytes),
+            None => Ok(Self(leaph_gql::Value::Uint64(
+                u64::try_from(trail.vertices.len()).unwrap_or(u64::MAX),
+            ))),
+        }
+    }
+}
+
+impl PartialEq for Cost {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Cost {}
+
+impl PartialOrd for Cost {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Cost {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // Both sides are numbers: `decode` admits nothing else.
+        leaph_gql::numeric_order::compare_normalized_numeric(&self.0, &other.0)
+            .unwrap_or(Ordering::Equal)
     }
 }
 
@@ -85,13 +133,17 @@ impl Ties {
 struct Candidates {
     held: Vec<(ShardId, u32, WalkRowV1)>,
     /// The fewest hops a search reached each vertex in: `(op, origin, vertex)`.
-    reached: HashMap<(u32, Vec<u8>, GlobalVertexId), u64>,
+    reached: HashMap<(u32, Vec<u8>, GlobalVertexId), Cost>,
 }
 
 impl Candidates {
     /// Hold the candidates among `exits`, drop the searches that reach a vertex too late, and
     /// return the rest to run.
-    fn sort(&mut self, ops: &[PlanOp], exits: Vec<WalkExitV1>) -> Vec<WalkExitV1> {
+    fn sort(
+        &mut self,
+        ops: &[PlanOp],
+        exits: Vec<WalkExitV1>,
+    ) -> Result<Vec<WalkExitV1>, RouterError> {
         let mut run = Vec::with_capacity(exits.len());
         for mut exit in exits {
             match exit.rows.resume {
@@ -102,23 +154,25 @@ impl Candidates {
                 }
                 WalkResumeV1::Searching(op) => {
                     let ties = Ties::of(ops, op);
-                    exit.rows.rows.retain(|row| {
-                        let Some(trail) = row.trail.as_ref() else {
-                            return true;
-                        };
-                        let Some(origin) = trail.origin.clone() else {
-                            return true;
-                        };
-                        let cost = u64::try_from(trail.vertices.len()).unwrap_or(u64::MAX);
-                        let key = (op, origin, trail.arrival);
-                        match self.reached.get(&key) {
-                            Some(&best) if !ties.keeps(cost, best) => false,
-                            _ => {
-                                self.reached.insert(key, cost);
-                                true
+                    let mut kept = Vec::with_capacity(exit.rows.rows.len());
+                    for row in exit.rows.rows {
+                        if let Some(trail) = row.trail.as_ref()
+                            && let Some(origin) = trail.origin.clone()
+                        {
+                            let cost = Cost::of_trail(trail)?;
+                            let key = (op, origin, trail.arrival);
+                            if self
+                                .reached
+                                .get(&key)
+                                .is_some_and(|best| !ties.keeps(&cost, best))
+                            {
+                                continue;
                             }
+                            self.reached.insert(key, cost);
                         }
-                    });
+                        kept.push(row);
+                    }
+                    exit.rows.rows = kept;
                     if !exit.rows.rows.is_empty() {
                         run.push(exit);
                     }
@@ -128,18 +182,20 @@ impl Candidates {
                 | WalkResumeV1::Extending(_) => run.push(exit),
             }
         }
-        run
+        Ok(run)
     }
 
     /// The shortest candidates of each search and destination, to run from the op after the
     /// search on the shard that found them.
-    fn settle(&mut self, ops: &[PlanOp]) -> Vec<WalkExitV1> {
-        let mut best: HashMap<(u32, Vec<u8>, GlobalVertexId), u64> = HashMap::new();
+    fn settle(&mut self, ops: &[PlanOp]) -> Result<Vec<WalkExitV1>, RouterError> {
+        let mut best: HashMap<(u32, Vec<u8>, GlobalVertexId), Cost> = HashMap::new();
         for (_, op, row) in &self.held {
             if let Some(candidate) = row.candidate.as_ref() {
                 let key = (*op, candidate.origin.clone(), candidate.dst);
-                let least = best.entry(key).or_insert(candidate.cost);
-                *least = (*least).min(candidate.cost);
+                let cost = Cost::decode(&candidate.cost)?;
+                if best.get(&key).is_none_or(|least| cost < *least) {
+                    best.insert(key, cost);
+                }
             }
         }
         let mut taken: HashSet<(u32, Vec<u8>, GlobalVertexId)> = HashSet::new();
@@ -149,7 +205,8 @@ impl Candidates {
                 continue;
             };
             let key = (op, candidate.origin, candidate.dst);
-            if best.get(&key) != Some(&candidate.cost) {
+            let cost = Cost::decode(&candidate.cost)?;
+            if best.get(&key) != Some(&cost) {
                 continue;
             }
             if Ties::of(ops, op) == Ties::One && !taken.insert(key) {
@@ -157,7 +214,8 @@ impl Candidates {
             }
             kept.entry((shard, op)).or_default().push(row);
         }
-        kept.into_iter()
+        Ok(kept
+            .into_iter()
             .map(|((shard_id, op), rows)| WalkExitV1 {
                 shard_id,
                 rows: WalkRowsV1 {
@@ -165,7 +223,7 @@ impl Candidates {
                     rows,
                 },
             })
-            .collect()
+            .collect())
     }
 }
 
@@ -209,9 +267,9 @@ where
     let mut floor = None;
     let mut candidates = Candidates::default();
     loop {
-        exits = candidates.sort(follow.ops, exits);
+        exits = candidates.sort(follow.ops, exits)?;
         if exits.is_empty() {
-            exits = candidates.settle(follow.ops);
+            exits = candidates.settle(follow.ops)?;
             if exits.is_empty() {
                 break;
             }
@@ -261,6 +319,12 @@ mod tests {
         GlobalVertexId::new(ShardId::new(shard), LocalVertexId::new(local))
     }
 
+    fn bytes(cost: u64) -> Vec<u8> {
+        leaph_gql::Value::Uint64(cost)
+            .to_binary_bytes()
+            .expect("cost bytes")
+    }
+
     fn candidate(origin: u8, dst: GlobalVertexId, cost: u64) -> WalkRowV1 {
         WalkRowV1 {
             variables: Vec::new(),
@@ -268,7 +332,7 @@ mod tests {
             candidate: Some(WalkCandidateV1 {
                 origin: vec![origin],
                 dst,
-                cost,
+                cost: bytes(cost),
             }),
         }
     }
@@ -284,6 +348,7 @@ mod tests {
                 hop_aux: None,
                 path: None,
                 origin: Some(vec![origin]),
+                cost: None,
             }),
             candidate: None,
         }
@@ -300,19 +365,21 @@ mod tests {
     fn candidates_wait_and_the_shortest_per_search_and_destination_go_on() {
         let mut candidates = Candidates::default();
         let dst = vertex(1, 4);
-        let run = candidates.sort(
-            &[],
-            vec![
-                exit(0, WalkResumeV1::Candidate(3), vec![candidate(7, dst, 3)]),
-                exit(
-                    1,
-                    WalkResumeV1::Candidate(3),
-                    vec![candidate(7, dst, 2), candidate(8, dst, 5)],
-                ),
-            ],
-        );
+        let run = candidates
+            .sort(
+                &[],
+                vec![
+                    exit(0, WalkResumeV1::Candidate(3), vec![candidate(7, dst, 3)]),
+                    exit(
+                        1,
+                        WalkResumeV1::Candidate(3),
+                        vec![candidate(7, dst, 2), candidate(8, dst, 5)],
+                    ),
+                ],
+            )
+            .expect("sort");
         assert!(run.is_empty(), "candidates wait for every search to end");
-        let settled = candidates.settle(&[]);
+        let settled = candidates.settle(&[]).expect("settle");
         assert_eq!(settled.len(), 1);
         assert_eq!(settled[0].shard_id, ShardId::new(1));
         assert_eq!(settled[0].rows.resume, WalkResumeV1::Before(4));
@@ -329,7 +396,7 @@ mod tests {
                 .all(|row| row.candidate.is_none())
         );
         assert!(
-            candidates.settle(&[]).is_empty(),
+            candidates.settle(&[]).expect("settle").is_empty(),
             "settled candidates are gone"
         );
     }
@@ -338,27 +405,31 @@ mod tests {
     fn a_search_that_reaches_a_vertex_no_sooner_is_dropped() {
         let mut candidates = Candidates::default();
         let at = vertex(1, 2);
-        let first = candidates.sort(
-            &[],
-            vec![exit(
-                1,
-                WalkResumeV1::Searching(2),
-                vec![searching(7, at, 2)],
-            )],
-        );
+        let first = candidates
+            .sort(
+                &[],
+                vec![exit(
+                    1,
+                    WalkResumeV1::Searching(2),
+                    vec![searching(7, at, 2)],
+                )],
+            )
+            .expect("sort");
         assert_eq!(first.len(), 1);
-        let later = candidates.sort(
-            &[],
-            vec![exit(
-                1,
-                WalkResumeV1::Searching(2),
-                vec![
-                    searching(7, at, 2),
-                    searching(7, at, 1),
-                    searching(8, at, 4),
-                ],
-            )],
-        );
+        let later = candidates
+            .sort(
+                &[],
+                vec![exit(
+                    1,
+                    WalkResumeV1::Searching(2),
+                    vec![
+                        searching(7, at, 2),
+                        searching(7, at, 1),
+                        searching(8, at, 4),
+                    ],
+                )],
+            )
+            .expect("sort");
         let kept: Vec<usize> = later[0]
             .rows
             .rows
@@ -374,8 +445,26 @@ mod tests {
 
     #[test]
     fn all_shortest_keeps_paths_as_short_as_the_best() {
-        assert!(Ties::All.keeps(2, 2));
-        assert!(!Ties::One.keeps(2, 2));
-        assert!(!Ties::All.keeps(3, 2));
+        let cost = |bytes: Vec<u8>| Cost::decode(&bytes).expect("cost");
+        let two = cost(bytes(2));
+        let two_point_zero = cost(
+            leaph_gql::Value::Float64(2.0)
+                .to_binary_bytes()
+                .expect("f64"),
+        );
+        assert!(
+            Ties::All.keeps(&two_point_zero, &two),
+            "costs compare by value across types"
+        );
+        assert!(!Ties::One.keeps(&two, &two));
+        assert!(!Ties::All.keeps(&cost(bytes(3)), &two));
+        assert!(
+            Cost::decode(
+                &leaph_gql::Value::Text("x".into())
+                    .to_binary_bytes()
+                    .expect("text")
+            )
+            .is_err()
+        );
     }
 }

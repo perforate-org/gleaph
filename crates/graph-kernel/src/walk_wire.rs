@@ -110,6 +110,8 @@ pub struct WalkTrailV1 {
     pub path: Option<CanonicalGqlValueBytesV1>,
     /// For a shortest-path search, the row it began from, as the shard that began it encoded it.
     pub origin: Option<Vec<u8>>,
+    /// For a shortest-path search, the cost of the path so far, as a GQL number.
+    pub cost: Option<CanonicalGqlValueBytesV1>,
 }
 
 /// What the Router chooses a shortest-path candidate by.
@@ -119,8 +121,8 @@ pub struct WalkCandidateV1 {
     pub origin: Vec<u8>,
     /// The destination the path reached.
     pub dst: GlobalVertexId,
-    /// The path's length in hops.
-    pub cost: u64,
+    /// The path's cost as a GQL number: its hops, or the sum of its edges' `COST BY` values.
+    pub cost: CanonicalGqlValueBytesV1,
 }
 
 /// One carried row: its variables, and for [`WalkResumeV1::Extending`] the path it is on.
@@ -231,11 +233,12 @@ mod tests {
                         hop_aux: None,
                         path: Some(vec![3]),
                         origin: Some(vec![4]),
+                        cost: Some(vec![5]),
                     }),
                     candidate: Some(WalkCandidateV1 {
                         origin: vec![4],
                         dst: vertex,
-                        cost: 2,
+                        cost: vec![2],
                     }),
                 }],
             },

@@ -26,7 +26,7 @@
 
 ## Open
 
-- Cross-shard traversal beyond expands and hop-count `ANY`/`ALL SHORTEST`: weighted and `k`
+- Cross-shard traversal beyond expands and `ANY`/`ALL SHORTEST` (by hops or `COST BY`): `k`
   shortest paths, joins whose rows span shards, writes whose match crosses shards.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
