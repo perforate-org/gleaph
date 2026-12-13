@@ -983,6 +983,16 @@ fn run_wire(
 /// What the Router makes of a write whose read prefix walks across shards (ADR 0168): the prefix
 /// walked on every shard with nothing written, then each shard's rows written there.
 fn write_across(home: &Shard, away: &Shard, query: &'static str) -> Result<(), String> {
+    write_across_as(home, away, query, 7)
+}
+
+/// [`write_across`] as the mutation `mutation`.
+fn write_across_as(
+    home: &Shard,
+    away: &Shard,
+    query: &'static str,
+    mutation: u64,
+) -> Result<(), String> {
     use crate::gql_run::{GqlCanisterExecutionMode, WireWalk};
     let run = |store: &GraphStore, query: &str, mode, args| {
         run_wire(store, query, mode, args).map(|run| run.walk_exits)
@@ -1051,7 +1061,7 @@ fn write_across(home: &Shard, away: &Shard, query: &'static str) -> Result<(), S
                 store,
                 query,
                 GqlCanisterExecutionMode::Update,
-                (Some(seeds), Some(7), None),
+                (Some(seeds), Some(mutation), None),
             )
         })?;
         assert!(exits.is_empty(), "a write hands nothing on");
@@ -1377,4 +1387,103 @@ fn merged_rows_create_only_what_no_shard_holds_and_a_repeated_key_once() {
     // The second `cat` matches the first one's creation.
     assert_eq!(ages_named(&latest, "cat"), vec![11]);
     assert_eq!(ages_named(&old, "cat"), Vec::<i64>::new());
+}
+
+/// Deliver the mirrors the home copies `mutation` wrote on `from` pinned to `to`.
+fn deliver_mirrors(from: &Shard, to: &Shard, from_id: u32, mutation: u64) {
+    let copies = from.run(move |store| store.remote_copies_page(mutation.into(), None, 16));
+    to.run(move |store| {
+        let applied = store.apply_remote_copies(ShardId::new(from_id), &copies);
+        assert!(
+            applied.iter().all(|applied| matches!(
+                applied,
+                gleaph_graph_kernel::federation::RemoteCopyApplied::Written
+            )),
+            "{applied:?}"
+        );
+    });
+}
+
+/// The names `ann` reaches by `KNOWS`, read across both shards.
+fn known_by_ann(home: &Shard, away: &Shard) -> Vec<String> {
+    follow(
+        home,
+        away,
+        "MATCH (a)-[e:KNOWS]->(b) WHERE a.name = 'ann' RETURN b.name AS bn",
+    )
+    .iter()
+    .map(|row| text(row, "bn"))
+    .collect()
+}
+
+#[test]
+fn an_edge_merged_between_shards_is_created_once_on_its_home_shard() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    let query = "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' \
+                 MERGE (a)-[r:KNOWS]->(b)";
+    write_across_as(&home, &away, query, 21).expect("merge creates");
+    deliver_mirrors(&home, &away, 0, 21);
+    assert_eq!(known_by_ann(&home, &away), vec!["bob".to_owned()]);
+    write_across_as(&home, &away, query, 22).expect("merge matches");
+    assert!(
+        home.run(|store| store.remote_copies_page(22.into(), None, 16))
+            .is_empty(),
+        "a matched edge pins no new mirror"
+    );
+    assert_eq!(known_by_ann(&home, &away), vec!["bob".to_owned()]);
+}
+
+#[test]
+fn an_edge_merged_from_a_vertex_another_shard_carried_is_read_from_the_held_end() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    // bob -> ann: its home is bob's shard, where ann is carried.
+    let query = "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' \
+                 MERGE (a)<-[r:KNOWS]-(b)";
+    write_across_as(&home, &away, query, 31).expect("merge creates");
+    assert_eq!(
+        away.run(|store| store.remote_copies_page(31.into(), None, 16))
+            .len(),
+        1,
+        "the home copy lives with the source"
+    );
+    deliver_mirrors(&away, &home, 1, 31);
+    write_across_as(&home, &away, query, 32).expect("merge matches");
+    assert!(
+        away.run(|store| store.remote_copies_page(32.into(), None, 16))
+            .is_empty(),
+        "the second MERGE matched the edge"
+    );
+    let knowers: Vec<String> = follow(
+        &home,
+        &away,
+        "MATCH (b)-[e:KNOWS]->(a) WHERE b.name = 'bob' RETURN a.name AS an",
+    )
+    .iter()
+    .map(|row| text(row, "an"))
+    .collect();
+    assert_eq!(knowers, vec!["ann".to_owned()]);
+}
+
+#[test]
+fn an_edge_merge_whose_row_writes_another_shard_too_is_refused_before_anything_is_written() {
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    away.run(|store| insert_person(store, "bob", 5));
+    home.run(|store| insert_person(store, "ann", 30));
+    let error = write_across(
+        &home,
+        &away,
+        "MATCH (a), (b) WHERE a.name = 'ann' AND b.name = 'bob' \
+         MERGE (a)-[r:KNOWS]->(b) ON CREATE SET b.age = 6",
+    )
+    .expect_err("refused");
+    assert!(error.contains("home shard"), "{error}");
+    assert!(known_by_ann(&home, &away).is_empty());
+    assert_eq!(age_of(&away, "bob"), 5);
 }

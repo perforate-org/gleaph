@@ -3,6 +3,7 @@
 //! The Router and the Graph decide this from the plan alone, so both read it here: the Router to
 //! walk the prefix before it dispatches the write, the Graph to refuse a walk it cannot finish.
 
+use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::plan::PlanOp;
 
 /// Whether `op` changes the graph: the ops a write's tail starts with.
@@ -41,11 +42,24 @@ pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
 }
 
 /// Whether a write's tail can take rows its read prefix walked across shards: it only writes the
-/// elements a row binds and shapes its rows, with no pattern of its own to match.
+/// elements a row binds and shapes its rows. The one pattern it may match is a `MERGE` of an edge
+/// between two vertices the row binds (ADR 0171), which the edge's home shard reads and writes.
 #[must_use]
 pub fn writes_after_walk(tail: &[PlanOp]) -> bool {
-    tail.iter().all(|op| {
-        matches!(
+    tail.iter().all(|op| match op {
+        PlanOp::Merge {
+            matcher,
+            on_match,
+            on_create,
+        } => {
+            merged_edge(matcher).is_some()
+                && !on_create
+                    .iter()
+                    .any(|op| matches!(op, PlanOp::InsertVertex { .. }))
+                && writes_after_walk(on_match)
+                && writes_after_walk(on_create)
+        }
+        _ => matches!(
             op,
             PlanOp::InsertVertex { .. }
                 | PlanOp::InsertEdge { .. }
@@ -56,8 +70,63 @@ pub fn writes_after_walk(tail: &[PlanOp]) -> bool {
                 | PlanOp::DeleteEdge { .. }
                 | PlanOp::Project { .. }
                 | PlanOp::KeepBindings { .. }
-        )
+        ),
     })
+}
+
+/// The edge a `MERGE` pattern `matcher` names between its two ends, when the pattern is one
+/// edge of one hop and one direction (right, left or undirected) that binds nothing but the edge
+/// and its ends, and filters neither end: the
+/// shape the edge's home shard can read from whichever end it holds (ADR 0171). The ends must be
+/// bound before the `MERGE` for it to cross shards; `writes_after_walk` checks that `ON CREATE`
+/// inserts no vertex.
+#[must_use]
+pub fn merged_edge(matcher: &[PlanOp]) -> Option<&PlanOp> {
+    let [op] = matcher else { return None };
+    let plain_hop = |var_len: &Option<_>, direction: &EdgeDirection, extras: [&Option<_>; 4]| {
+        var_len.is_none()
+            && matches!(
+                direction,
+                EdgeDirection::PointingRight
+                    | EdgeDirection::PointingLeft
+                    | EdgeDirection::Undirected
+            )
+            && extras.iter().all(|extra| extra.is_none())
+    };
+    let one_edge = match op {
+        PlanOp::Expand {
+            var_len,
+            direction,
+            hop_aux_binding,
+            near_group_var,
+            far_group_var,
+            path_var,
+            ..
+        } => plain_hop(
+            var_len,
+            direction,
+            [hop_aux_binding, near_group_var, far_group_var, path_var],
+        ),
+        PlanOp::ExpandFilter {
+            var_len,
+            direction,
+            hop_aux_binding,
+            near_group_var,
+            far_group_var,
+            path_var,
+            dst_filter,
+            ..
+        } => {
+            dst_filter.is_empty()
+                && plain_hop(
+                    var_len,
+                    direction,
+                    [hop_aux_binding, near_group_var, far_group_var, path_var],
+                )
+        }
+        _ => false,
+    };
+    one_edge.then_some(op)
 }
 
 /// Where the read prefix of a write over a graph of several shards ends, when the write walks it
@@ -114,4 +183,26 @@ pub fn merges_across(ops: &[PlanOp]) -> bool {
         .chain(rest)
         .all(|op| !matches!(op, PlanOp::Merge { .. }));
     reads_no_graph && one_vertex && merges_once
+}
+
+/// The ends, edge and direction of a one-hop expand: `(src, edge, dst, direction)`.
+#[must_use]
+pub fn hop(op: &PlanOp) -> Option<(&str, &str, &str, EdgeDirection)> {
+    match op {
+        PlanOp::Expand {
+            src,
+            edge,
+            dst,
+            direction,
+            ..
+        }
+        | PlanOp::ExpandFilter {
+            src,
+            edge,
+            dst,
+            direction,
+            ..
+        } => Some((src, edge, dst, *direction)),
+        _ => None,
+    }
 }
