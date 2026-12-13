@@ -45,8 +45,10 @@ pub enum GraphStoreError {
         /// Byte width supplied.
         actual: usize,
     },
-    /// Remote CSR edge endpoints are not supported without federation stable.
-    RemoteEdgeNotSupported,
+    /// The remote end of a remote edge (ADR 0161) is a vertex of this shard.
+    RemoteEndOnThisShard(gleaph_graph_kernel::federation::GlobalVertexId),
+    /// Properties were given to the mirror copy of a remote edge, which carries none.
+    MirrorEdgeProperties,
     /// Federated expand returned or attempted to send invalid edge-inline-property-bytes bytes.
     FederatedExpandPayload {
         /// Human-readable decode or encode failure.
@@ -120,8 +122,11 @@ impl fmt::Display for GraphStoreError {
                     "unlabeled edges expect {expected} value bytes, got {actual}"
                 ),
             },
-            Self::RemoteEdgeNotSupported => {
-                write!(f, "remote CSR edge endpoints are not supported")
+            Self::RemoteEndOnThisShard(remote) => {
+                write!(f, "remote edge end {remote:?} is a vertex of this shard")
+            }
+            Self::MirrorEdgeProperties => {
+                write!(f, "the mirror copy of a remote edge carries no properties")
             }
             Self::FederatedExpandPayload { detail } => {
                 write!(
@@ -167,7 +172,8 @@ impl std::error::Error for GraphStoreError {
             | Self::InvalidEdgeLabelId(_)
             | Self::InvalidEdgeInlinePropertyBytesWidth(_)
             | Self::EdgeInlinePropertyBytesWidthMismatch { .. }
-            | Self::RemoteEdgeNotSupported
+            | Self::RemoteEndOnThisShard(_)
+            | Self::MirrorEdgeProperties
             | Self::FederatedExpandPayload { .. }
             | Self::VertexTombstoned => None,
             Self::IndexBuildAdmission(error) => Some(error),

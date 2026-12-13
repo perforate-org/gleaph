@@ -11,7 +11,8 @@ use lara_next::{Direction, Progress};
 
 use super::parallel::Group;
 use super::{
-    CanonicalEdgeOccurrence, Half, Store, TopologyError, node, vertex_of, with_graph_mut, work,
+    CanonicalEdgeOccurrence, Half, Store, TopologyError, node, reference, vertex_of,
+    with_graph_mut, work,
 };
 
 /// One canonical half's move among its parallel edges.
@@ -52,7 +53,7 @@ impl SlotMoves {
     /// The moves of `half`'s group whose ranks shift by one: those in `ranks`, toward `down`.
     fn shift(half: Half, ranks: impl Iterator<Item = u32>, step: Shift) -> Self {
         let (label_id, _) = half.bucket.tagged();
-        let target = VertexRef::local(vertex_of(half.other));
+        let target = reference(half.other);
         let moves = ranks
             .map(|rank| EdgeSlotMove {
                 label_id,
@@ -94,7 +95,7 @@ impl SlotMoves {
             Self::shift(half, (to..from).rev(), Shift::Up)
         };
         let (label_id, _) = half.bucket.tagged();
-        let target = VertexRef::local(vertex_of(half.other));
+        let target = reference(half.other);
         let park = |old, new| EdgeSlotMove {
             label_id,
             target,

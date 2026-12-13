@@ -88,8 +88,9 @@ The opaque bytes a client sees for a vertex or edge, an encoding of its **Global
 _Avoid_: encoded id, node id
 
 **Proxy node**:
-A placeholder in a **Graph shard**'s topology that stands for a vertex on another **Graph shard**,
-so a remote edge still has two local halves.
+A node in a **Graph shard**'s topology that stands for a vertex on another **Graph shard**, so a
+remote edge keeps a copy on each of its shards. It has no labels or properties; edges name it as
+the remote vertex.
 
 ### Indexes and derived state
 

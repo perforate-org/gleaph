@@ -4,6 +4,7 @@ use gleaph_graph_kernel::entry::EdgeLabelId;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::federation::GlobalVertexId;
 
+use super::store::remote_edge::RemoteEdgeEnds;
 use super::store::{EdgeHandle, GraphStore, GraphStoreError};
 
 /// Target endpoint for an edge insert.
@@ -59,7 +60,24 @@ impl GraphStore {
                     spec.catalog_label,
                     value,
                 ),
-            (InsertEdgeTarget::Remote(_), _, _) => Err(GraphStoreError::RemoteEdgeNotSupported),
+            (InsertEdgeTarget::Remote(target), topology, _) => self
+                .insert_remote_edge(
+                    match topology {
+                        InsertEdgeTopology::Directed => RemoteEdgeEnds::Outgoing {
+                            source: source_vertex_id,
+                            target,
+                        },
+                        InsertEdgeTopology::Undirected => RemoteEdgeEnds::Undirected {
+                            local: source_vertex_id,
+                            remote: target,
+                        },
+                    },
+                    spec.catalog_label,
+                    value,
+                    Vec::new(),
+                    0.into(),
+                )
+                .map(|(handle, _)| handle),
         }
     }
 }

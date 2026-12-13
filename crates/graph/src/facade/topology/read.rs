@@ -11,8 +11,8 @@ use lara_next::{Direction, NodeId};
 
 use super::parallel::{self, Group};
 use super::{
-    Bucket, CanonicalEdgeOccurrence, Half, Store, TopologyError, edge_of, node, vertex_of,
-    with_graph,
+    Bucket, CanonicalEdgeOccurrence, Half, Store, TopologyError, edge_of, end, node, proxy,
+    vertex_of, with_graph,
 };
 
 /// How many edges one batch of [`visit_edge_value_batches`] holds at most, so that a hub's
@@ -342,7 +342,7 @@ pub(crate) fn find_forward_label(
     edge: &Edge,
 ) -> Result<Option<TaggedEdgeLabelId>, TopologyError> {
     let vertex = node(vertex_id);
-    let target = node(edge.neighbor_vid());
+    let target = end(edge.target);
     let rank = edge.edge_slot_index.raw();
     Ok(with_graph(|graph| {
         let holds = |bucket: Bucket| parallel::holds(graph, vertex, bucket, target, rank);
@@ -369,7 +369,8 @@ pub(crate) fn has_incident_edges(vertex_id: VertexId) -> Result<bool, TopologyEr
 
 /// Appends the vertex at the far end of `vertex_id`'s edges, on every side and label, to `out`,
 /// stopping once `cap` are there, and returns how many it appended. A hub's edges past the cap
-/// are not read.
+/// are not read. An edge to a vertex of another shard (a proxy, ADR 0161) is passed over: the
+/// walk stays on this shard.
 pub(crate) fn neighbors_capped(
     vertex_id: VertexId,
     cap: u32,
@@ -389,6 +390,9 @@ pub(crate) fn neighbors_capped(
                     bucket.direction,
                     NodeId::new(0),
                     |other, _| {
+                        if proxy::is_proxy(other) {
+                            return ControlFlow::Continue(());
+                        }
                         out.push(vertex_of(other));
                         read += 1;
                         if read >= cap {
