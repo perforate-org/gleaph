@@ -162,6 +162,14 @@ impl<M: Memory> RemoteCopies<M> {
         id
     }
 
+    /// The lowest mutation that still has a copy pinned: its writes are not all on the other
+    /// shards yet.
+    pub fn lowest_pinned_mutation(&self) -> Option<MutationId> {
+        self.pinned
+            .first_key_value()
+            .map(|(PinnedKey(id), _)| id.mutation_id)
+    }
+
     /// Up to `limit` of `mutation_id`'s pinned copies numbered past `after`, in number order.
     /// Only an empty page ends the mutation's copies.
     pub fn page(

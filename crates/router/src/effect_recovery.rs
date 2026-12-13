@@ -31,6 +31,7 @@
 //!   both the effects and the copies come back empty (every one acked) is the row removed — which
 //!   un-pins the owning record for GC.
 
+use crate::facade::stable::label_stats::ClientMutationKey;
 use crate::facade::stable::unique_effect_pending::{
     PendingEffectDisposition, PendingEffectRow, UniqueEffectPendingKey,
 };
@@ -45,7 +46,6 @@ use gleaph_graph_kernel::federation::{
     EffectId, RemoteCopyApplied, RemoteCopyEffect, RemoteCopyId, ShardId, UniqueEffectOp,
     UniqueEffectReceipt,
 };
-use gleaph_graph_kernel::plan_exec::MutationId;
 use std::collections::BTreeMap;
 
 /// Effects pulled per drain page. The shard clamps to its own hard maximum, so this is an upper
@@ -187,11 +187,13 @@ enum CopyDelivery {
 )]
 async fn deliver_remote_copies(
     store: &RouterStore,
-    graph_id: GraphId,
-    from: ShardId,
+    key: UniqueEffectPendingKey,
+    client_key: ClientMutationKey,
     source: Principal,
-    mutation_id: MutationId,
 ) -> CopyDelivery {
+    let graph_id = key.graph_id;
+    let from = key.shard_id;
+    let mutation_id = key.mutation_id;
     let mut cursor: Option<u64> = None;
     let mut refused: Option<String> = None;
     loop {
@@ -207,6 +209,15 @@ async fn deliver_remote_copies(
             let Ok(target) = store.resolve_shard(graph_id, shard) else {
                 return CopyDelivery::Unreachable;
             };
+            // Writing a copy can pin one back on the receiving shard (an insert at a vertex
+            // that is gone answers that it is gone), so that shard gets its own row first.
+            crate::facade::stable::unique_effect_pending::register(
+                graph_id,
+                mutation_id,
+                shard,
+                target.graph_canister,
+                client_key,
+            );
             let Ok(answers) = apply_remote_copies(target.graph_canister, from, batch.clone()).await
             else {
                 return CopyDelivery::Unreachable;
@@ -303,13 +314,10 @@ async fn reconcile_row(store: &RouterStore, row: PendingEffectRow, now: u64) -> 
         cursor = Some(last_ordinal);
     }
 
-    let refused_copy =
-        match deliver_remote_copies(store, key.graph_id, key.shard_id, canister, key.mutation_id)
-            .await
-        {
-            CopyDelivery::Walked { refused } => refused,
-            CopyDelivery::Unreachable => return RowOutcome::Pending,
-        };
+    let refused_copy = match deliver_remote_copies(store, key, record.client_key, canister).await {
+        CopyDelivery::Walked { refused } => refused,
+        CopyDelivery::Unreachable => return RowOutcome::Pending,
+    };
 
     // Removal requires fresh `cursor=None` re-scans that are empty — proving every effect and copy
     // was acked, not merely that a cursor walked off the end past still-pinned ones.
