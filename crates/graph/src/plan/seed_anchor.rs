@@ -52,7 +52,7 @@ pub struct SeededPlan<'a> {
 }
 
 /// Where a read that may cross to another shard (ADR 0162) starts in its plan.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct WalkFrom {
     /// Index in the whole plan of the first op the run starts from.
     pub(crate) base: usize,
@@ -60,7 +60,7 @@ pub(crate) struct WalkFrom {
 }
 
 /// How a walk enters its first op.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) enum WalkEntry {
     /// Run the first op as written.
     Start,
@@ -69,6 +69,14 @@ pub(crate) enum WalkEntry {
     /// The first op is a variable-length expand whose paths other shards walked here: walk on
     /// from where each row's trail arrived (ADR 0163), one trail per row.
     Extending(Vec<super::query::Trail>),
+    /// The first op is a shortest path whose searches other shards ran here: search on from
+    /// where each row's trail arrived (ADR 0164), one trail per row.
+    Searching {
+        trails: Vec<super::query::Trail>,
+        /// The ops that find the search's destinations, from the part of the plan before it,
+        /// for rows that do not bind the destination.
+        destination: Option<super::query::Destination>,
+    },
 }
 
 impl<'a> SeededPlan<'a> {
@@ -105,6 +113,26 @@ impl<'a> SeededPlan<'a> {
             WalkResumeV1::Before(_) => WalkEntry::Start,
             WalkResumeV1::FinishingHop(_) => WalkEntry::FinishingHop,
             WalkResumeV1::Extending(_) => WalkEntry::Extending(trails),
+            WalkResumeV1::Searching(_) => WalkEntry::Searching {
+                trails,
+                destination: match rest.first() {
+                    Some(PlanOp::ShortestPath { dst, .. }) => {
+                        match super::query::destination_scan(&ops[..base], dst) {
+                            super::query::DestinationScan::Found(_, destination) => {
+                                Some(destination)
+                            }
+                            super::query::DestinationScan::Absent
+                            | super::query::DestinationScan::Unsupported => None,
+                        }
+                    }
+                    _ => None,
+                },
+            },
+            WalkResumeV1::Candidate(_) => {
+                return Err(super::query::PlanQueryError::InvalidExpressionValue {
+                    expression: "a shortest-path candidate is no point to resume at".into(),
+                });
+            }
         };
         Ok(Self {
             ops: Cow::Borrowed(rest),

@@ -216,7 +216,9 @@ pub(crate) struct PlanBindingRunOutcome {
     pub walk_exits: Vec<WalkExit>,
 }
 
-pub(crate) use walk::{WalkExit, exits_to_wire, rows_from_wire};
+pub(crate) use walk::{
+    Destination, DestinationScan, WalkExit, destination_scan, exits_to_wire, rows_from_wire,
+};
 
 /// Like [`execute_plan_query_bindings_with_initial_rows`] but also drains the ADR 0092
 /// chain-survivor receipt recorded by the `PlanOp::Search` arm.

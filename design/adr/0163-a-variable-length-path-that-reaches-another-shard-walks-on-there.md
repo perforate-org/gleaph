@@ -25,5 +25,4 @@ the walk ends; the Router rejects a round that does not move on.
   values, as anything a walk carries is; later operators read them as lists and paths.
 - An edge's element id on a path is the one the shard that walked it gives it, so the same remote
   edge walked from either side has two ids, as for single hops.
-- Shortest paths still stay on their shard; they choose among paths, which needs every shard's
-  candidates first.
+- A shortest path chooses among paths, which needs every shard's candidates first (ADR 0164).

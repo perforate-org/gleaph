@@ -6,12 +6,21 @@
 //! each row past the point it stopped at - a later op, or the same variable-length expand with a
 //! longer path that repeats no vertex (ADR 0163) - so the least point a round's rows stand at
 //! rises every round, and the rounds end with the plan and the graph.
+//!
+//! A shortest-path search that crosses shards (ADR 0164) returns every path it finds as a
+//! candidate. The Router holds candidates until nothing else is left to run, then keeps, for each
+//! search and destination, the shortest (all of them for `ALL SHORTEST`) and sends those on. It
+//! also drops a search that reaches a vertex no sooner than another reached it.
 
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::plan_exec::{ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
-    WalkExitV1, WalkResumeV1, decode_walk_exits, encode_walk_rows,
+    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, decode_walk_exits, encode_walk_rows,
 };
+use leaph_gql_planner::plan::{PlanOp, ShortestMode};
 
 use super::{FederatedMergeMode, ShardDispatch, merge_execute_plan_result};
 use crate::facade::store::RouterStore;
@@ -40,6 +49,124 @@ pub struct WalkFollow<'a, F> {
     pub build_args: &'a F,
     pub merge_mode: &'a FederatedMergeMode,
     pub mode: GqlExecutionMode,
+    /// The plan every call runs, to read a shortest path's mode from.
+    pub ops: &'a [PlanOp],
+}
+
+/// Whether a shortest-path search keeps every path as short as the shortest, or one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ties {
+    One,
+    All,
+}
+
+impl Ties {
+    fn of(ops: &[PlanOp], op: u32) -> Self {
+        match usize::try_from(op).ok().and_then(|op| ops.get(op)) {
+            Some(PlanOp::ShortestPath {
+                mode: ShortestMode::AllShortest,
+                ..
+            }) => Self::All,
+            _ => Self::One,
+        }
+    }
+
+    /// Whether a path of `cost` still counts beside the best so far.
+    fn keeps(self, cost: u64, best: u64) -> bool {
+        match self {
+            Self::One => cost < best,
+            Self::All => cost <= best,
+        }
+    }
+}
+
+/// The shortest-path candidates the Router holds until every search has ended.
+#[derive(Default)]
+struct Candidates {
+    held: Vec<(ShardId, u32, WalkRowV1)>,
+    /// The fewest hops a search reached each vertex in: `(op, origin, vertex)`.
+    reached: HashMap<(u32, Vec<u8>, GlobalVertexId), u64>,
+}
+
+impl Candidates {
+    /// Hold the candidates among `exits`, drop the searches that reach a vertex too late, and
+    /// return the rest to run.
+    fn sort(&mut self, ops: &[PlanOp], exits: Vec<WalkExitV1>) -> Vec<WalkExitV1> {
+        let mut run = Vec::with_capacity(exits.len());
+        for mut exit in exits {
+            match exit.rows.resume {
+                WalkResumeV1::Candidate(op) => {
+                    let shard = exit.shard_id;
+                    self.held
+                        .extend(exit.rows.rows.into_iter().map(|row| (shard, op, row)));
+                }
+                WalkResumeV1::Searching(op) => {
+                    let ties = Ties::of(ops, op);
+                    exit.rows.rows.retain(|row| {
+                        let Some(trail) = row.trail.as_ref() else {
+                            return true;
+                        };
+                        let Some(origin) = trail.origin.clone() else {
+                            return true;
+                        };
+                        let cost = u64::try_from(trail.vertices.len()).unwrap_or(u64::MAX);
+                        let key = (op, origin, trail.arrival);
+                        match self.reached.get(&key) {
+                            Some(&best) if !ties.keeps(cost, best) => false,
+                            _ => {
+                                self.reached.insert(key, cost);
+                                true
+                            }
+                        }
+                    });
+                    if !exit.rows.rows.is_empty() {
+                        run.push(exit);
+                    }
+                }
+                WalkResumeV1::Before(_)
+                | WalkResumeV1::FinishingHop(_)
+                | WalkResumeV1::Extending(_) => run.push(exit),
+            }
+        }
+        run
+    }
+
+    /// The shortest candidates of each search and destination, to run from the op after the
+    /// search on the shard that found them.
+    fn settle(&mut self, ops: &[PlanOp]) -> Vec<WalkExitV1> {
+        let mut best: HashMap<(u32, Vec<u8>, GlobalVertexId), u64> = HashMap::new();
+        for (_, op, row) in &self.held {
+            if let Some(candidate) = row.candidate.as_ref() {
+                let key = (*op, candidate.origin.clone(), candidate.dst);
+                let least = best.entry(key).or_insert(candidate.cost);
+                *least = (*least).min(candidate.cost);
+            }
+        }
+        let mut taken: HashSet<(u32, Vec<u8>, GlobalVertexId)> = HashSet::new();
+        let mut kept: BTreeMap<(ShardId, u32), Vec<WalkRowV1>> = BTreeMap::new();
+        for (shard, op, mut row) in self.held.drain(..) {
+            let Some(candidate) = row.candidate.take() else {
+                continue;
+            };
+            let key = (op, candidate.origin, candidate.dst);
+            if best.get(&key) != Some(&candidate.cost) {
+                continue;
+            }
+            if Ties::of(ops, op) == Ties::One && !taken.insert(key) {
+                continue;
+            }
+            kept.entry((shard, op)).or_default().push(row);
+        }
+        kept.into_iter()
+            .map(|((shard_id, op), rows)| WalkExitV1 {
+                shard_id,
+                rows: WalkRowsV1 {
+                    resume: WalkResumeV1::Before(op.saturating_add(1)),
+                    rows,
+                },
+            })
+            .collect()
+    }
 }
 
 /// How far down the plan a batch of rows stands: the op it resumes at, whether it resumes
@@ -47,7 +174,10 @@ pub struct WalkFollow<'a, F> {
 fn progress(exit: &WalkExitV1) -> (u32, u8, usize) {
     let (op, within) = match exit.rows.resume {
         WalkResumeV1::Before(op) => (op, 0),
-        WalkResumeV1::FinishingHop(op) | WalkResumeV1::Extending(op) => (op, 1),
+        WalkResumeV1::FinishingHop(op)
+        | WalkResumeV1::Extending(op)
+        | WalkResumeV1::Searching(op)
+        | WalkResumeV1::Candidate(op) => (op, 1),
     };
     let path = exit
         .rows
@@ -77,7 +207,15 @@ where
     F: Fn(&ShardDispatch) -> ExecutePlanArgs,
 {
     let mut floor = None;
-    while !exits.is_empty() {
+    let mut candidates = Candidates::default();
+    loop {
+        exits = candidates.sort(follow.ops, exits);
+        if exits.is_empty() {
+            exits = candidates.settle(follow.ops);
+            if exits.is_empty() {
+                break;
+            }
+        }
         let lowest = exits.iter().map(progress).min();
         if floor.is_some() && lowest <= floor {
             return Err(RouterError::Conflict(
@@ -110,4 +248,134 @@ where
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use gleaph_graph_kernel::federation::LocalVertexId;
+    use gleaph_graph_kernel::walk_wire::{WalkCandidateV1, WalkTrailV1};
+
+    use super::*;
+
+    fn vertex(shard: u32, local: u32) -> GlobalVertexId {
+        GlobalVertexId::new(ShardId::new(shard), LocalVertexId::new(local))
+    }
+
+    fn candidate(origin: u8, dst: GlobalVertexId, cost: u64) -> WalkRowV1 {
+        WalkRowV1 {
+            variables: Vec::new(),
+            trail: None,
+            candidate: Some(WalkCandidateV1 {
+                origin: vec![origin],
+                dst,
+                cost,
+            }),
+        }
+    }
+
+    fn searching(origin: u8, arrival: GlobalVertexId, hops: u32) -> WalkRowV1 {
+        WalkRowV1 {
+            variables: Vec::new(),
+            trail: Some(WalkTrailV1 {
+                arrival,
+                vertices: (0..hops).map(|local| vertex(9, local)).collect(),
+                vertex_values: None,
+                edges: None,
+                hop_aux: None,
+                path: None,
+                origin: Some(vec![origin]),
+            }),
+            candidate: None,
+        }
+    }
+
+    fn exit(shard: u32, resume: WalkResumeV1, rows: Vec<WalkRowV1>) -> WalkExitV1 {
+        WalkExitV1 {
+            shard_id: ShardId::new(shard),
+            rows: WalkRowsV1 { resume, rows },
+        }
+    }
+
+    #[test]
+    fn candidates_wait_and_the_shortest_per_search_and_destination_go_on() {
+        let mut candidates = Candidates::default();
+        let dst = vertex(1, 4);
+        let run = candidates.sort(
+            &[],
+            vec![
+                exit(0, WalkResumeV1::Candidate(3), vec![candidate(7, dst, 3)]),
+                exit(
+                    1,
+                    WalkResumeV1::Candidate(3),
+                    vec![candidate(7, dst, 2), candidate(8, dst, 5)],
+                ),
+            ],
+        );
+        assert!(run.is_empty(), "candidates wait for every search to end");
+        let settled = candidates.settle(&[]);
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].shard_id, ShardId::new(1));
+        assert_eq!(settled[0].rows.resume, WalkResumeV1::Before(4));
+        assert_eq!(
+            settled[0].rows.rows.len(),
+            2,
+            "one per search: origins 7 and 8"
+        );
+        assert!(
+            settled[0]
+                .rows
+                .rows
+                .iter()
+                .all(|row| row.candidate.is_none())
+        );
+        assert!(
+            candidates.settle(&[]).is_empty(),
+            "settled candidates are gone"
+        );
+    }
+
+    #[test]
+    fn a_search_that_reaches_a_vertex_no_sooner_is_dropped() {
+        let mut candidates = Candidates::default();
+        let at = vertex(1, 2);
+        let first = candidates.sort(
+            &[],
+            vec![exit(
+                1,
+                WalkResumeV1::Searching(2),
+                vec![searching(7, at, 2)],
+            )],
+        );
+        assert_eq!(first.len(), 1);
+        let later = candidates.sort(
+            &[],
+            vec![exit(
+                1,
+                WalkResumeV1::Searching(2),
+                vec![
+                    searching(7, at, 2),
+                    searching(7, at, 1),
+                    searching(8, at, 4),
+                ],
+            )],
+        );
+        let kept: Vec<usize> = later[0]
+            .rows
+            .rows
+            .iter()
+            .map(|row| row.trail.as_ref().map_or(0, |trail| trail.vertices.len()))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![1, 4],
+            "as late as before is dropped for ANY SHORTEST"
+        );
+    }
+
+    #[test]
+    fn all_shortest_keeps_paths_as_short_as_the_best() {
+        assert!(Ties::All.keeps(2, 2));
+        assert!(!Ties::One.keeps(2, 2));
+        assert!(!Ties::All.keeps(3, 2));
+    }
 }

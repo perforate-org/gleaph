@@ -112,3 +112,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0161](0161-a-remote-edge-keeps-a-copy-on-each-shard-behind-a-proxy-node.md) | A remote edge keeps a copy on each shard, behind a proxy node |
 | [0162](0162-a-walk-that-reaches-another-shard-continues-there-with-what-it-carries.md) | A walk that reaches another shard continues there, carrying what it read |
 | [0163](0163-a-variable-length-path-that-reaches-another-shard-walks-on-there.md) | A variable-length path that reaches another shard walks on there |
+| [0164](0164-a-shortest-path-across-shards-is-chosen-by-the-router-among-candidates.md) | A shortest path across shards is chosen by the Router among candidates |

@@ -5969,6 +5969,7 @@ async fn execute_prepared_mutation(
             build_args: &build_execute_args,
             merge_mode: &merge_mode,
             mode,
+            ops: plans.first().map_or(&[], PhysicalPlan::ops),
         },
         walk_exits,
         &mut merged,

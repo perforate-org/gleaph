@@ -1,0 +1,601 @@
+//! Shortest paths whose search crosses shards (ADR 0164).
+//!
+//! A shard cannot tell alone which path is shortest when paths may run through other shards. So
+//! inside a walk every path a search finds becomes a candidate: the shard hands it to the Router
+//! with the row the search began from, the destination and its length. A path that reaches a
+//! vertex of another shard goes there with what it walked, and the search goes on from that
+//! vertex. When no search is left, the Router keeps, for each origin row and destination, the
+//! shortest candidates and sends them on to run the rest of the plan.
+//!
+//! Each shard searches breadth first and lets a vertex in only at the least depth it reaches it
+//! (for `ALL SHORTEST`, at that depth by every path), so no shortest path is lost and none is
+//! walked twice; the Router does the same across shards.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use gleaph_graph_kernel::entry::{EdgeLabelId, VertexId};
+use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
+use gleaph_graph_kernel::walk_wire::{
+    CarriedVariableV1, WalkCandidateV1, WalkResumeV1, encode_walk_origin,
+};
+use leaph_gql::Value;
+use leaph_gql::types::LabelExpr;
+use leaph_gql_planner::plan::{PlanOp, ShortestMode, ShortestPathCost, VarLenSpec};
+
+use super::super::super::error::PlanQueryError;
+use super::super::super::row::PlanRow;
+use super::super::bindings::EdgeBinding;
+use super::super::context::ExecuteCtx;
+use super::super::eval::ElementNames;
+use super::super::expand::{
+    CandidateFilters, CandidateScan, ElementValues, ExpandDst, Trail, TrailKeys, TrailPart,
+    edge_binding_matches_label_expr, expand_candidates_into, extend_trail,
+};
+use super::super::path::{PathBinding, PathSearchNode, weighted_shortest_can_use_hop_count};
+use super::super::{PlanBinding, execute_ops_from};
+use super::{WalkExit, binding_to_wire, carry_out, foreign_vertex, is_scan};
+use crate::federation::resolve_traversal_expand_local_csr;
+use crate::plan::seed_anchor::seeded_anchor_variable;
+
+/// Where a crossing search finds its destinations on a shard.
+pub(super) enum Targets {
+    /// The plan binds the destination by a scan among the ops the walk has yet to run: run
+    /// `before` for the rows, and the destination's ops for each origin row on each shard the
+    /// search reaches.
+    Scan {
+        before: Vec<PlanOp>,
+        destination: Destination,
+    },
+    /// Each row already binds the destination.
+    Bound,
+}
+
+/// The ops that find a crossing search's destinations on a shard: the plan's scan of the
+/// destination and the conditions after it that read the destination.
+#[derive(Clone, Debug)]
+pub(crate) struct Destination {
+    ops: Vec<PlanOp>,
+}
+
+/// How the part of a plan before a shortest path binds its destination.
+pub(crate) enum DestinationScan {
+    /// By a scan: the ops to run before the search, and the destination's ops.
+    Found(Vec<PlanOp>, Destination),
+    /// Not in this part of the plan.
+    Absent,
+    /// By ops the destination's shard cannot rerun for a search that arrives there.
+    Unsupported,
+}
+
+/// Split `ops`, the part of a plan before a shortest path to `dst`, at the scan that binds the
+/// destination: the ops after it that do not read the destination run before the search, the
+/// ones that do (and the parts of a filter that do) find the destinations.
+pub(crate) fn destination_scan(ops: &[PlanOp], dst: &str) -> DestinationScan {
+    let Some(scan) = ops
+        .iter()
+        .rposition(|op| is_scan(op) && seeded_anchor_variable(op) == Some(dst))
+    else {
+        return if ops
+            .iter()
+            .any(|op| is_scan(op) && seeded_anchor_variable(op).is_none())
+        {
+            DestinationScan::Unsupported
+        } else {
+            DestinationScan::Absent
+        };
+    };
+    let reads_dst = |expr: &leaph_gql::ast::Expr| {
+        leaph_gql_planner::collect_expr_variables(expr)
+            .iter()
+            .any(|variable| variable == dst)
+    };
+    let mut before = ops[..scan].to_vec();
+    let mut destination = vec![ops[scan].clone()];
+    for op in &ops[scan + 1..] {
+        match op {
+            PlanOp::PropertyFilter { predicates, stage } => {
+                let (on_dst, rest): (Vec<_>, Vec<_>) = predicates
+                    .iter()
+                    .cloned()
+                    .partition(|predicate| reads_dst(predicate));
+                for (predicates, side) in [(rest, &mut before), (on_dst, &mut destination)] {
+                    if !predicates.is_empty() {
+                        side.push(PlanOp::PropertyFilter {
+                            predicates,
+                            stage: *stage,
+                        });
+                    }
+                }
+            }
+            PlanOp::Filter { condition } if reads_dst(condition) => destination.push(op.clone()),
+            PlanOp::Filter { .. } => before.push(op.clone()),
+            _ if is_scan(op) && seeded_anchor_variable(op).is_some() => before.push(op.clone()),
+            _ => return DestinationScan::Unsupported,
+        }
+    }
+    DestinationScan::Found(before, Destination { ops: destination })
+}
+
+/// The shortest-path op's fields a crossing search reads.
+struct Search<'a> {
+    src: &'a str,
+    dst: &'a str,
+    edge: &'a str,
+    path: Option<&'a str>,
+    mode: ShortestMode,
+    direction: leaph_gql::types::EdgeDirection,
+    label_id: Option<EdgeLabelId>,
+    label_expr: Option<&'a LabelExpr>,
+    min: u64,
+    max: u64,
+}
+
+impl<'a> Search<'a> {
+    /// The search `op` runs when its paths may cross shards; `None` for one that stays on its
+    /// shard (weighted costs, `k` shortest, a lower bound above one hop).
+    fn of(op: &'a PlanOp, ctx: &ExecuteCtx<'_>) -> Result<Option<Self>, PlanQueryError> {
+        let PlanOp::ShortestPath {
+            src,
+            dst,
+            edge,
+            path_var,
+            mode,
+            direction,
+            label,
+            label_expr,
+            var_len,
+            cost,
+            ..
+        } = op
+        else {
+            return Ok(None);
+        };
+        let hop_count = match cost {
+            ShortestPathCost::HopCount => true,
+            ShortestPathCost::EdgeCostExpr { expr, .. } => {
+                weighted_shortest_can_use_hop_count(*mode, expr)
+            }
+        };
+        let bounds = var_len.unwrap_or(VarLenSpec {
+            min: 1,
+            max: Some(1),
+        });
+        let mode_crosses = matches!(mode, ShortestMode::AnyShortest | ShortestMode::AllShortest);
+        if !hop_count || !mode_crosses || bounds.min > 1 {
+            return Ok(None);
+        }
+        let label_id = match (label_expr, label) {
+            (None, Some(label)) => {
+                Some(ctx.execution.resolved_edge_label_id(label).ok_or_else(|| {
+                    PlanQueryError::MissingResolvedLabel {
+                        namespace: "edge",
+                        name: label.to_string(),
+                    }
+                })?)
+            }
+            _ => None,
+        };
+        Ok(Some(Self {
+            src,
+            dst,
+            edge,
+            path: path_var.as_deref(),
+            mode: *mode,
+            direction: *direction,
+            label_id,
+            label_expr: label_expr.as_ref(),
+            min: bounds.min,
+            max: bounds.max.unwrap_or(u64::MAX),
+        }))
+    }
+
+    fn all(&self) -> bool {
+        matches!(self.mode, ShortestMode::AllShortest)
+    }
+}
+
+/// Whether the walk can run the shortest path at `ops[at]` across shards, and where it finds the
+/// destinations among the ops it has yet to run (`ops[done..at]`).
+pub(super) fn targets(
+    ctx: &ExecuteCtx<'_>,
+    ops: &[PlanOp],
+    done: usize,
+    at: usize,
+) -> Result<Option<Targets>, PlanQueryError> {
+    let Some(op) = ops.get(at) else {
+        return Ok(None);
+    };
+    let Some(search) = Search::of(op, ctx)? else {
+        return Ok(None);
+    };
+    Ok(
+        match destination_scan(ops.get(done..at).unwrap_or_default(), search.dst) {
+            DestinationScan::Found(before, destination) => Some(Targets::Scan {
+                before,
+                destination,
+            }),
+            DestinationScan::Absent => Some(Targets::Bound),
+            DestinationScan::Unsupported => None,
+        },
+    )
+}
+
+/// What the walk makes of the rows that reach a crossing shortest path at `ops[at]`.
+pub(super) async fn begin(
+    ctx: &ExecuteCtx<'_>,
+    ops: &[PlanOp],
+    (done, at, op_index): (usize, usize, u32),
+    targets: Targets,
+    rows: Vec<PlanRow>,
+) -> Result<Vec<WalkExit>, PlanQueryError> {
+    let op = &ops[at];
+    let search = Search::of(op, ctx)?.ok_or(PlanQueryError::UnsupportedOp(
+        "walk began a crossing search at an op that has none",
+    ))?;
+    let own = own_shard(ctx)?;
+    let (rows, destination) = match targets {
+        Targets::Scan {
+            before,
+            destination,
+        } => (
+            execute_ops_from(ctx, &before, rows).await?,
+            Some(destination),
+        ),
+        Targets::Bound => (execute_ops_from(ctx, &ops[done..at], rows).await?, None),
+    };
+    let mut exits = Vec::new();
+    for row in rows {
+        if let Some(vertex) = foreign_vertex(row.get(search.src), own) {
+            exits.push(carry_out(
+                ctx,
+                vertex.shard_id,
+                WalkResumeV1::Before(op_index),
+                &row,
+                None,
+            )?);
+            continue;
+        }
+        let Some(src) =
+            resolve_traversal_expand_local_csr(ctx.store, row.get(search.src), search.direction)
+                .await?
+        else {
+            continue;
+        };
+        let origin = origin_key(ctx, &row)?;
+        let dsts = destinations(ctx, destination.as_ref(), &search, &row).await?;
+        exits.extend(search_from(
+            ctx,
+            &search,
+            op_index,
+            Leg {
+                row: &row,
+                root: src,
+                trail: None,
+                origin: &origin,
+            },
+            &dsts,
+        )?);
+    }
+    Ok(exits)
+}
+
+/// Search on from where each row's trail arrived: rows another shard's search handed here.
+pub(super) async fn resume(
+    ctx: &ExecuteCtx<'_>,
+    ops: &[PlanOp],
+    op_index: u32,
+    rows: Vec<PlanRow>,
+    trails: Vec<Trail>,
+    destination: Option<&Destination>,
+) -> Result<Vec<WalkExit>, PlanQueryError> {
+    let op = ops
+        .first()
+        .ok_or(PlanQueryError::UnsupportedOp("walk resumes past the plan"))?;
+    let search = Search::of(op, ctx)?.ok_or(PlanQueryError::UnsupportedOp(
+        "walk searches on at an op that is no crossing shortest path",
+    ))?;
+    if trails.len() != rows.len() {
+        return Err(PlanQueryError::UnsupportedOp(
+            "walk searches on rows without their trails",
+        ));
+    }
+    let mut exits = Vec::new();
+    for (row, trail) in rows.into_iter().zip(trails) {
+        let Some(root) = ctx.store.resolve_local_vertex(trail.arrival) else {
+            continue;
+        };
+        let origin = trail.origin.clone().ok_or(PlanQueryError::UnsupportedOp(
+            "walk searches on without the search's origin",
+        ))?;
+        let dsts = destinations(ctx, destination, &search, &row).await?;
+        exits.extend(search_from(
+            ctx,
+            &search,
+            op_index,
+            Leg {
+                row: &row,
+                root,
+                trail: Some(&trail),
+                origin: &origin,
+            },
+            &dsts,
+        )?);
+    }
+    Ok(exits)
+}
+
+/// This shard's destinations for the search of `row`: each local vertex with the row that binds
+/// it as the destination.
+async fn destinations(
+    ctx: &ExecuteCtx<'_>,
+    destination: Option<&Destination>,
+    search: &Search<'_>,
+    row: &PlanRow,
+) -> Result<HashMap<VertexId, PlanRow>, PlanQueryError> {
+    let rows = match (destination, row.get(search.dst)) {
+        (_, Some(_)) => vec![row.clone()],
+        (Some(destination), None) => {
+            execute_ops_from(ctx, &destination.ops, vec![row.clone()]).await?
+        }
+        (None, None) => return Ok(HashMap::new()),
+    };
+    let mut dsts = HashMap::new();
+    for row in rows {
+        if let Some(ExpandDst::Local(vertex)) =
+            row.get(search.dst).and_then(PlanBinding::vertex_ref)
+        {
+            dsts.entry(vertex).or_insert(row);
+        }
+    }
+    Ok(dsts)
+}
+
+/// One search's start on this shard.
+struct Leg<'a> {
+    row: &'a PlanRow,
+    root: VertexId,
+    trail: Option<&'a Trail>,
+    origin: &'a [u8],
+}
+
+/// Breadth-first from `leg.root`: every destination reached becomes a candidate, every vertex of
+/// another shard reached a crossing.
+fn search_from(
+    ctx: &ExecuteCtx<'_>,
+    search: &Search<'_>,
+    op_index: u32,
+    leg: Leg<'_>,
+    dsts: &HashMap<VertexId, PlanRow>,
+) -> Result<Vec<WalkExit>, PlanQueryError> {
+    let store = ctx.store;
+    let own = own_shard(ctx)?;
+    let depth0 = leg.trail.map_or(0, Trail::depth);
+    let trail_here: Vec<VertexId> = leg.trail.map_or_else(Vec::new, |trail| {
+        trail
+            .vertices
+            .iter()
+            .filter_map(|vertex| store.resolve_local_vertex(*vertex))
+            .collect()
+    });
+    let mut states = vec![PathSearchNode {
+        current: leg.root,
+        previous: None,
+        edge: None,
+        depth: depth0,
+    }];
+    let mut best: HashMap<VertexId, u64> = HashMap::from([(leg.root, depth0)]);
+    let mut crossed: HashMap<GlobalVertexId, u64> = HashMap::new();
+    let mut found: HashMap<VertexId, u64> = HashMap::new();
+    let mut hits = Vec::new();
+    let mut crossings: Vec<(usize, EdgeBinding, GlobalVertexId)> = Vec::new();
+    let mut candidates = Vec::new();
+    let mut head = 0;
+    while let Some(state) = states.get(head) {
+        let (current, depth, idx) = (state.current, state.depth, head);
+        head += 1;
+        if depth >= search.min && dsts.contains_key(&current) {
+            let admit = match found.get(&current) {
+                None => true,
+                Some(&least) => search.all() && least == depth,
+            };
+            if admit {
+                found.insert(current, depth);
+                hits.push(idx);
+            }
+        }
+        if depth >= search.max {
+            continue;
+        }
+        candidates.clear();
+        expand_candidates_into(
+            CandidateScan {
+                store,
+                execution: &ctx.execution,
+                src_id: current,
+                direction: search.direction,
+            },
+            CandidateFilters {
+                indexed_edge_equality: None,
+                edge_inline_property_predicate: None,
+                edge_inline_vector_predicate: None,
+                parameters: &BTreeMap::new(),
+            },
+            search.label_id,
+            &mut candidates,
+        )?;
+        let next_depth = depth + 1;
+        for (dst, edge) in candidates.iter().cloned() {
+            if let Some(expr) = search.label_expr
+                && !edge_binding_matches_label_expr(&ctx.execution, expr, &edge)
+            {
+                continue;
+            }
+            match dst {
+                ExpandDst::Local(next) => {
+                    if trail_here.contains(&next) || !admits(&mut best, next, next_depth, search) {
+                        continue;
+                    }
+                    states.push(PathSearchNode {
+                        current: next,
+                        previous: Some(idx),
+                        edge: Some(edge),
+                        depth: next_depth,
+                    });
+                }
+                ExpandDst::Remote(vertex) => {
+                    if leg.trail.is_some_and(|trail| trail.visits(vertex))
+                        || !admits(&mut crossed, vertex, next_depth, search)
+                    {
+                        continue;
+                    }
+                    crossings.push((idx, edge, vertex));
+                }
+            }
+        }
+    }
+
+    let element_id_key = crate::element_id_encoding::resolve_or_host_fixture(
+        ctx.execution.element_id_encoding_key(),
+    );
+    let values = ElementValues {
+        store,
+        key: &element_id_key,
+        names: ElementNames::new(
+            ctx.execution.resolved_labels.as_ref(),
+            ctx.execution.resolved_properties.as_ref(),
+        ),
+    };
+    let states = Arc::new(states);
+    let mut exits = Vec::with_capacity(hits.len() + crossings.len());
+    for idx in hits {
+        let state = &states[idx];
+        let Some(row) = dsts.get(&state.current) else {
+            continue;
+        };
+        let Some(row) = candidate_row(&values, search, (&states, idx), leg.trail, row, own)? else {
+            continue;
+        };
+        let dst = store.global_vertex_id(state.current).ok_or_else(|| {
+            PlanQueryError::MissingBinding {
+                variable: format!("global vertex id for {:?}", state.current),
+            }
+        })?;
+        let mut exit = carry_out(ctx, own, WalkResumeV1::Candidate(op_index), &row, None)?;
+        exit.candidate = Some(WalkCandidateV1 {
+            origin: leg.origin.to_vec(),
+            dst,
+            cost: state.depth,
+        });
+        exits.push(exit);
+    }
+    for (idx, edge, vertex) in crossings {
+        let trail = extend_trail(
+            &values,
+            TrailKeys {
+                vertices: false,
+                edges: true,
+                hop_aux: false,
+                path: search.path.is_some(),
+                edge_property_projection: None,
+                execution: &ctx.execution,
+                shard_id: own,
+                origin: Some(leg.origin),
+            },
+            leg.trail,
+            (&states, idx),
+            &edge,
+            vertex,
+        )?;
+        exits.push(carry_out(
+            ctx,
+            vertex.shard_id,
+            WalkResumeV1::Searching(op_index),
+            leg.row,
+            Some(trail),
+        )?);
+    }
+    Ok(exits)
+}
+
+/// Let `vertex` in at `depth` when no path reached it sooner (for `ALL SHORTEST`, also when
+/// another reached it as soon).
+fn admits<K: std::hash::Hash + Eq>(
+    best: &mut HashMap<K, u64>,
+    vertex: K,
+    depth: u64,
+    search: &Search<'_>,
+) -> bool {
+    match best.get(&vertex) {
+        None => {
+            best.insert(vertex, depth);
+            true
+        }
+        Some(&least) => search.all() && least == depth,
+    }
+}
+
+/// The destination's row with the path's last edge and the path bound.
+fn candidate_row(
+    values: &ElementValues<'_>,
+    search: &Search<'_>,
+    (states, idx): (&Arc<Vec<PathSearchNode>>, usize),
+    trail: Option<&Trail>,
+    row: &PlanRow,
+    shard_id: ShardId,
+) -> Result<Option<PlanRow>, PlanQueryError> {
+    let state = &states[idx];
+    let edge = match (&state.edge, trail) {
+        (Some(edge), _) => PlanBinding::Edge(edge.clone()),
+        (None, Some(trail)) => PlanBinding::Value(
+            trail
+                .edges
+                .as_ref()
+                .and_then(|edges| edges.last().cloned())
+                .unwrap_or(Value::Null),
+        ),
+        (None, None) => PlanBinding::Value(Value::Null),
+    };
+    let mut updates = vec![(search.edge, edge.into())];
+    if let Some(path_key) = search.path {
+        let path = PlanBinding::Path(PathBinding {
+            shard_id,
+            states: Arc::clone(states),
+            leaf_state_idx: idx,
+        });
+        let path = match trail {
+            Some(trail) => values.continued(
+                trail,
+                TrailPart::Path,
+                &path,
+                &PlanBinding::Vertex(states[0].current),
+            )?,
+            None => path,
+        };
+        updates.push((path_key, path.into()));
+    }
+    Ok(row.bind(updates))
+}
+
+/// The bytes that name the row a search began from, for the Router to group its candidates by.
+fn origin_key(ctx: &ExecuteCtx<'_>, row: &PlanRow) -> Result<Vec<u8>, PlanQueryError> {
+    let evaluator = ctx.expr_evaluator(None);
+    let mut variables = Vec::new();
+    for (variable, binding) in row.iter() {
+        variables.push(CarriedVariableV1 {
+            variable: variable.to_owned(),
+            binding: binding_to_wire(&evaluator.carry(binding)?)?,
+        });
+    }
+    encode_walk_origin(&variables)
+        .map_err(|error| PlanQueryError::InvalidExpressionValue { expression: error })
+}
+
+fn own_shard(ctx: &ExecuteCtx<'_>) -> Result<ShardId, PlanQueryError> {
+    ctx.store
+        .federation_routing()
+        .map(|routing| routing.shard_id)
+        .ok_or(PlanQueryError::UnsupportedOp(
+            "cross-shard walk requires federation routing",
+        ))
+}

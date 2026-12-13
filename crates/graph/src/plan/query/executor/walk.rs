@@ -14,8 +14,8 @@ use std::sync::Arc;
 use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use gleaph_graph_kernel::walk_wire::{
-    CarriedBindingV1, CarriedElementV1, CarriedPropertyV1, CarriedVariableV1, WalkExitV1,
-    WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
+    CarriedBindingV1, CarriedElementV1, CarriedPropertyV1, CarriedVariableV1, WalkCandidateV1,
+    WalkExitV1, WalkResumeV1, WalkRowV1, WalkRowsV1, WalkTrailV1,
 };
 use leaph_gql::Value;
 use leaph_gql_planner::PhysicalPlan;
@@ -38,8 +38,10 @@ pub(crate) struct WalkExit {
     pub(crate) shard: ShardId,
     pub(crate) resume: WalkResumeV1,
     pub(crate) row: PlanRow,
-    /// The path so far, for [`WalkResumeV1::Extending`].
+    /// The path so far, for [`WalkResumeV1::Extending`] and [`WalkResumeV1::Searching`].
     pub(crate) trail: Option<Trail>,
+    /// What the Router chooses the row by, for [`WalkResumeV1::Candidate`].
+    pub(crate) candidate: Option<WalkCandidateV1>,
 }
 
 /// What a walk left on this shard and what it handed on.
@@ -96,11 +98,30 @@ pub(crate) async fn execute_walk(
             exits.extend(crossed(ctx, op_index(from.base)?, crossings)?);
             done = 1;
         }
+        WalkEntry::Searching {
+            trails,
+            destination,
+        } => {
+            let op = op_index(from.base)?;
+            exits.extend(shortest::resume(ctx, ops, op, rows, trails, destination.as_ref()).await?);
+            // Every path the search found is a candidate the Router chooses among.
+            rows = Vec::new();
+            done = 1;
+        }
     }
     let mut at = done;
     // A scan pairs rows with this shard's vertices, so it runs only before the walk can stop a row.
     let mut scans = Scans::Lead;
     while let Some(op) = ops.get(at) {
+        if let Some(targets) = shortest::targets(ctx, ops, done, at)? {
+            let resume_at = op_index(from.base + at)?;
+            exits.extend(shortest::begin(ctx, ops, (done, at, resume_at), targets, rows).await?);
+            rows = Vec::new();
+            done = at + 1;
+            at += 1;
+            scans = Scans::Behind;
+            continue;
+        }
         if walks_from_source(op) || extends(op) {
             scans = Scans::Behind;
             rows = execute_ops_from(ctx, &ops[done..at], rows).await?;
@@ -209,6 +230,7 @@ fn carry_out(
         resume,
         row: carried,
         trail,
+        candidate: None,
     })
 }
 
@@ -332,6 +354,7 @@ pub(crate) fn exits_to_wire(exits: Vec<WalkExit>) -> Result<Vec<WalkExitV1>, Pla
             .push(WalkRowV1 {
                 variables,
                 trail: exit.trail.map(trail_to_wire).transpose()?,
+                candidate: exit.candidate,
             });
     }
     Ok(grouped
@@ -359,6 +382,7 @@ fn trail_to_wire(trail: Trail) -> Result<WalkTrailV1, PlanQueryError> {
             .path
             .map(|path| value_bytes(&Value::Path(path)))
             .transpose()?,
+        origin: trail.origin,
     })
 }
 
@@ -384,6 +408,7 @@ fn trail_from_wire(trail: WalkTrailV1) -> Result<Trail, PlanQueryError> {
                 _ => Err(not_a_trail()),
             })
             .transpose()?,
+        origin: trail.origin,
     })
 }
 
@@ -456,14 +481,29 @@ pub(crate) fn rows_from_wire(
             let common = expand_common(op);
             Some((common.dst, common.dst_property_projection))
         }
-        WalkResumeV1::Before(_) | WalkResumeV1::Extending(_) => None,
+        WalkResumeV1::Before(_) | WalkResumeV1::Extending(_) | WalkResumeV1::Searching(_) => None,
+        WalkResumeV1::Candidate(_) => {
+            return Err(PlanQueryError::InvalidExpressionValue {
+                expression: "a shortest-path candidate runs on only once the Router chose it"
+                    .into(),
+            });
+        }
     };
-    let extending = matches!(walk.resume, WalkResumeV1::Extending(_));
+    let extending = matches!(
+        walk.resume,
+        WalkResumeV1::Extending(_) | WalkResumeV1::Searching(_)
+    );
+    let searching = matches!(walk.resume, WalkResumeV1::Searching(_));
     let mut rows = Vec::with_capacity(walk.rows.len());
     let mut trails = Vec::new();
-    'rows: for WalkRowV1 { variables, trail } in walk.rows {
+    'rows: for WalkRowV1 {
+        variables, trail, ..
+    } in walk.rows
+    {
         let trail = match (extending, trail) {
-            (true, Some(trail)) => Some(trail_from_wire(trail)?),
+            (true, Some(trail)) if trail.origin.is_some() == searching => {
+                Some(trail_from_wire(trail)?)
+            }
             (false, None) => None,
             _ => {
                 return Err(PlanQueryError::InvalidExpressionValue {
@@ -535,5 +575,8 @@ fn value_from_bytes(bytes: &[u8]) -> Result<Value, PlanQueryError> {
     )
 }
 
+mod shortest;
+
+pub(crate) use shortest::{Destination, DestinationScan, destination_scan};
 #[cfg(test)]
 mod tests;

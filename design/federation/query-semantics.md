@@ -15,6 +15,9 @@
   ([ADR 0162](../adr/0162-a-walk-that-reaches-another-shard-continues-there-with-what-it-carries.md)).
   A variable-length path carries the path so far and walks on from the vertex it reached
   ([ADR 0163](../adr/0163-a-variable-length-path-that-reaches-another-shard-walks-on-there.md)).
+  A shortest path's search does the same; every path it finds is a candidate, and the Router
+  keeps the shortest for each search and destination
+  ([ADR 0164](../adr/0164-a-shortest-path-across-shards-is-chosen-by-the-router-among-candidates.md)).
 - The Router merges shard results: independent row batches are unioned and partial aggregates
   merged by group key ([ADR 0003](../adr/0003-federated-aggregate-merge.md)).
 - A federated read has no shared snapshot; each shard and projection is read at its own point,
@@ -23,8 +26,8 @@
 
 ## Open
 
-- Cross-shard traversal beyond single hops and variable-length expands: shortest paths and joins
-  whose rows span shards; writes whose match crosses shards.
+- Cross-shard traversal beyond expands and hop-count `ANY`/`ALL SHORTEST`: weighted and `k`
+  shortest paths, joins whose rows span shards, writes whose match crosses shards.
 - Multi-shard label-only anchors (for example `ANY SHORTEST` between two labeled endpoints) wait
   for cross-shard traversal; on a multi-shard graph they stay rejected.
 - Merging what is not an independent union: non-mergeable aggregates (`AVG`, `DISTINCT`, ordered
