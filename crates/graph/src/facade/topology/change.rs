@@ -7,7 +7,8 @@
 //! indexes (ADR 0160). A vertex delete starts here and finishes in the work list's detach steps.
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId, VertexRef};
-use lara_graph::{Direction, Progress};
+use lara_graph::Direction;
+use lara_graph::low_level::{LowLevelMut, Progress};
 
 use super::parallel::Group;
 use super::{
@@ -129,11 +130,12 @@ pub(crate) struct RemovedEdge {
 /// Removes the edge one carrying `value` from `half`'s owner to its other end names, both halves.
 fn remove_carrying(graph: &mut Store, half: Half, value: &[u8]) -> Result<bool, TopologyError> {
     let label = half.bucket.label;
+    let mut store = LowLevelMut::new(graph);
     match half.bucket.direction {
-        Direction::Out => graph.remove_edge_carrying(half.owner, label, half.other, value),
-        Direction::In => graph.remove_edge_carrying(half.other, label, half.owner, value),
+        Direction::Outgoing => store.remove_edge_carrying(half.owner, half.other, label, value),
+        Direction::Incoming => store.remove_edge_carrying(half.other, half.owner, label, value),
         Direction::Undirected => {
-            graph.remove_undirected_edge_carrying(half.owner, label, half.other, value)
+            store.remove_undirected_edge_carrying(half.owner, half.other, label, value)
         }
     }
     .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))
@@ -174,11 +176,12 @@ pub(crate) fn write_value(
         super::insert::check_width(graph, half.bucket, value)?;
         let label = half.bucket.label;
         let values = (old.as_slice(), value);
+        let mut store = LowLevelMut::new(graph);
         let replaced = match half.bucket.direction {
-            Direction::Out => graph.replace_edge_value(half.owner, label, half.other, values),
-            Direction::In => graph.replace_edge_value(half.other, label, half.owner, values),
+            Direction::Outgoing => store.replace_edge_value(half.owner, half.other, label, values),
+            Direction::Incoming => store.replace_edge_value(half.other, half.owner, label, values),
             Direction::Undirected => {
-                graph.replace_undirected_edge_value(half.owner, label, half.other, values)
+                store.replace_undirected_edge_value(half.owner, half.other, label, values)
             }
         }
         .map_err(|error| TopologyError::from_store(graph, error, vertex_of(half.owner)))?;
@@ -200,7 +203,7 @@ pub(super) fn added(half: Half, rank: u32, len: u32) -> SlotMoves {
 /// its edges, reporting each ([`super::work::WorkStep::Detached`]), then deletes it.
 pub(crate) fn begin_vertex_delete(vertex_id: VertexId) -> Result<(), TopologyError> {
     with_graph_mut(|graph| {
-        graph
+        LowLevelMut::new(graph)
             .begin_delete(node(vertex_id))
             .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })?;
@@ -216,10 +219,10 @@ pub(crate) fn delete_detached_vertex(vertex_id: VertexId) -> Result<bool, Topolo
     let vertex = node(vertex_id);
     with_graph_mut(|graph| {
         let map = |graph: &Store, error| TopologyError::from_store(graph, error, vertex_id);
-        graph
+        LowLevelMut::new(graph)
             .begin_delete(vertex)
             .map_err(|error| map(graph, error))?;
-        let progress = graph
+        let progress = LowLevelMut::new(graph)
             .delete_step(vertex, 0)
             .map_err(|error| map(graph, error))?;
         debug_assert_eq!(
@@ -245,10 +248,10 @@ pub(super) fn remove_group(
     let group = Group::read(graph, half.owner, half.bucket, half.other);
     let label = half.bucket.label;
     match half.bucket.direction {
-        Direction::Out => graph.remove_edges_between(half.owner, label, half.other),
-        Direction::In => graph.remove_edges_between(half.other, label, half.owner),
+        Direction::Outgoing => graph.remove_edges_between(half.owner, half.other, label),
+        Direction::Incoming => graph.remove_edges_between(half.other, half.owner, label),
         Direction::Undirected => {
-            graph.remove_undirected_edges_between(half.owner, label, half.other)
+            graph.remove_undirected_edges_between(half.owner, half.other, label)
         }
     };
     Ok(group

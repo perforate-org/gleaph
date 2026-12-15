@@ -5,7 +5,8 @@
 
 use core::ops::ControlFlow;
 
-use lara_graph::{Direction, LabelEdges, NodeId};
+use lara_graph::low_level::{LabelEdges, LowLevel, LowLevelMut};
+use lara_graph::{Direction, NodeId};
 
 use super::{Bucket, Memory, Store};
 
@@ -56,7 +57,9 @@ impl Source<'_, '_> {
                 graph,
                 owner,
                 bucket,
-            } => graph.visit_ascending(owner, bucket.label, bucket.direction, from, f),
+            } => {
+                LowLevel::new(graph).visit_ascending(owner, bucket.label, bucket.direction, from, f)
+            }
             Self::Found { edges, .. } => edges.visit_ascending(from, f),
         }
     }
@@ -164,7 +167,13 @@ impl Group {
     /// The edges of `owner`'s `bucket` to `other`.
     pub(super) fn read(graph: &Store, owner: NodeId, bucket: Bucket, other: NodeId) -> Self {
         let mut values = Vec::new();
-        let count = graph.edges_between(owner, bucket.label, bucket.direction, other, &mut values);
+        let count = LowLevel::new(graph).edges_between(
+            owner,
+            other,
+            bucket.label,
+            bucket.direction,
+            &mut values,
+        );
         let count = u32::try_from(count).unwrap_or(u32::MAX);
         Self::ranked(width(graph, bucket), count, values)
     }
@@ -180,12 +189,13 @@ impl Group {
     ) -> Result<Self, lara_graph::Error> {
         let width = width(graph, bucket);
         let mut values = Vec::new();
+        let mut store = LowLevelMut::new(graph);
         let count = match bucket.direction {
             Direction::Undirected => {
-                graph.add_undirected_edge_among(owner, bucket.label, other, value, &mut values)
+                store.add_undirected_edge_among(owner, other, bucket.label, value, &mut values)
             }
-            Direction::Out | Direction::In => {
-                graph.add_edge_among(owner, bucket.label, other, value, &mut values)
+            Direction::Outgoing | Direction::Incoming => {
+                store.add_edge_among(owner, other, bucket.label, value, &mut values)
             }
         }?;
         let count = u32::try_from(count).unwrap_or(u32::MAX);
@@ -264,19 +274,25 @@ pub(super) fn holds(
 ) -> bool {
     if rank == 0 {
         return match bucket.direction {
-            Direction::Out => graph.contains_edge(owner, bucket.label, other),
-            Direction::In => graph.contains_edge(other, bucket.label, owner),
-            Direction::Undirected => graph.contains_undirected_edge(owner, bucket.label, other),
+            Direction::Outgoing => graph.contains_edge(owner, other, bucket.label),
+            Direction::Incoming => graph.contains_edge(other, owner, bucket.label),
+            Direction::Undirected => graph.contains_undirected_edge(owner, other, bucket.label),
         };
     }
     let mut values = Vec::new();
-    let count = graph.edges_between(owner, bucket.label, bucket.direction, other, &mut values);
+    let count = LowLevel::new(graph).edges_between(
+        owner,
+        other,
+        bucket.label,
+        bucket.direction,
+        &mut values,
+    );
     u32::try_from(count).unwrap_or(u32::MAX) > rank
 }
 
 /// The width of `bucket`'s values, in bytes.
 pub(super) fn width(graph: &Store, bucket: Bucket) -> usize {
-    usize::from(graph.width(bucket.label).bytes())
+    usize::from(LowLevel::new(graph).width(bucket.label).bytes())
 }
 
 /// Calls `f` with each other end of `source`'s bucket from `from` on, ascending, and its group,

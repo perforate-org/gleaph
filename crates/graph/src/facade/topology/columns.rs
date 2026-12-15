@@ -7,12 +7,17 @@ use core::ops::ControlFlow;
 use core::ops::Bound;
 use gleaph_graph_kernel::entry::VertexId;
 
-use lara_graph::{Column, Error, MAX_COLUMN_WIDTH};
+use lara_graph::low_level::{LowLevel, LowLevelMut};
+use lara_graph::{Error, MAX_WIDTH, Property};
 
 use super::{Store, TopologyError, node, vertex_of, with_graph, with_graph_mut};
 
+/// The widest value a vertex column holds, in bytes: what the Router lets a schema declare.
+const MAX_COLUMN_WIDTH: u8 = 8;
+
 const _: () = assert!(
-    gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES == MAX_COLUMN_WIDTH as usize,
+    gleaph_graph_kernel::entry::MAX_VERTEX_COLUMN_BYTES == MAX_COLUMN_WIDTH as usize
+        && MAX_COLUMN_WIDTH <= MAX_WIDTH,
     "the Router refuses the node columns the store cannot hold"
 );
 
@@ -29,8 +34,8 @@ impl VertexColumn {
         self.0
     }
 
-    const fn column(self) -> Column {
-        Column::new(self.0)
+    const fn column(self) -> Property<()> {
+        Property::new(self.0)
     }
 }
 
@@ -47,7 +52,9 @@ fn column_error(
         Error::UndeclaredColumn => TopologyError::UndeclaredColumn(column.get()),
         Error::WrongWidth | Error::ColumnWidthConflict => TopologyError::WrongColumnValueLength {
             column: column.get(),
-            expected: graph.column_width(column.column()).map_or(0, u16::from),
+            expected: LowLevel::new(graph)
+                .column_width(column.column())
+                .map_or(0, u16::from),
             actual,
         },
         error => TopologyError::from_store(graph, error, vertex),
@@ -65,7 +72,7 @@ pub(crate) fn declare(column: VertexColumn, width: u16) -> Result<(), TopologyEr
         .filter(|bytes| (1..=MAX_COLUMN_WIDTH).contains(bytes))
         .ok_or_else(|| refused.clone())?;
     with_graph_mut(|graph| {
-        graph
+        LowLevelMut::new(graph)
             .declare_column(column.column(), bytes)
             .map_err(|error| match error {
                 Error::WrongWidth | Error::ColumnWidthConflict => refused,
@@ -81,7 +88,7 @@ pub(crate) fn read(
     out: &mut [u8],
 ) -> Result<bool, TopologyError> {
     with_graph(|graph| {
-        graph
+        LowLevel::new(graph)
             .node_value(node(vertex), column.column(), out)
             .map_err(|error| column_error(graph, error, column, vertex, out.len()))
     })
@@ -95,7 +102,7 @@ pub(crate) fn read_each(
     mut f: impl FnMut(VertexId, &[u8]),
 ) -> Result<(), TopologyError> {
     with_graph(|graph| {
-        let width = graph
+        let width = LowLevel::new(graph)
             .column_width(column.column())
             .ok_or(TopologyError::UndeclaredColumn(column.get()))?;
         let mut found = Vec::with_capacity(vertices.len());
@@ -103,7 +110,7 @@ pub(crate) fn read_each(
         let out = &mut out[..usize::from(width)];
         let mut values = Vec::new();
         for &vertex in vertices {
-            if graph
+            if LowLevel::new(graph)
                 .node_value(node(vertex), column.column(), out)
                 .map_err(|error| column_error(graph, error, column, vertex, out.len()))?
             {
@@ -125,7 +132,7 @@ pub(crate) fn write(
     bytes: &[u8],
 ) -> Result<(), TopologyError> {
     with_graph_mut(|graph| {
-        graph
+        LowLevelMut::new(graph)
             .set_node_value(node(vertex), column.column(), bytes)
             .map_err(|error| column_error(graph, error, column, vertex, bytes.len()))
     })
@@ -134,7 +141,7 @@ pub(crate) fn write(
 /// Clears `vertex`'s value; whether it had one.
 pub(crate) fn clear(vertex: VertexId, column: VertexColumn) -> Result<bool, TopologyError> {
     with_graph_mut(|graph| {
-        graph
+        LowLevelMut::new(graph)
             .clear_node_value(node(vertex), column.column())
             .map_err(|error| column_error(graph, error, column, vertex, 0))
     })
@@ -148,7 +155,7 @@ pub(crate) fn visit<B>(
     mut f: impl FnMut(VertexId, &[u8]) -> ControlFlow<B>,
 ) -> Result<Option<B>, TopologyError> {
     with_graph(|graph| {
-        graph
+        LowLevel::new(graph)
             .visit_node_values(column.column(), after.map(node), |v, bytes| {
                 f(vertex_of(v), bytes)
             })
@@ -165,7 +172,7 @@ pub(crate) fn visit_in(
 ) -> Result<(), TopologyError> {
     with_graph(|graph| {
         let width = usize::from(
-            graph
+            LowLevel::new(graph)
                 .column_width(column.column())
                 .ok_or(TopologyError::UndeclaredColumn(column.get()))?,
         );
@@ -180,7 +187,7 @@ pub(crate) fn visit_in(
             Bound::Included(bytes) | Bound::Excluded(bytes) => bytes,
             Bound::Unbounded => highest.as_slice(),
         };
-        graph
+        LowLevel::new(graph)
             .visit_node_values_in(
                 column.column(),
                 None,
