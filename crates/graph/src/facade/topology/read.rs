@@ -7,6 +7,7 @@
 use core::ops::{ControlFlow, Range};
 
 use gleaph_graph_kernel::entry::{Edge, EdgeOrder, EdgeOrientation, TaggedEdgeLabelId, VertexId};
+use lara_graph::low_level::LowLevel;
 use lara_graph::{Direction, NodeId};
 
 use super::parallel::{self, Group, Source};
@@ -22,8 +23,8 @@ const BATCH_EDGES: usize = 256;
 /// The direction of `side`'s directed buckets.
 const fn directed(side: EdgeOrientation) -> Direction {
     match side {
-        EdgeOrientation::Forward => Direction::Out,
-        EdgeOrientation::Reverse => Direction::In,
+        EdgeOrientation::Forward => Direction::Outgoing,
+        EdgeOrientation::Reverse => Direction::Incoming,
     }
 }
 
@@ -172,7 +173,7 @@ where
 {
     let bucket = Bucket::of(side, label);
     with_graph(|graph| {
-        let byte_width = u16::from(graph.width(bucket.label).bytes());
+        let byte_width = u16::from(LowLevel::new(graph).width(bucket.label).bytes());
         if byte_width == 0 {
             return;
         }
@@ -258,7 +259,7 @@ pub(crate) fn visit_all(
     with_graph(|graph| {
         // One walk of the vertex's heads finds every label's bucket, by label ascending.
         let mut found = Vec::new();
-        graph.label_edges(vertex, direction, &mut found);
+        LowLevel::new(graph).label_edges(vertex, direction, &mut found);
         if edge_order == EdgeOrder::Descending {
             found.reverse();
         }
@@ -330,7 +331,7 @@ pub(crate) fn visit_forward_window(
                 }
                 if read == limit {
                     return ControlFlow::Break(EdgeCursor {
-                        target: other.index(),
+                        target: super::number(other),
                         rank,
                     });
                 }
@@ -363,7 +364,7 @@ pub(crate) fn find_forward_label(
         if holds(Bucket::of(EdgeOrientation::Forward, own)) {
             return Some(own);
         }
-        [Direction::Out, Direction::Undirected]
+        [Direction::Outgoing, Direction::Undirected]
             .into_iter()
             .flat_map(|direction| buckets(graph, vertex, direction))
             .find(|&bucket| holds(bucket))
@@ -372,12 +373,18 @@ pub(crate) fn find_forward_label(
 }
 
 /// The three sides a vertex's edges sit on, every label: what an undirected walk reads.
-const ALL_SIDES: [Direction; 3] = [Direction::Out, Direction::In, Direction::Undirected];
+const ALL_SIDES: [Direction; 3] = [
+    Direction::Outgoing,
+    Direction::Incoming,
+    Direction::Undirected,
+];
 
 /// Whether `vertex_id` has any edge, on either side.
 pub(crate) fn has_incident_edges(vertex_id: VertexId) -> Result<bool, TopologyError> {
     let vertex = node(vertex_id);
-    Ok(with_graph(|graph| !graph.edge_degrees(vertex).is_empty()))
+    Ok(with_graph(|graph| {
+        !LowLevel::new(graph).edge_degrees(vertex).is_empty()
+    }))
 }
 
 /// Appends the vertex at the far end of `vertex_id`'s edges, on every side and label, to `out`,
@@ -394,7 +401,7 @@ pub(crate) fn neighbors_capped(
         let mut read = 0u32;
         let mut found = Vec::new();
         for direction in ALL_SIDES {
-            graph.label_edges(vertex, direction, &mut found);
+            LowLevel::new(graph).label_edges(vertex, direction, &mut found);
             for edges in &found {
                 if read >= cap {
                     return read;
@@ -422,7 +429,7 @@ pub(crate) fn neighbors_capped(
 pub(crate) fn total_degree(vertex_id: VertexId) -> Result<u32, TopologyError> {
     let vertex = node(vertex_id);
     Ok(with_graph(|graph| {
-        graph
+        LowLevel::new(graph)
             .edge_degrees(vertex)
             .into_iter()
             .fold(0u32, |degree, (_, _, count)| degree.saturating_add(count))

@@ -3,7 +3,7 @@
 //! (ADR 0161) is a node too, and takes ids from the same sequence.
 
 use gleaph_graph_kernel::entry::VertexId;
-use lara_graph::NodeState;
+use lara_graph::low_level::{LowLevel, NodeState};
 
 use super::{Store, TopologyError, VERTEX_LIMIT, node, vertex_of, with_graph, with_graph_mut};
 
@@ -34,9 +34,9 @@ pub(crate) fn count() -> u32 {
 
 /// Fails when `count` more vertices would pass [`VERTEX_LIMIT`].
 fn ensure_room(graph: &Store, count: u32) -> Result<(), TopologyError> {
-    if graph
-        .node_count()
-        .checked_add(u64::from(count))
+    if u64::try_from(graph.node_count())
+        .ok()
+        .and_then(|nodes| nodes.checked_add(u64::from(count)))
         .is_none_or(|total| total > u64::from(VERTEX_LIMIT))
     {
         return Err(TopologyError::AddressSpaceExhausted);
@@ -62,18 +62,19 @@ pub(crate) fn add_many(count: u32) -> Result<Vec<VertexId>, TopologyError> {
         let first = graph
             .add_nodes(count)
             .map_err(|error| TopologyError::from_store(graph, error, VertexId::from(0)))?;
-        Ok((first.index()..first.index() + count)
-            .map(VertexId::from)
-            .collect())
+        let first = super::number(first.start);
+        Ok((first..first + count).map(VertexId::from).collect())
     })
 }
 
 /// `vertex_id`'s state; `None` when no vertex has that id.
 pub(crate) fn state(vertex_id: VertexId) -> Option<VertexState> {
-    with_graph(|graph| graph.node_state(node(vertex_id)).ok()).map(|state| match state {
-        NodeState::Live if super::proxy::is_proxy_vertex(vertex_id) => VertexState::Proxy,
-        NodeState::Live => VertexState::Live,
-        NodeState::Deleting => VertexState::Detaching,
-        NodeState::Deleted => VertexState::Deleted,
+    with_graph(|graph| LowLevel::new(graph).node_state(node(vertex_id)).ok()).map(|state| {
+        match state {
+            NodeState::Live if super::proxy::is_proxy_vertex(vertex_id) => VertexState::Proxy,
+            NodeState::Live => VertexState::Live,
+            NodeState::Deleting => VertexState::Detaching,
+            NodeState::Deleted => VertexState::Deleted,
+        }
     })
 }

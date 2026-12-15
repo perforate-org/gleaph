@@ -32,7 +32,8 @@ use gleaph_graph_kernel::entry::{
     Edge, EdgeInlinePropertyBytes, EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId,
     VertexRef,
 };
-use lara_graph::{Direction, Graph, Label, NodeId};
+use lara_graph::low_level::LowLevelMut;
+use lara_graph::{Direction, EdgeLabel, Graph, NodeId};
 
 use super::stable::memory::{self, Memory};
 
@@ -82,7 +83,7 @@ pub(crate) fn initialize() {
 /// Writes what the store keeps on the heap (its edge count) back to its memory, so that the
 /// store opened after an upgrade need not count its edges again.
 pub(crate) fn flush() {
-    with_graph_mut(Graph::sync);
+    with_graph_mut(|graph| LowLevelMut::new(graph).sync());
 }
 
 /// Opens the store again on its persisted memory, as an upgrade does (`bench::stable_layout`).
@@ -112,7 +113,12 @@ fn node(vertex_id: VertexId) -> NodeId {
 
 /// The local vertex a node is.
 fn vertex_of(node: NodeId) -> VertexId {
-    VertexId::from(node.index())
+    VertexId::from(number(node))
+}
+
+/// A node's number: the store hands it out as an index, which is no wider on the canister.
+fn number(node: NodeId) -> u32 {
+    u32::try_from(node.index()).unwrap_or(u32::MAX)
 }
 
 /// The node an edge's other end is: a local vertex, or the proxy a remote handle names. An end
@@ -136,7 +142,7 @@ fn reference(node: NodeId) -> VertexRef {
 /// A bucket: a store label in one direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Bucket {
-    label: Label,
+    label: EdgeLabel,
     direction: Direction,
 }
 
@@ -147,12 +153,12 @@ impl Bucket {
             Direction::Undirected
         } else {
             match side {
-                EdgeOrientation::Forward => Direction::Out,
-                EdgeOrientation::Reverse => Direction::In,
+                EdgeOrientation::Forward => Direction::Outgoing,
+                EdgeOrientation::Reverse => Direction::Incoming,
             }
         };
         Self {
-            label: Label::new(label.label_index()),
+            label: EdgeLabel::new(label.label_index()),
             direction,
         }
     }
@@ -161,11 +167,11 @@ impl Bucket {
     fn tagged(self) -> (TaggedEdgeLabelId, EdgeOrientation) {
         let index = self.label.id();
         match self.direction {
-            Direction::Out => (
+            Direction::Outgoing => (
                 TaggedEdgeLabelId::directed_from_index(index),
                 EdgeOrientation::Forward,
             ),
-            Direction::In => (
+            Direction::Incoming => (
                 TaggedEdgeLabelId::directed_from_index(index),
                 EdgeOrientation::Reverse,
             ),
@@ -181,8 +187,8 @@ impl Bucket {
         Self {
             label: self.label,
             direction: match self.direction {
-                Direction::Out => Direction::In,
-                Direction::In => Direction::Out,
+                Direction::Outgoing => Direction::Incoming,
+                Direction::Incoming => Direction::Outgoing,
                 Direction::Undirected => Direction::Undirected,
             },
         }
@@ -223,8 +229,8 @@ impl Half {
     /// edge's at the larger end.
     fn is_canonical(self) -> bool {
         match self.bucket.direction {
-            Direction::Out => true,
-            Direction::In => false,
+            Direction::Outgoing => true,
+            Direction::Incoming => false,
             Direction::Undirected => self.owner.index() >= self.other.index(),
         }
     }

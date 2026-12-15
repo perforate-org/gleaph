@@ -17,9 +17,10 @@ use std::collections::BTreeSet;
 use gleaph_graph_kernel::entry::{RemoteVertexId, VertexId, VertexRef};
 use gleaph_graph_kernel::federation::{GlobalVertexId, ShardId};
 use ic_stable_structures::StableBTreeMap;
+use lara_graph::low_level::LowLevel;
 use lara_graph::{Direction, NodeId};
 
-use super::{TopologyError, node, vertex, vertex_of, with_graph};
+use super::{TopologyError, node, number, vertex, vertex_of, with_graph};
 use crate::facade::stable::memory::{self, Memory};
 
 thread_local! {
@@ -44,7 +45,7 @@ thread_local! {
 #[inline]
 pub(super) fn is_proxy(node: NodeId) -> bool {
     PROXIES
-        .with_borrow(|proxies| !proxies.is_empty() && proxies.binary_search(&node.index()).is_ok())
+        .with_borrow(|proxies| !proxies.is_empty() && proxies.binary_search(&number(node)).is_ok())
 }
 
 /// What an edge holds of its other end `node`: the remote vertex a proxy stands for, named by
@@ -52,7 +53,7 @@ pub(super) fn is_proxy(node: NodeId) -> bool {
 #[inline]
 pub(super) fn reference(node: NodeId) -> VertexRef {
     if is_proxy(node) {
-        VertexRef::remote_vertex(RemoteVertexId::from_raw(node.index()))
+        VertexRef::remote_vertex(RemoteVertexId::from_raw(number(node)))
     } else {
         VertexRef::local(vertex_of(node))
     }
@@ -165,9 +166,13 @@ pub(crate) fn remote_shards_of(vertex_id: VertexId) -> BTreeSet<ShardId> {
     }
     let vertex = node(vertex_id);
     with_graph(|graph| {
-        for direction in [Direction::Out, Direction::In, Direction::Undirected] {
+        for direction in [
+            Direction::Outgoing,
+            Direction::Incoming,
+            Direction::Undirected,
+        ] {
             let mut found = Vec::new();
-            graph.label_edges(vertex, direction, &mut found);
+            LowLevel::new(graph).label_edges(vertex, direction, &mut found);
             for edges in &found {
                 edges.visit(|other| {
                     if let Some(remote) = remote_of_vertex(vertex_of(other)) {

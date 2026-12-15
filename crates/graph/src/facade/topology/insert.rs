@@ -4,7 +4,8 @@
 //! The label's width is declared the first time a value of it is stored (Decision 7).
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
-use lara_graph::{Direction, Label, MAX_WIDTH, Width};
+use lara_graph::low_level::{LowLevel, LowLevelMut, Width};
+use lara_graph::{Direction, EdgeLabel, MAX_WIDTH};
 
 use super::change::{self, SlotMoves};
 use super::counterpart::CanonicalHalf;
@@ -30,14 +31,14 @@ pub(crate) fn ensure_value_width(
     label: TaggedEdgeLabelId,
     width: u16,
 ) -> Result<(), TopologyError> {
-    with_graph_mut(|graph| declare(graph, Label::new(label.label_index()), width))
+    with_graph_mut(|graph| declare(graph, EdgeLabel::new(label.label_index()), width))
 }
 
-fn declare(graph: &mut Store, label: Label, width: u16) -> Result<(), TopologyError> {
+fn declare(graph: &mut Store, label: EdgeLabel, width: u16) -> Result<(), TopologyError> {
     if width == 0 {
         return Ok(());
     }
-    let declared = u16::from(graph.width(label).bytes());
+    let declared = u16::from(LowLevel::new(graph).width(label).bytes());
     if declared == width {
         return Ok(());
     }
@@ -57,7 +58,9 @@ fn declare(graph: &mut Store, label: Label, width: u16) -> Result<(), TopologyEr
     if declared != 0 {
         return Err(conflict);
     }
-    graph.declare_width(label, width).map_err(|_| conflict)
+    LowLevelMut::new(graph)
+        .declare_width(label, width)
+        .map_err(|_| conflict)
 }
 
 /// Fails unless `value` is as wide as `bucket`'s label declares.
@@ -85,7 +88,7 @@ pub(crate) fn insert_edge(
     label: TaggedEdgeLabelId,
     value: &[u8],
 ) -> Result<(CanonicalHalf, SlotMoves), TopologyError> {
-    let store_label = Label::new(label.label_index());
+    let store_label = EdgeLabel::new(label.label_index());
     let width = u16::try_from(value.len()).map_err(|_| TopologyError::WrongValueLength {
         label: store_label.id(),
         expected: 0,
@@ -96,7 +99,7 @@ pub(crate) fn insert_edge(
             owner: node(source),
             bucket: Bucket {
                 label: store_label,
-                direction: Direction::Out,
+                direction: Direction::Outgoing,
             },
             other: node(target),
             rank: 0,

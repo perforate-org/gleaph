@@ -15,7 +15,8 @@ use std::borrow::Cow;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::StableBTreeMap;
 use ic_stable_structures::storable::{Bound, Storable};
-use lara_graph::{Direction, NodeId, Progress};
+use lara_graph::low_level::{LowLevel, LowLevelMut, Progress};
+use lara_graph::{Direction, NodeId};
 
 use super::change::{self, RemovedEdge};
 use super::parallel::{self, Source};
@@ -43,7 +44,7 @@ impl WorkKey {
         let Work::Detach(node) = work;
         let mut bytes = [0; 8];
         bytes[0] = DETACH;
-        bytes[1..5].copy_from_slice(&node.index().to_be_bytes());
+        bytes[1..5].copy_from_slice(&super::number(node).to_be_bytes());
         Self(bytes)
     }
 
@@ -144,9 +145,13 @@ pub(crate) enum WorkStep {
 fn next_groups(graph: &super::Store, vertex: NodeId) -> Vec<Half> {
     let mut halves = Vec::new();
     let mut edges = 0u32;
-    for direction in [Direction::Out, Direction::In, Direction::Undirected] {
+    for direction in [
+        Direction::Outgoing,
+        Direction::Incoming,
+        Direction::Undirected,
+    ] {
         let mut found = Vec::new();
-        graph.label_edges(vertex, direction, &mut found);
+        LowLevel::new(graph).label_edges(vertex, direction, &mut found);
         for label_edges in &found {
             let source = Source::Found {
                 graph,
@@ -189,7 +194,7 @@ pub(crate) fn step() -> Result<Option<WorkStep>, TopologyError> {
             removed.extend(change::remove_group(graph, half)?);
         }
         let progress = if removed.is_empty() {
-            graph
+            LowLevelMut::new(graph)
                 .delete_step(vertex, 0)
                 .map_err(|error| TopologyError::from_store(graph, error, vertex_of(vertex)))?
         } else {

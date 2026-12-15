@@ -6,6 +6,7 @@ use core::ops::ControlFlow;
 
 use gleaph_graph_kernel::entry::{VertexId, VertexLabelId};
 use lara_graph::NodeLabel;
+use lara_graph::low_level::{LowLevel, LowLevelMut};
 
 use super::{TopologyError, node, vertex_of, with_graph, with_graph_mut};
 
@@ -17,7 +18,7 @@ const fn store_label(label: VertexLabelId) -> NodeLabel {
 pub(crate) fn set(vertex_id: VertexId, labels: &[VertexLabelId]) -> Result<(), TopologyError> {
     let labels: Vec<NodeLabel> = labels.iter().copied().map(store_label).collect();
     with_graph_mut(|graph| {
-        graph
+        LowLevelMut::new(graph)
             .set_node_labels(node(vertex_id), &labels)
             .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })
@@ -27,8 +28,8 @@ pub(crate) fn set(vertex_id: VertexId, labels: &[VertexLabelId]) -> Result<(), T
 pub(crate) fn labels_of(vertex_id: VertexId) -> Result<Vec<VertexLabelId>, TopologyError> {
     let mut labels = Vec::new();
     with_graph(|graph| {
-        graph
-            .node_labels(node(vertex_id), &mut labels)
+        LowLevel::new(graph)
+            .node_labels_into(node(vertex_id), &mut labels)
             .map_err(|error| TopologyError::from_store(graph, error, vertex_id))
     })?;
     let mut labels: Vec<VertexLabelId> = labels
@@ -56,7 +57,7 @@ pub(crate) fn visit_with_label(
     mut visit: impl FnMut(VertexId) -> ControlFlow<()>,
 ) {
     with_graph(|graph| {
-        graph.visit_nodes_with_label(store_label(label), after.map(node), |vertex| {
+        LowLevel::new(graph).visit_nodes_with_label(store_label(label), after.map(node), |vertex| {
             visit(vertex_of(vertex))
         })
     });
