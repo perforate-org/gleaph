@@ -685,14 +685,14 @@ impl Finish {
         result: &mut ExecutePlanResult,
         params: &BTreeMap<String, Value>,
     ) -> Result<(), String> {
-        let mut rows = match result.rows_blob.take() {
-            Some(blob) => {
-                GqlWireRows::decode_blob(&blob)
-                    .map_err(|error| error.to_string())?
-                    .rows
-            }
-            None => Vec::new(),
+        // A query's merged rows carry a blob even when no row survives, as a shard's do; the
+        // finish keeps that blob and only changes the rows inside it.
+        let Some(blob) = result.rows_blob.take() else {
+            return Ok(());
         };
+        let mut rows = GqlWireRows::decode_blob(&blob)
+            .map_err(|error| error.to_string())?
+            .rows;
         for row in &mut rows {
             for average in &self.averages {
                 average.settle(row)?;
@@ -733,15 +733,11 @@ impl Finish {
             row.columns.retain(|(name, _)| !self.hidden.contains(name));
         }
         result.row_count = rows.len() as u64;
-        result.rows_blob = if rows.is_empty() {
-            None
-        } else {
-            Some(
-                GqlWireRows { rows }
-                    .encode_blob()
-                    .map_err(|error| error.to_string())?,
-            )
-        };
+        result.rows_blob = Some(
+            GqlWireRows { rows }
+                .encode_blob()
+                .map_err(|error| error.to_string())?,
+        );
         Ok(())
     }
 
@@ -986,6 +982,44 @@ mod tests {
         );
         let names: Vec<Value> = rows.into_iter().flatten().map(|(_, value)| value).collect();
         assert_eq!(names, vec![text("ann"), text("bob"), text("cat")]);
+    }
+
+    #[test]
+    fn rows_that_no_shard_matched_still_come_back_as_an_empty_batch() {
+        let read = read("MATCH (n) RETURN n.name AS name ORDER BY name LIMIT 2");
+        let finish = read.finish.as_ref().expect("an ordered window is finished");
+        let mut merged = empty_execute_plan_result();
+        for shard in [shard_rows(&[]), shard_rows(&[])] {
+            merge_execute_plan_result(
+                &mut merged,
+                shard,
+                read.merge_mode.clone(),
+                ReplyExecution::NonReplicated,
+            )
+            .expect("merge");
+        }
+        finish.apply(&mut merged, &BTreeMap::new()).expect("finish");
+        assert_eq!(merged.row_count, 0);
+        let blob = merged.rows_blob.expect("a query's rows keep their blob");
+        assert!(
+            GqlWireRows::decode_blob(&blob)
+                .expect("decode")
+                .rows
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn rows_a_having_filters_out_still_come_back_as_an_empty_batch() {
+        let read = read("MATCH (n) RETURN n.name AS name GROUP BY name HAVING count(*) > 5");
+        let finish = read.finish.as_ref().expect("a HAVING is finished");
+        let mut merged = shard_rows(&[&[
+            ("name", text("ann")),
+            (hidden_column("having", 0).as_str(), Value::Int64(1)),
+        ]]);
+        finish.apply(&mut merged, &BTreeMap::new()).expect("finish");
+        assert_eq!(merged.row_count, 0);
+        assert!(merged.rows_blob.is_some(), "a query's rows keep their blob");
     }
 
     #[test]
