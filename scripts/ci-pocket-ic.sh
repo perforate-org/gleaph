@@ -18,13 +18,31 @@ shard_index="${CI_SHARD_INDEX:-0}"
 shard_count="${CI_SHARD_COUNT:-1}"
 test_index=0
 
+names=()
 for file in crates/pocket-ic-tests/tests/*.rs; do
   current_index=$test_index
   test_index=$((test_index + 1))
-  if [ "$((current_index % shard_count))" -ne "$shard_index" ]; then
-    continue
+  if [ "$((current_index % shard_count))" -eq "$shard_index" ]; then
+    names+=("$(basename "$file" .rs)")
   fi
-  name=$(basename "$file" .rs)
+done
+
+# Build this shard's binaries and the canister wasm before the timed loop, so the per-binary
+# timeout measures one test binary and not the cold workspace build that the first one would pay.
+build_args=()
+for name in "${names[@]}"; do
+  build_args+=(--test "$name")
+done
+start=$(date +%s)
+rc=0
+cargo test -p gleaph-pocket-ic-tests "${build_args[@]}" --no-run > "$out/build.log" 2>&1 || rc=$?
+printf 'build rc=%s secs=%s\n' "$rc" "$(( $(date +%s) - start ))" | tee -a "$summary"
+if [ "$rc" -ne 0 ]; then
+  printf 'DONE failures=build\n' | tee -a "$summary"
+  exit 1
+fi
+
+for name in "${names[@]}"; do
   start=$(date +%s)
   rc=0
   threads="${CI_TEST_THREADS:-4}"
