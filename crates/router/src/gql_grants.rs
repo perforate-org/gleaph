@@ -1550,8 +1550,9 @@ mod publication_tests {
     /// GAP-2026-11-14-001 regression, through the real planner: a query that returns a
     /// whole vertex must not extract a demand a label-level READ row can satisfy, whatever
     /// operator bound the vertex. This fixture graph has no graph type, so the declared
-    /// property set is not enumerable and every whole-vertex shape is tenancy-only; the
-    /// shapes that name their properties stay attributed.
+    /// property set is not enumerable and every whole-vertex shape (and a whole
+    /// quantified-subpath vertex group) is tenancy-only; the shapes that name their
+    /// properties, and a path value (element identities only), stay attributed.
     #[test]
     fn whole_vertex_shapes_are_not_covered_by_label_level_rows() {
         let owner = Principal::from_slice(&[7; 29]);
@@ -1577,7 +1578,8 @@ mod publication_tests {
             let (cache, bound_graph) =
                 crate::prepared::build_prepared_cache(source, owner, Some(graph))
                     .unwrap_or_else(|err| panic!("plan `{source}`: {err:?}"));
-            crate::authz::extract_live(&store, &cache.plan, bound_graph)
+            let reqs = crate::authz::extract_live(&store, &cache.plan, bound_graph);
+            crate::authz::resolve_live(&store, &reqs)
                 .test_demand_summary(graph.raw())
                 .expect("graph demands present")
                 .0
@@ -1590,6 +1592,7 @@ mod publication_tests {
             "MATCH (p:Person)-[:DIRECTED]->(f:Film) RETURN f",
             "MATCH (p:Person)-[:DIRECTED]->(f) RETURN f",
             "MATCH (p:Person)-[:DIRECTED]->(f:Film) RETURN p.name, f",
+            "MATCH (p:Person)((x)-[:DIRECTED]->(y)){1,3}(f:Film) RETURN y",
         ] {
             assert!(unattributed(source), "`{source}` returns a whole vertex");
         }
@@ -1598,6 +1601,7 @@ mod publication_tests {
             "MATCH (f:Film) RETURN ELEMENT_ID(f) AS id",
             "MATCH (f:Film) RETURN count(f) AS n",
             "MATCH (p:Person)-[:DIRECTED]->(f:Film) RETURN p.name, f.title",
+            "MATCH q = (p:Person)-[:DIRECTED]->{1,3}(f:Film) RETURN q",
         ] {
             assert!(!unattributed(source), "`{source}` names what it reads");
         }

@@ -92,8 +92,8 @@ It also grants `PUBLIC` `MATCH`, `TRAVERSE` and `READ` on every label and on eve
 data as well as the published operations. `Film.staff_note` is the demo's private property: no
 grant names it, and `scripts/build-seeds.test.mjs` fails if `grants/movies.gql` ever does. A query that names
 the property, or returns a whole `Film` (`RETURN f`), is refused for an anonymous caller: a whole
-vertex demands READ on every declared property (GAP-2026-11-14-001 in
-`design/implementation-gaps.md`). Re-registering a prepared operation drops its grants: run
+vertex demands READ on every declared property
+([ADR 0074](../../design/adr/0074-data-plane-authorization-core.md)). Re-registering a prepared operation drops its grants: run
 `gleaph grants apply` after every `gleaph prepared apply`.
 
 `synopsis-search` declares its text parameter explicitly (`VALUE query STRING = $query`) because

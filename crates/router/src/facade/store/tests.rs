@@ -8235,6 +8235,50 @@ pub(crate) mod graph_type_catalog_vocabulary {
             assert_eq!(resolved.edge[0].endpoints, lives_in);
         }
 
+        /// GAP-2026-11-14-001: a requirement set extracted before `ALTER GRAPH TYPE`
+        /// declared another property (a prepared query's stored set) demands that
+        /// property too when it is judged after the change, for a vertex returned whole.
+        #[test]
+        fn a_stored_whole_vertex_demand_covers_a_property_declared_later() {
+            let (store, graph_id) = typed_graph();
+            let admin = Principal::from_slice(&[1; 29]);
+            let (cache, bound) = crate::prepared::build_prepared_cache(
+                "MATCH (p:Person) RETURN p",
+                admin,
+                Some(graph_id),
+            )
+            .expect("plan");
+            let stored = crate::authz::extract_live(&store, &cache.plan, bound);
+            let read_property = |name: &str| {
+                let label = store.lookup_vertex_label_id(graph_id, "Person").unwrap();
+                let property = store.lookup_property_id(graph_id, name).unwrap();
+                gleaph_auth::Privilege::Graph(gleaph_auth::GraphPrivilege {
+                    graph: graph_id.raw(),
+                    operation: gleaph_auth::GraphOperation::ReadProperty,
+                    resource: gleaph_auth::GraphResource::VertexProperty {
+                        label: u32::from(label.raw()),
+                        property: property.raw(),
+                    },
+                })
+            };
+            let demanded = |reqs: &crate::authz::RequirementSet| {
+                crate::authz::resolve_live(&store, reqs)
+                    .test_graph_rows(graph_id.raw())
+                    .expect("graph demands")
+            };
+            let before = demanded(&stored);
+            assert!(before.contains(&read_property("name")));
+
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY age INT64")
+                .expect("alter");
+            let after = demanded(&stored);
+            assert!(after.contains(&read_property("name")));
+            assert!(
+                after.contains(&read_property("age")),
+                "the stored set must demand the property declared after it was extracted"
+            );
+        }
+
         #[test]
         fn a_new_property_reaches_every_bound_graph_and_its_vocabulary() {
             let (store, graph_id) = typed_graph();
