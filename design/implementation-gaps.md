@@ -67,54 +67,37 @@ is deleted in the commit that resolves it; git keeps its history.
   routing model (glev `oos.rs`, pinned rev `afe31874`) refuses any question containing "監督", so
   the demo question has to say "宮崎駿以外" instead of "宮崎駿監督以外".
 
-### GAP-2026-11-14-001 — Whole-vertex projection returns properties the caller has no READ grant for
+### GAP-2026-12-19-001 — A quantified-subpath vertex group returned whole needs graph tenancy; the planner drops the labels written inside the group
 
-- **Cause (found 2026-11-14):** two defects combined. (1) `gql_grants::lower_privileges` stores the
-  label-level `READ` row for every `GRANT READ`, with or without a property list, and the walker
-  accepted that row as sufficient for a retained full property map. (2) The walker demanded the
-  full-map row only at `NodeScan`/`IndexScan`; a vertex bound as an expansion destination, an
-  edge-bound endpoint, a conditional or text scan demanded nothing when returned whole. Extraction
-  through the real planner showed `MATCH (p:Person)-[:DIRECTED]->(f:Film) RETURN f` demanding no row
-  on `Film` at all.
-- **Fix:** `crates/router/src/authz.rs` — a whole-value use of a vertex, decided in one place
-  (`collect_expr_reads`) for every expression and resolved by `resolve_whole_value`, demands one
-  `READ_PROPERTY` row per property the graph type declares for the label; unenumerable cases are
-  tenancy-only. `note_bound_variables` is the single exhaustive registry of what each operator
-  binds. Owning tests: `whole_vertex_*`, `identity_uses_of_a_vertex_add_no_property_demand`,
-  `property_exists_demands_the_property_row` (authz.rs) and
+- **Observed behavior (2026-12-19):** through the real planner,
+  `MATCH (a:Person)((x:Person)-[:KNOWS]->(y:Person)){1,3}(b:Person) RETURN x` plans as
+  `NodeScan a:Person` followed by one variable-length `Expand` binding `near_group_var: x` and
+  `far_group_var: y`, with no label test on `x`, `y` or `b` anywhere in the plan. The same pattern
+  without the group (`(a:Person)-[:KNOWS]->{1,3}(b:Person)`) keeps `b:Person` as an
+  `ExpandFilter` `IS LABELED` predicate. A vertex group binding (`PlanBinding::VertexGroup`) is
+  returned as a list of full vertex records, property maps included. `crates/router/src/authz.rs`
+  therefore treats a whole-value use of a group variable as tenancy-only: an owner or admin is
+  served, every other caller is refused (`Forbidden`) whatever it was granted.
+- **Expected or needed behavior:** a label written on a node inside a quantified subpath restricts
+  the group's members (and the far endpoint) as it does outside one. Once the plan carries that
+  label, a whole group could demand the same per-property rows as a whole vertex of that label
+  instead of tenancy.
+- **Owner:** `leaph-gql-planner` (quantified-subpath lowering, `planner/match_plan/path`) for the
+  dropped labels; Router requirement extraction (`crates/router/src/authz.rs`, `BoundKind::Opaque`)
+  for the group demand once the labels reach the plan.
+- **Evidence:** a temporary router test that printed `build_prepared_cache(...).plan.ops()` for the
+  query above on a typed graph `{ NODE Person { name, secret }, DIRECTED EDGE KNOWS (Person -> Person) }`.
+  Owning tests of the current rule: `whole_vertex_group_stays_tenancy_only` (authz.rs) and
   `whole_vertex_shapes_are_not_covered_by_label_level_rows` (gql_grants.rs).
-- **Observed behavior:** On the local movie demo (2026-11-14), `Film.staff_note` has no `PUBLIC`
-  grant. An anonymous caller is refused (`Forbidden`) for every plan that names the property:
-  `RETURN f.staff_note`, `WHERE f.staff_note IS NOT NULL`, `WHERE f.staff_note CONTAINS ...`,
-  `ORDER BY f.staff_note`, `count(f.staff_note)`. The same caller running
-  `MATCH (f:Film) WHERE f.year = 2001 AND f.title_ja CONTAINS '千と千尋' RETURN f` receives the
-  vertex record with all seven stored properties, including the `staff_note` text.
-- **Expected or needed behavior:** [rbac-and-prepared.md](security/rbac-and-prepared.md) states that
-  every projected property in a built plan must be covered by the caller's effective privileges. A
-  whole-element projection projects every stored property, so it must either require READ on each of
-  them or return only the properties the caller may read.
-- **Owner:** Router plan-time requirement extraction (`crates/router/src/authz.rs`), which owns the
-  requirement set for a plan; the Graph result encoder is the other candidate if the decision is to
-  filter instead of refuse.
-- **Evidence:** the anonymous `gql_query` calls above against the Router deployed by
-  `demo/movies/scripts/quickstart.sh`; owner-identity `RETURN f.title_ja, f.staff_note` returns the
-  five seeded notes, so the property is present and readable only by grant.
-  After the fix, the same anonymous caller on a rebuilt local demo is refused for `RETURN f`,
-  `RETURN f AS x`, `collect(f)`, `LET x = f RETURN x` and `(p:Person)-[:DIRECTED]->(f:Film) RETURN f`,
-  while `RETURN p` on `Person` and `RETURN g` on `Genre` (every declared property granted) and the
-  demo's routing, similarity and browser gates still pass. `cargo test -p gleaph-router --lib`:
-  1176 passed. PocketIC: `adr0074_publication`, `adr0078_vector_authz`,
-  `adr0075_conditional_policies` passed; `adr0074_auth_ingress_walk` failed once at its
-  anonymous-`prepare` `Forbidden` assertion and, on two later runs, in fixture setup
-  (`admin_attach_index_shard`: canister contains no Wasm module). Checked later the same day: with
-  the two router files reverted to HEAD the target fails at the same assertion, so neither failure
-  comes from this change.
-- **Impact (before the fix):** a property-level READ grant did not keep a property private from any
-  caller who could reach the vertex. Still not checked at runtime: path and quantified-group values
-  (the walker now treats them as tenancy-only), and a published prepared query that returns a whole
-  vertex (its stored requirement set comes from the same extraction).
-- **Seen in passing, not addressed:** `PlanOp::KeepBindings` drops the pending property reads of the
-  bindings it drops, although those reads may already have filtered rows.
+- **Impact:** a query with a labelled quantified subpath can return members and an endpoint the
+  pattern excludes (a correctness defect for every caller). For authorization the rule fails
+  closed: a grantee cannot return a vertex group whole, only its members' identities
+  (`ELEMENT_ID`) or named properties of the endpoints.
+- **Next decision:** fix the planner lowering in leaph first; then decide whether the group demand
+  follows the written label or the edge type's declared endpoints.
+- **Seen in passing, not addressed (from GAP-2026-11-14-001):** `PlanOp::KeepBindings` drops the
+  pending property reads of the bindings it drops, although those reads may already have filtered
+  rows.
 
 ### GAP-2026-08-25-002 — Catalog steady-state schema resolve rebuilds the full property schema on every call (heap-cache candidate)
 

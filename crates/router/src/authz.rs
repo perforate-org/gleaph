@@ -42,8 +42,15 @@
 //!   `READ_PROPERTY` row per property the graph type declares for the vertex's label,
 //!   whatever operator bound the vertex: a whole vertex is its properties, so reading it
 //!   costs what naming each property costs. `READ` on the label only lets the executor
-//!   retain the property map and never suffices to return it. Unenumerable labels,
-//!   paths and quantified-subpath groups are tenancy-only (ADR 0074).
+//!   retain the property map and never suffices to return it. The demand is stored as the
+//!   label ([`GraphDemands::whole_vertices`]) and expanded into rows against the graph
+//!   type current at each evaluation ([`resolve_whole_vertices`]), so a prepared query's
+//!   stored set keeps covering a property declared after registration. A label whose
+//!   declared set cannot be enumerated then is tenancy-only.
+//! - A path value carries element identities only (no property map), so a whole-path use
+//!   demands nothing beyond the traversal rows that bound it. A quantified-subpath vertex
+//!   group carries every member's full property map, and its members' labels are not
+//!   attributable from the plan, so a whole-group use stays tenancy-only.
 //! - Reads that cannot be attributed to exactly one label (unlabeled scans, ambiguous
 //!   variables, unresolvable open-schema names, `NOT`/wildcard label expressions) mark the
 //!   demand set tenancy-only: owners and admins proceed, everyone else is denied. Phase 1
@@ -101,12 +108,16 @@ pub(crate) trait PlanCatalogView {
         // Default keeps ad-hoc test catalogs fail-closed: no index-derived label fact.
         None
     }
-    /// Property ids of every property the graph type declares for `label`: the complete
-    /// set of values a whole-vertex read of that label hands the caller. `None` when the
-    /// set cannot be enumerated (no graph type bound, label undeclared or declared without
-    /// properties, or a declared property that is not interned), so the whole-vertex read
-    /// stays tenancy-only (fail closed).
-    fn vertex_label_declared_properties(&self, _graph: GraphId, _label: &str) -> Option<Vec<u32>> {
+    /// Property ids of every property the graph type declares for the vertex label
+    /// `label_id`: the complete set of values a whole-vertex read of that label hands the
+    /// caller. `None` when the set cannot be enumerated (no graph type bound, label
+    /// undeclared or declared without properties, or a declared property that is not
+    /// interned), so the whole-vertex read stays tenancy-only (fail closed).
+    fn vertex_label_declared_properties(
+        &self,
+        _graph: GraphId,
+        _label_id: u32,
+    ) -> Option<Vec<u32>> {
         // Default keeps ad-hoc test catalogs fail-closed: nothing is enumerable.
         None
     }
@@ -197,12 +208,19 @@ impl PlanCatalogView for RouterCatalogView<'_> {
         })
     }
 
-    fn vertex_label_declared_properties(&self, graph: GraphId, label: &str) -> Option<Vec<u32>> {
+    fn vertex_label_declared_properties(&self, graph: GraphId, label_id: u32) -> Option<Vec<u32>> {
+        let label = self
+            .store
+            .reverse_vertex_label_name(
+                graph,
+                VertexLabelId::from_raw(u16::try_from(label_id).ok()?),
+            )
+            .ok()?;
         let schema =
             crate::facade::stable::graph_type_catalog::try_property_schema_for_graph_id(graph)
                 .ok()
                 .flatten()?;
-        let declared = schema.node_property_types(&[label.to_owned()]);
+        let declared = schema.node_property_types(&[label]);
         if declared.is_empty() {
             return None;
         }
@@ -248,6 +266,12 @@ struct GraphDemands {
     /// unconstrained scan with property reads stays `unattributed` (tenancy-only, fail
     /// closed) because property values are atomic.
     unconstrained_vertex_match: bool,
+    /// Vertex labels some value of which the plan returns whole. Each stands for one
+    /// `READ_PROPERTY` row per property the graph type declares for the label, expanded
+    /// against the graph type current at evaluation ([`resolve_whole_vertices`]), never at
+    /// extraction: a stored prepared-query set must cover a property declared after it was
+    /// registered.
+    whole_vertices: BTreeSet<u32>,
 }
 
 /// Every data-plane demand of one plan, grouped by target graph.
@@ -300,6 +324,10 @@ impl RequirementSet {
 
     fn require_unattributed(&mut self, graph: GraphId) {
         self.demands(graph).unattributed = true;
+    }
+
+    fn require_whole_vertex(&mut self, graph: GraphId, label_id: u32) {
+        self.demands(graph).whole_vertices.insert(label_id);
     }
 
     /// Marker demand for an unconstrained or positive multi-label vertex scan with an
@@ -554,9 +582,13 @@ enum BoundKind {
     Vertex,
     /// One edge or an edge group: inline property bytes ride the edge label's traversal row.
     Edge,
-    /// A value that carries vertices this scope cannot attribute to one label: a path, a
-    /// quantified-subpath group, or any element bound in an enclosing scope of another
-    /// graph. A whole-value use is tenancy-only.
+    /// A path: element identities only (`Value::Path` holds no property map), so a
+    /// whole-value use reads nothing the traversal that bound it did not already demand.
+    Path,
+    /// A value that carries vertex property maps this scope cannot attribute to one label:
+    /// a quantified-subpath vertex group (the plan keeps no label of its members), or any
+    /// element bound in an enclosing scope of another graph. A whole-value use is
+    /// tenancy-only.
     Opaque,
 }
 
@@ -1844,11 +1876,11 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
             scope.note_bound(src, BoundKind::Vertex);
             scope.note_bound(dst, BoundKind::Vertex);
             scope.note_bound(edge, BoundKind::Edge);
-            for carrier in [near_group_var, far_group_var, path_var]
-                .into_iter()
-                .flatten()
-            {
-                scope.note_bound(carrier, BoundKind::Opaque);
+            for group in [near_group_var, far_group_var].into_iter().flatten() {
+                scope.note_bound(group, BoundKind::Opaque);
+            }
+            if let Some(path_var) = path_var {
+                scope.note_bound(path_var, BoundKind::Path);
             }
         }
         PlanOp::ShortestPath {
@@ -1862,7 +1894,7 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
             scope.note_bound(dst, BoundKind::Vertex);
             scope.note_bound(edge, BoundKind::Edge);
             if let Some(path_var) = path_var {
-                scope.note_bound(path_var, BoundKind::Opaque);
+                scope.note_bound(path_var, BoundKind::Path);
             }
         }
         PlanOp::WorstCaseOptimalJoin { variables, edges } => {
@@ -1967,9 +1999,9 @@ fn resolve_pending(scope: &mut Scope, reqs: &mut RequirementSet, catalog: &dyn P
 ///
 /// A whole vertex is every one of its stored properties, so it demands exactly what
 /// naming each property would: one `READ_PROPERTY` row per property the graph type
-/// declares for the vertex's label. A whole-vertex read is therefore never cheaper than
-/// the per-property reads it is equivalent to. When the label is unknown or ambiguous, or
-/// the declared set cannot be enumerated, the read is tenancy-only.
+/// declares for the vertex's label. The demand names the label and is expanded at
+/// evaluation ([`resolve_whole_vertices`]). When the label is unknown or ambiguous, the
+/// read is tenancy-only.
 fn resolve_whole_value(
     scope: &Scope,
     reqs: &mut RequirementSet,
@@ -1981,27 +2013,21 @@ fn resolve_whole_value(
         // expression that computed it already deferred its own reads.
         None => {}
         Some(BoundKind::Opaque) => reqs.require_unattributed(scope.graph),
+        // A path value is element identities only; the traversal that bound it already
+        // demanded its rows.
+        Some(BoundKind::Path) => {}
         Some(BoundKind::Edge) => {
             if scope.unique_edge_label(variable).is_none() {
                 reqs.require_unattributed(scope.graph);
             }
         }
         Some(BoundKind::Vertex) => {
-            let declared = scope.unique_vertex_label(variable).and_then(|label_name| {
-                let label_id = catalog.vertex_label(scope.graph, label_name)?;
-                let properties =
-                    catalog.vertex_label_declared_properties(scope.graph, label_name)?;
-                Some((label_id, properties))
-            });
-            let Some((label_id, properties)) = declared else {
-                reqs.require_unattributed(scope.graph);
-                return;
-            };
-            for property_id in properties {
-                reqs.require(
-                    scope.graph,
-                    vertex_property_row(scope.graph.raw(), label_id, property_id),
-                );
+            match scope
+                .unique_vertex_label(variable)
+                .and_then(|label_name| catalog.vertex_label(scope.graph, label_name))
+            {
+                Some(label_id) => reqs.require_whole_vertex(scope.graph, label_id),
+                None => reqs.require_unattributed(scope.graph),
             }
         }
     }
@@ -2130,7 +2156,9 @@ pub(crate) fn authorize_requirements(
         if tenancy.is_tenant(*graph_raw, caller) {
             continue;
         }
-        if demands.unattributed {
+        // An unexpanded whole-vertex demand names no row yet ([`resolve_whole_vertices`]
+        // runs first); judging it here would under-demand, so it fails closed.
+        if demands.unattributed || !demands.whole_vertices.is_empty() {
             return false;
         }
         // Unconstrained-vertex-match marker ([ADR 0089]): the caller must hold `MATCH`
@@ -2234,7 +2262,7 @@ pub(crate) fn requirements_cover(
     store: &RouterStore,
 ) -> bool {
     authorize_requirements(
-        reqs,
+        &resolve_live(store, reqs),
         root_graph_raw,
         caller,
         &StoredGrants,
@@ -2252,6 +2280,39 @@ pub(crate) fn extract_live(
     root_graph: GraphId,
 ) -> RequirementSet {
     extract(plan, root_graph, &RouterCatalogView { store })
+}
+
+/// Expand every whole-vertex demand of `reqs` into the `READ_PROPERTY` rows it stands for
+/// under the graph type current in `catalog`.
+///
+/// Evaluation ([`authorize_requirements`], [`build_coverage_report`]) takes only resolved
+/// sets, so a whole-vertex demand always costs the properties the label declares at the
+/// moment it is judged, not when the set was extracted. A label whose declared set cannot
+/// be enumerated now leaves its graph tenancy-only.
+pub(crate) fn resolve_whole_vertices(
+    reqs: &RequirementSet,
+    catalog: &dyn PlanCatalogView,
+) -> RequirementSet {
+    let mut resolved = reqs.clone();
+    for (&graph_raw, demands) in &mut resolved.graphs {
+        let graph = GraphId::from_raw(graph_raw);
+        for label_id in std::mem::take(&mut demands.whole_vertices) {
+            match catalog.vertex_label_declared_properties(graph, label_id) {
+                Some(properties) => demands.conjunctive.extend(
+                    properties
+                        .into_iter()
+                        .map(|property_id| vertex_property_row(graph_raw, label_id, property_id)),
+                ),
+                None => demands.unattributed = true,
+            }
+        }
+    }
+    resolved
+}
+
+/// [`resolve_whole_vertices`] against live Router catalogs.
+pub(crate) fn resolve_live(store: &RouterStore, reqs: &RequirementSet) -> RequirementSet {
+    resolve_whole_vertices(reqs, &RouterCatalogView { store })
 }
 
 /// Enforce plan-time data-plane authorization for `plan` executing on `root_graph`.
@@ -2585,7 +2646,8 @@ pub(crate) fn build_coverage_report(
         if !any_group_covered {
             covered = false;
         }
-        if demands.unattributed && !tenant {
+        // Same fail-closed rule as `authorize_requirements` for an unresolved set.
+        if (demands.unattributed || !demands.whole_vertices.is_empty()) && !tenant {
             covered = false;
         }
         graphs.push(GraphCoverage {
@@ -2761,7 +2823,7 @@ pub(crate) fn explain_prepared_authorization(
     // Render the join with the production probes (same rows, same expiry semantics).
     let names = StoreRequirementNames { store };
     let report = build_coverage_report(
-        &reqs,
+        &resolve_live(store, &reqs),
         v1.graph_id.raw(),
         subject,
         &StoreTenancy { store },
@@ -2889,11 +2951,16 @@ mod tests {
         fn vertex_label_declared_properties(
             &self,
             graph: GraphId,
-            label: &str,
+            label_id: u32,
         ) -> Option<Vec<u32>> {
             if graph.raw() != GRAPH_RAW {
                 return None;
             }
+            let label = self
+                .vertices
+                .iter()
+                .find(|(_, id)| *id == label_id)
+                .map(|(name, _)| *name)?;
             self.declared_properties
                 .iter()
                 .find(|(candidate, _)| *candidate == label)
@@ -3042,8 +3109,17 @@ mod tests {
         }
     }
 
+    /// What evaluation judges: the extracted set with its whole-vertex demands expanded
+    /// against the same catalog, as `requirements_cover` does against live catalogs.
+    fn extract_resolved(ops: Vec<PlanOp>, catalog: &FakeCatalog) -> RequirementSet {
+        resolve_whole_vertices(
+            &extract(&PhysicalPlan::from_ops(ops), graph(), catalog),
+            catalog,
+        )
+    }
+
     fn extract_ops(ops: Vec<PlanOp>) -> RequirementSet {
-        extract(&PhysicalPlan::from_ops(ops), graph(), &catalog())
+        extract_resolved(ops, &catalog())
     }
 
     fn projection(keys: &[&str]) -> Option<Rc<[Str]>> {
@@ -3490,7 +3566,7 @@ mod tests {
     }
 
     fn extract_typed(ops: Vec<PlanOp>) -> RequirementSet {
-        extract(&PhysicalPlan::from_ops(ops), graph(), &typed_catalog())
+        extract_resolved(ops, &typed_catalog())
     }
 
     fn project(exprs: Vec<Expr>) -> PlanOp {
@@ -3667,6 +3743,146 @@ mod tests {
         assert!(allowed(&reqs, &reader, &grants, &[GRAPH_RAW]));
     }
 
+    /// A whole-vertex demand is stored as its label and expanded at evaluation, so a set
+    /// extracted before the graph type declared another property (a prepared query
+    /// registered earlier) still demands that property when it is judged.
+    #[test]
+    fn whole_vertex_demand_follows_the_graph_type_current_at_evaluation() {
+        let registered = FakeCatalog {
+            declared_properties: vec![("Person", vec![20, 21])],
+            ..catalog()
+        };
+        let ops = vec![
+            full_map_scan("n", Some("Person")),
+            project(vec![Expr::var("n")]),
+        ];
+        let stored = extract(&PhysicalPlan::from_ops(ops), graph(), &registered);
+        let demands = stored.graphs.get(&GRAPH_RAW).expect("demands");
+        assert_eq!(demands.whole_vertices, BTreeSet::from([1]));
+        assert!(!demands.unattributed);
+
+        let reader = principal(9);
+        let mut grants = GrantTable::default();
+        grants.vertex(GrantSubject::Principal(reader), GraphOperation::Match, 1);
+        grants.vertex(GrantSubject::Principal(reader), GraphOperation::Read, 1);
+        grants.vertex_property(GrantSubject::Principal(reader), 1, 20);
+        grants.vertex_property(GrantSubject::Principal(reader), 1, 21);
+        // An unexpanded set names no property row: judging it as is fails closed.
+        assert!(!allowed(&stored, &reader, &grants, &[]));
+        // Under the declarations it was extracted with, the two grants suffice...
+        assert!(allowed(
+            &resolve_whole_vertices(&stored, &registered),
+            &reader,
+            &grants,
+            &[]
+        ));
+        // ...but once the type declares `secret`, the same stored set demands it too.
+        let altered = resolve_whole_vertices(&stored, &typed_catalog());
+        assert!(rows(&altered).is_superset(&property_rows(1, &[20, 21, 22])));
+        assert!(!allowed(&altered, &reader, &grants, &[]));
+        grants.vertex_property(GrantSubject::Principal(reader), 1, 22);
+        assert!(allowed(&altered, &reader, &grants, &[]));
+        // A type that no longer enumerates the label leaves the graph tenancy-only.
+        let open = resolve_whole_vertices(&stored, &catalog());
+        assert!(open.graphs.get(&GRAPH_RAW).unwrap().unattributed);
+        assert!(!allowed(&open, &reader, &grants, &[]));
+        assert!(allowed(&open, &reader, &grants, &[GRAPH_RAW]));
+    }
+
+    /// Variable-length expansion binding a path and two vertex groups.
+    fn var_len_expand_with_carriers() -> PlanOp {
+        let PlanOp::Expand {
+            src,
+            edge,
+            dst,
+            direction,
+            label,
+            label_expr,
+            indexed_edge_equality,
+            edge_inline_property_predicate,
+            edge_inline_vector_predicate,
+            edge_property_projection,
+            dst_property_projection,
+            hop_aux_binding,
+            emit_edge_binding,
+            ..
+        } = expand(EdgeDirection::PointingRight, Some("KNOWS"))
+        else {
+            unreachable!("expand builds an Expand");
+        };
+        PlanOp::Expand {
+            src,
+            edge,
+            dst,
+            direction,
+            label,
+            label_expr,
+            var_len: Some(leaph_gql_planner::plan::VarLenSpec {
+                min: 1,
+                max: Some(3),
+            }),
+            indexed_edge_equality,
+            edge_inline_property_predicate,
+            edge_inline_vector_predicate,
+            edge_property_projection,
+            dst_property_projection,
+            hop_aux_binding,
+            emit_edge_binding,
+            near_group_var: Some("x".into()),
+            far_group_var: Some("y".into()),
+            path_var: Some("p".into()),
+            emit_path_binding: true,
+        }
+    }
+
+    /// A path value holds element identities only, so returning it whole demands no more
+    /// than the traversal that bound it: a caller holding those rows is admitted.
+    #[test]
+    fn whole_path_demands_only_its_traversal() {
+        let bare = extract_typed(vec![
+            scan("a", Some("Person"), &[]),
+            var_len_expand_with_carriers(),
+            project(vec![Expr::new(ExprKind::ElementId(Box::new(Expr::var(
+                "b",
+            ))))]),
+        ]);
+        let path = extract_typed(vec![
+            scan("a", Some("Person"), &[]),
+            var_len_expand_with_carriers(),
+            project(vec![Expr::var("p")]),
+        ]);
+        assert_eq!(path, bare, "a whole path adds no demand");
+        let demands = path.graphs.get(&GRAPH_RAW).expect("demands");
+        assert!(!demands.unattributed);
+
+        let reader = principal(9);
+        let mut grants = GrantTable::default();
+        grants.vertex(GrantSubject::Principal(reader), GraphOperation::Match, 1);
+        grants.traverse(
+            GrantSubject::Principal(reader),
+            Some(Direction::Outgoing),
+            10,
+        );
+        assert!(allowed(&path, &reader, &grants, &[]));
+    }
+
+    /// A quantified-subpath vertex group carries each member's full property map, and the
+    /// plan keeps no label of the members, so a whole-group use stays tenancy-only.
+    #[test]
+    fn whole_vertex_group_stays_tenancy_only() {
+        for group in ["x", "y"] {
+            let reqs = extract_typed(vec![
+                scan("a", Some("Person"), &[]),
+                var_len_expand_with_carriers(),
+                project(vec![Expr::var(group)]),
+            ]);
+            assert!(
+                reqs.graphs.get(&GRAPH_RAW).unwrap().unattributed,
+                "group `{group}` returned whole must be tenancy-only"
+            );
+        }
+    }
+
     /// A bare variable no operator bound as a graph element is a computed value: it
     /// demands nothing of its own.
     #[test]
@@ -3781,7 +3997,7 @@ mod tests {
     }
 
     fn extract_with(ops: Vec<PlanOp>, catalog: &FakeCatalog) -> RequirementSet {
-        extract(&PhysicalPlan::from_ops(ops), graph(), catalog)
+        extract_resolved(ops, catalog)
     }
 
     #[test]
@@ -4479,7 +4695,7 @@ mod tests {
     }
 
     fn extract_in(catalog: &FakeCatalog, ops: Vec<PlanOp>) -> RequirementSet {
-        extract(&PhysicalPlan::from_ops(ops), graph(), catalog)
+        extract_resolved(ops, catalog)
     }
 
     fn grant_reader_of_doc_vec(subject: GrantSubject) -> GrantTable {
