@@ -160,6 +160,8 @@ impl RouterGraphStats {
         match kind {
             IndexedPropertyKind::Vertex => self.is_vertex_property_id_indexed(property_id),
             IndexedPropertyKind::Edge => self.is_edge_property_id_indexed(property_id),
+            // Never a graph-wide edge lookup (ADR 0173).
+            IndexedPropertyKind::PerVertexEdge => false,
         }
     }
 

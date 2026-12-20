@@ -230,6 +230,9 @@ pub(super) async fn apply_index_migration<D: IndexMigrationDriver>(
                 "index `{index_name}` already exists"
             )));
         }
+        if target.kind == gleaph_graph_kernel::index::IndexedPropertyKind::PerVertexEdge {
+            return Err(per_vertex_migration_unsupported());
+        }
         let definition = resolve_index_definition(graph_id, target)?;
         resolve_inline_projection(
             graph_id,
@@ -459,6 +462,13 @@ pub(super) fn topology_epoch(routes: &[(u32, Principal, Principal)]) -> Topology
     TopologyEpoch::from_raw(u64::from_le_bytes(
         hasher.finalize()[..8].try_into().expect("sha256 prefix"),
     ))
+}
+
+/// A per-vertex edge index lives on the shards (ADR 0173) and has no migration build lane.
+fn per_vertex_migration_unsupported() -> RouterError {
+    RouterError::InvalidArgument(
+        "per-vertex edge indexes are created by CREATE INDEX, not by schema migration".into(),
+    )
 }
 
 fn resolve_inline_projection(
@@ -924,6 +934,9 @@ fn step_request(
                 property_id: index.property_id,
                 record_source,
             }
+        }
+        gleaph_graph_kernel::index::IndexedPropertyKind::PerVertexEdge => {
+            return Err(per_vertex_migration_unsupported());
         }
         gleaph_graph_kernel::index::IndexedPropertyKind::Edge => IndexBuildTarget::Edge {
             label_id: index.label_id,

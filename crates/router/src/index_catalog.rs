@@ -927,18 +927,21 @@ pub(crate) fn resolve_index_definition(
     };
     let label_id = match target.kind {
         IndexedPropertyKind::Vertex => store.lookup_vertex_label_id(graph_id, &target.label)?.raw(),
-        IndexedPropertyKind::Edge => store.lookup_edge_label_id(graph_id, &target.label)?.raw(),
+        IndexedPropertyKind::Edge | IndexedPropertyKind::PerVertexEdge => {
+            store.lookup_edge_label_id(graph_id, &target.label)?.raw()
+        }
     };
     let edge_direction = match target.kind {
         IndexedPropertyKind::Vertex => None,
-        IndexedPropertyKind::Edge => Some(to_index_direction(
+        IndexedPropertyKind::Edge | IndexedPropertyKind::PerVertexEdge => Some(to_index_direction(
             target
                 .edge_direction
                 .expect("edge CREATE INDEX requires direction"),
         )),
     };
 
-    if target.kind == IndexedPropertyKind::Edge
+    let indexes_edges = target.kind != IndexedPropertyKind::Vertex;
+    if indexes_edges
         && ROUTER_EDGE_INLINE_PROPERTY_PROFILES.with_borrow(|profiles| {
             profiles
                 .get_record(graph_id, EdgeLabelId::from_raw(label_id))
@@ -952,7 +955,7 @@ pub(crate) fn resolve_index_definition(
             target.label, target.property
         )));
     }
-    if target.kind == IndexedPropertyKind::Edge && target.property.contains('.') {
+    if indexes_edges && target.property.contains('.') {
         let (top, _) = target
             .property
             .split_once('.')
@@ -982,7 +985,7 @@ pub(crate) fn resolve_index_definition(
             kind: target.kind,
             vertex_label: (target.kind == IndexedPropertyKind::Vertex)
                 .then(|| target.label.clone()),
-            edge_label: (target.kind == IndexedPropertyKind::Edge).then(|| target.label.clone()),
+            edge_label: indexes_edges.then(|| target.label.clone()),
             property: target.property.clone(),
             edge_direction: target.edge_direction,
         },
@@ -1151,6 +1154,7 @@ pub(crate) async fn create_test_property_index(
     let kind_tag = match target.kind {
         IndexedPropertyKind::Vertex => "vertex",
         IndexedPropertyKind::Edge => "edge",
+        IndexedPropertyKind::PerVertexEdge => "per_vertex_edge",
     };
     let index_name = format!("{kind_tag}_{}_{}", target.label, target.property);
     execute_index_ddl_for_graph(
@@ -1361,6 +1365,9 @@ async fn drop_index(
     let kind = match def.kind {
         IndexedPropertyKind::Vertex => IndexPurgeKind::Vertex,
         IndexedPropertyKind::Edge => IndexPurgeKind::Edge,
+        // A per-vertex edge index keeps no postings on index canisters (ADR 0173); with its
+        // catalog row gone no shard maintains or reads it any more.
+        IndexedPropertyKind::PerVertexEdge => return Ok(()),
     };
     // A graph with no live index canister owns its posting cleanup through the shard
     // detach flow instead; an empty fan-out would enqueue a self-deleting record.
@@ -1401,7 +1408,7 @@ fn validate_target_labels(
         IndexedPropertyKind::Vertex => {
             store.lookup_vertex_label_id(graph_id, &target.label)?;
         }
-        IndexedPropertyKind::Edge => {
+        IndexedPropertyKind::Edge | IndexedPropertyKind::PerVertexEdge => {
             store.lookup_edge_label_id(graph_id, &target.label)?;
         }
     }
@@ -3110,6 +3117,85 @@ mod tests {
             panic!("expected InvalidArgument");
         };
         assert!(message.contains("has no field"));
+    }
+
+    #[test]
+    fn per_vertex_edge_index_is_recorded_apart_from_graph_wide_edge_indexes() {
+        let store = RouterStore::new();
+        let graph_id = register_test_graph(&store, "tenant.per_vertex");
+        store
+            .admin_intern_edge_label(
+                candid::Principal::from_slice(&[1; 29]),
+                "tenant.per_vertex",
+                "POSTED",
+            )
+            .expect("intern edge");
+        crate::facade::store::catalog_test_support::intern_property(
+            &store,
+            candid::Principal::from_slice(&[1; 29]),
+            "tenant.per_vertex",
+            "at",
+        );
+        let per_vertex = IndexTarget {
+            kind: IndexedPropertyKind::PerVertexEdge,
+            label: "POSTED".into(),
+            property: "at".into(),
+            edge_direction: Some(EdgeDirection::PointingRight),
+        };
+        let create = |name: &str, target: IndexTarget| {
+            futures::executor::block_on(execute_index_ddl_for_graph(
+                graph_id,
+                IndexDdlStatement::Create {
+                    index_name: name.into(),
+                    if_not_exists: false,
+                    target,
+                },
+            ))
+        };
+        create("posts_by_time", per_vertex.clone()).expect("create per-vertex index");
+
+        let name_id = lookup_index_name_id(graph_id, "posts_by_time").expect("name interned");
+        let record = get_named_index(graph_id, name_id).expect("catalog row");
+        assert_eq!(record.kind, IndexedPropertyKind::PerVertexEdge);
+        assert_eq!(
+            record.edge_direction,
+            Some(gleaph_graph_kernel::index::EdgeIndexDirection::Outgoing)
+        );
+        // Graph-wide edge lookups and shard maintenance of graph-index postings never see it.
+        assert!(!graph_stats_for(graph_id).is_edge_property_indexed_for(
+            Some("POSTED"),
+            "at",
+            EdgeDirection::PointingRight,
+        ));
+        assert!(
+            crate::facade::stable::indexed_catalog::load_indexed_property_catalog(graph_id)
+                .edge_indexes
+                .is_empty()
+        );
+
+        // A second per-vertex index on the same edges is a conflict; a graph-wide one is not.
+        assert!(matches!(
+            create("posts_again", per_vertex.clone()),
+            Err(RouterError::Conflict(_))
+        ));
+        create(
+            "posts_graph_wide",
+            IndexTarget {
+                kind: IndexedPropertyKind::Edge,
+                ..per_vertex
+            },
+        )
+        .expect("graph-wide index beside the per-vertex one");
+
+        futures::executor::block_on(execute_index_ddl_for_graph(
+            graph_id,
+            IndexDdlStatement::Drop {
+                index_name: "posts_by_time".into(),
+                if_exists: false,
+            },
+        ))
+        .expect("drop per-vertex index");
+        assert!(get_named_index(graph_id, name_id).is_none());
     }
 
     #[test]

@@ -120,3 +120,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0170](0170-a-merge-across-shards-asks-every-shard-before-the-latest-creates.md) | A MERGE across shards asks every shard before the latest creates |
 | [0171](0171-an-edge-merge-across-shards-runs-on-the-edges-home-shard.md) | An edge MERGE across shards runs on the edge's home shard |
 | [0172](0172-a-merge-across-shards-creates-its-far-end-with-the-near-end.md) | A MERGE across shards creates its far end with the near end |
+| [0173](0173-a-per-vertex-edge-index-lives-on-the-shard-beside-its-edges.md) | A per-vertex edge index lives on the shard, beside its edges |

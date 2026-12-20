@@ -1162,7 +1162,11 @@ pub struct LookupEdgeEqualBatchResult {
 )]
 pub enum IndexedPropertyKind {
     Vertex,
+    /// Graph-wide edge index whose postings live on the graph-index canister (ADR 0009).
     Edge,
+    /// Per-vertex edge index: the edges leaving each source vertex, ordered by an edge
+    /// property, kept on the shard beside the edges (ADR 0173).
+    PerVertexEdge,
 }
 
 /// Logical edge-index direction represented by an indexed catalog membership.
