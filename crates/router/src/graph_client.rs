@@ -370,6 +370,14 @@ pub async fn default_fill_step(
     call_graph_result(graph, "default_fill_step", request).await
 }
 
+/// Router → graph shard: one step of building or dropping a per-vertex edge index (ADR 0173).
+pub async fn per_vertex_edge_index_step(
+    graph: Principal,
+    request: gleaph_graph_kernel::federation::PerVertexEdgeIndexRequest,
+) -> Result<gleaph_graph_kernel::federation::PerVertexEdgeIndexProgress, String> {
+    call_graph_result(graph, "per_vertex_edge_index_step", request).await
+}
+
 pub async fn backfill_label_postings(
     graph: Principal,
     args: PostingBackfillArgs,

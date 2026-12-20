@@ -86,6 +86,8 @@ const GONE_REMOTE_VERTICES: MemoryId = MemoryId::new(25);
 // --- Per-vertex edge index (ADR 0173) (1 memory) ---
 /// Each vertex's outgoing edges of a label, ordered by an edge property.
 const PER_VERTEX_EDGE_POSTINGS: MemoryId = MemoryId::new(26);
+/// How far each per-vertex edge index has posted the edges it was created over.
+const PER_VERTEX_EDGE_BUILDS: MemoryId = MemoryId::new(27);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
@@ -192,6 +194,11 @@ pub(crate) fn per_vertex_edge_postings_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(PER_VERTEX_EDGE_POSTINGS))
 }
 
+/// The memory of the per-vertex edge index builds (ADR 0173).
+pub(crate) fn per_vertex_edge_builds_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(PER_VERTEX_EDGE_BUILDS))
+}
+
 /// The topology store's maintenance work list memory.
 pub(crate) fn work_list_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY_WORK_LIST))
@@ -233,6 +240,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("remote_copies_applied", 24, REMOTE_COPIES_APPLIED),
         ("gone_remote_vertices", 25, GONE_REMOTE_VERTICES),
         ("per_vertex_edge_postings", 26, PER_VERTEX_EDGE_POSTINGS),
+        ("per_vertex_edge_builds", 27, PER_VERTEX_EDGE_BUILDS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -564,13 +572,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 27);
+        assert_eq!(stats.regions.len(), 28);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((26, "per_vertex_edge_postings"))
+            Some((27, "per_vertex_edge_builds"))
         );
     }
 }

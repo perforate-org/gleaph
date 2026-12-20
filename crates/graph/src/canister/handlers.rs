@@ -3270,6 +3270,18 @@ pub async fn default_fill_step(
     progress
 }
 
+/// Router → Graph: one step of building or dropping a per-vertex edge index (ADR 0173). The
+/// postings live on this shard, so nothing is delivered elsewhere.
+pub fn per_vertex_edge_index_step(
+    request: gleaph_graph_kernel::federation::PerVertexEdgeIndexRequest,
+) -> Result<gleaph_graph_kernel::federation::PerVertexEdgeIndexProgress, String> {
+    let store = GraphStore::new();
+    let _catalog = crate::index::catalog_context::enter(request.catalog);
+    store
+        .per_vertex_edge_index_step(&request.step)
+        .map_err(|error| error.to_string())
+}
+
 pub async fn backfill_vertex_property_postings(
     req: gleaph_graph_kernel::federation::VertexPropertyBackfillRequest,
 ) -> Result<gleaph_graph_kernel::federation::PostingBackfillResult, String> {

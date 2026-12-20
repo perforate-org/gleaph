@@ -14,6 +14,7 @@ mod index_posting_purge;
 mod index_sync_status;
 mod mutation_request;
 mod peer_sync;
+mod per_vertex_edge_index;
 mod posting_backfill;
 mod remote_copy;
 mod router_error;
@@ -52,6 +53,10 @@ pub use index_posting_purge::{
 pub use index_sync_status::IndexSyncStatus;
 pub use mutation_request::MutationRequest;
 pub use peer_sync::{AddGraphPeerArgs, BootstrapGraphPeersArgs, RemoveGraphPeerArgs};
+pub use per_vertex_edge_index::{
+    PerVertexEdgeIndexAction, PerVertexEdgeIndexProgress, PerVertexEdgeIndexRequest,
+    PerVertexEdgeIndexStep,
+};
 pub use posting_backfill::{
     PostingBackfillArgs, PostingBackfillResult, VertexPropertyBackfillRequest,
 };

@@ -12,10 +12,13 @@
 
 use gleaph_graph_kernel::bytes::{bytes_cmp, bytes_eq};
 use gleaph_graph_kernel::index::PhysicalIndexId;
-use gleaph_posting_lists::{ListKey, PostingLists};
-use ic_stable_structures::Memory;
+use gleaph_posting_lists::{ListKey, OrderedKeySet, PostingLists};
+use ic_stable_structures::storable::Bound as StorableBound;
+use ic_stable_structures::{BTreeMap as StableBTreeMap, Memory, Storable};
 use leaph_gql_planner::plan::KeyOrder;
+use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::ops::Bound;
 
 /// The value an edge is posted under.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -205,6 +208,93 @@ impl ListKey for PerVertexEdgeKey {
     }
 }
 
+/// The first key `owner` can have in index `physical_index_id`.
+fn lowest_of(physical_index_id: PhysicalIndexId, owner: u32) -> PerVertexEdgeKey {
+    PerVertexEdgeKey {
+        physical_index_id,
+        owner,
+        value: PostedValue::Value(Vec::new()),
+        target: 0,
+        rank: 0,
+    }
+}
+
+/// The last key `owner` can have in index `physical_index_id`.
+fn highest_of(physical_index_id: PhysicalIndexId, owner: u32) -> PerVertexEdgeKey {
+    PerVertexEdgeKey {
+        physical_index_id,
+        owner,
+        value: PostedValue::Null,
+        target: u32::MAX,
+        rank: u32::MAX,
+    }
+}
+
+/// How far a per-vertex edge index has posted the edges its shard held when it was created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PerVertexBuild {
+    /// Owners below `next_owner` are posted; writes keep every edge they touch posted.
+    Building { next_owner: u32 },
+    /// Every edge is posted, so a read can rely on the index.
+    Built,
+}
+
+impl Storable for PerVertexBuild {
+    const BOUND: StorableBound = StorableBound::Bounded {
+        max_size: 5,
+        is_fixed_size: true,
+    };
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Owned(self.into_bytes())
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        let (tag, next_owner) = match self {
+            Self::Building { next_owner } => (0, next_owner),
+            Self::Built => (1, 0),
+        };
+        let mut out = vec![tag];
+        out.extend_from_slice(&next_owner.to_le_bytes());
+        out
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        match bytes.first() {
+            Some(0) => Self::Building {
+                next_owner: le_u32(&bytes, 1),
+            },
+            Some(1) => Self::Built,
+            _ => panic!("per-vertex build: unknown state"),
+        }
+    }
+}
+
+/// Each per-vertex edge index's build on this shard, by physical index id.
+pub(crate) struct PerVertexBuilds<M: Memory> {
+    builds: StableBTreeMap<u64, PerVertexBuild, M>,
+}
+
+impl<M: Memory> PerVertexBuilds<M> {
+    pub(crate) fn init(memory: M) -> Self {
+        Self {
+            builds: StableBTreeMap::init(memory),
+        }
+    }
+
+    pub(crate) fn get(&self, physical_index_id: PhysicalIndexId) -> Option<PerVertexBuild> {
+        self.builds.get(&physical_index_id.raw())
+    }
+
+    pub(crate) fn set(&mut self, physical_index_id: PhysicalIndexId, build: PerVertexBuild) {
+        self.builds.insert(physical_index_id.raw(), build);
+    }
+
+    pub(crate) fn forget(&mut self, physical_index_id: PhysicalIndexId) {
+        self.builds.remove(&physical_index_id.raw());
+    }
+}
+
 /// One edge a per-vertex range read yields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PostedEdge {
@@ -245,6 +335,20 @@ impl<M: Memory> PerVertexEdgePostings<M> {
         }
     }
 
+    /// Removes up to `budget` postings of index `physical_index_id`, from its first; `true` once
+    /// none is left.
+    pub(crate) fn purge(&mut self, physical_index_id: PhysicalIndexId, budget: u32) -> bool {
+        let sweep = self.lists.sweep(
+            (
+                Bound::Included(lowest_of(physical_index_id, 0)),
+                Bound::Included(highest_of(physical_index_id, u32::MAX)),
+            ),
+            budget,
+            |_| true,
+        );
+        sweep.resume_after().is_none()
+    }
+
     /// `owner`'s edges in index `physical_index_id`, by value in `order` (`NULL` last when
     /// ascending, first when descending), then by target and rank the same way.
     pub(crate) fn owner_edges(
@@ -253,20 +357,8 @@ impl<M: Memory> PerVertexEdgePostings<M> {
         owner: u32,
         order: KeyOrder,
     ) -> Box<dyn Iterator<Item = PostedEdge> + '_> {
-        let lowest = PerVertexEdgeKey {
-            physical_index_id,
-            owner,
-            value: PostedValue::Value(Vec::new()),
-            target: 0,
-            rank: 0,
-        };
-        let highest = PerVertexEdgeKey {
-            physical_index_id,
-            owner,
-            value: PostedValue::Null,
-            target: u32::MAX,
-            rank: u32::MAX,
-        };
+        let lowest = lowest_of(physical_index_id, owner);
+        let highest = highest_of(physical_index_id, owner);
         let posted = |key: PerVertexEdgeKey| PostedEdge {
             value: key.value,
             target: key.target,
@@ -317,19 +409,18 @@ mod tests {
         )
     }
 
-    impl ic_stable_structures::Storable for PerVertexEdgeKey {
-        const BOUND: ic_stable_structures::storable::Bound =
-            ic_stable_structures::storable::Bound::Unbounded;
+    impl Storable for PerVertexEdgeKey {
+        const BOUND: StorableBound = StorableBound::Unbounded;
 
-        fn to_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
-            std::borrow::Cow::Owned(self.encode())
+        fn to_bytes(&self) -> Cow<'_, [u8]> {
+            Cow::Owned(self.encode())
         }
 
         fn into_bytes(self) -> Vec<u8> {
             self.encode()
         }
 
-        fn from_bytes(bytes: std::borrow::Cow<'_, [u8]>) -> Self {
+        fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
             Self::decode(&bytes).expect("a key this test encoded")
         }
     }
