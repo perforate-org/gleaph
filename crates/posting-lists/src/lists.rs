@@ -86,7 +86,7 @@ pub trait Member: Copy + Ord + Debug + Sub<Output = Self> + SubAssign {
 
 macro_rules! varint {
     ($write:ident, $read:ident, $ty:ty) => {
-        fn $write(out: &mut Vec<u8>, mut value: $ty) {
+        pub(crate) fn $write(out: &mut Vec<u8>, mut value: $ty) {
             while value >= 0x80 {
                 out.push((value as u8) | 0x80);
                 value >>= 7;
@@ -94,7 +94,7 @@ macro_rules! varint {
             out.push(value as u8);
         }
 
-        fn $read(bytes: &[u8]) -> ($ty, usize) {
+        pub(crate) fn $read(bytes: &[u8]) -> ($ty, usize) {
             let mut value: $ty = 0;
             for (index, &byte) in bytes
                 .iter()
@@ -116,7 +116,7 @@ varint!(write_u128, read_u128, u128);
 
 /// An entry's first varint: its value without the tag, whether the tag marks a new list, and its
 /// length.
-fn read_tag(bytes: &[u8]) -> (u128, bool, usize) {
+pub(crate) fn read_tag(bytes: &[u8]) -> (u128, bool, usize) {
     // Nearly every tag fits one byte; wasm32 makes `u128` arithmetic dear.
     if let Some(&byte) = bytes.first()
         && byte < 0x80

@@ -39,6 +39,8 @@ mod lists;
 mod sweep;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod valued;
 
 pub use lists::{ListKey, ListRange, ListRangeBack, Member, PostingLists};
 pub use sweep::{OrderedKeySet, Sweep};
+pub use valued::Valued;
