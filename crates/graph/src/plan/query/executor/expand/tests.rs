@@ -61,6 +61,7 @@ fn federated_var_len_rejects_peer_expand_source() {
     let ctx = ExecuteCtx::new(&store, &parameters, None, GqlExecutionContext::default());
     // The entry takes the op it is executing; the fixture states that op rather than its twenty arguments.
     let op = PlanOp::Expand {
+        ordered_by: None,
         src: "a".into(),
         edge: "e".into(),
         dst: "b".into(),
@@ -401,6 +402,7 @@ fn union_label_expr_edge_inline_property_predicate_fuses_per_label() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -479,6 +481,7 @@ fn wildcard_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -589,6 +592,7 @@ fn not_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -954,6 +958,7 @@ fn directed_expand_projects_endpoint_and_edge_properties() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1024,6 +1029,7 @@ fn reverse_expand_resolves_edge_properties_through_alias() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "b".into(),
             edge: "e".into(),
             dst: "a".into(),
@@ -1082,6 +1088,7 @@ fn undirected_expand_from_noncanonical_endpoint_resolves_edge_properties_through
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1349,6 +1356,7 @@ fn expand_indexed_edge_equality_filters_candidates() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1441,6 +1449,7 @@ fn indexed_edge_equality_expand_return_inline_property() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1492,6 +1501,7 @@ fn expand_applies_dst_property_projection_for_property_return() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1557,6 +1567,7 @@ fn return_star_projects_vertex_and_edge_records() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -2077,6 +2088,7 @@ fn var_len_edge_inline_property_predicate_fuses_at_each_hop() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "c".into(),
@@ -2660,6 +2672,7 @@ fn expand_plan_edge_inline_property_predicate_filters_candidates() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),

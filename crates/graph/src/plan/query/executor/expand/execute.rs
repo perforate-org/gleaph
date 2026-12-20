@@ -31,7 +31,6 @@ pub(crate) async fn execute_expand(
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
     let ExpandCommon {
         src,
-        edge,
         dst,
         direction,
         label,
@@ -39,16 +38,12 @@ pub(crate) async fn execute_expand(
         indexed_edge_equality,
         edge_inline_property_predicate,
         edge_inline_vector_predicate,
-        edge_property_projection,
         dst_property_projection,
-        hop_aux_binding,
-        emit_edge_binding,
         ..
     } = expand_common(op);
     let execution = &ctx.execution;
     let store = ctx.store;
     let parameters = ctx.parameters;
-    let caller = ctx.caller();
     let label_id = match label {
         Some(label) => execution
             .resolved_edge_label_id(label)
@@ -60,11 +55,13 @@ pub(crate) async fn execute_expand(
         None => None,
     };
 
-    let evaluator = ctx.expr_evaluator(None);
-    let dst_only_prefilter = dst_filter_is_dst_vertex_only(dst_filter, dst.as_ref());
-    let edge_key = emit_edge_binding.then(|| edge.to_string());
-    let hop_aux_key = hop_aux_binding.map(AsRef::as_ref);
-    let dst_key = dst.to_string();
+    let emitter = ExpandEmitter::new(op, ctx, dst_filter);
+    let ExpandEmitter {
+        ref evaluator,
+        dst_only_prefilter,
+        ref dst_key,
+        ..
+    } = emitter;
     let prepared_vector_dst_only_predicate = prepare_vector_dst_only_expand_predicate(
         op,
         label_id,
@@ -91,7 +88,7 @@ pub(crate) async fn execute_expand(
                             dst_filter,
                             dst_only_prefilter,
                             dst_property_projection,
-                            evaluator: &evaluator,
+                            evaluator,
                         },
                         src_id,
                         direction,
@@ -123,81 +120,138 @@ pub(crate) async fn execute_expand(
                     label_expr,
                     &mut candidates,
                 )?;
-                for (edge_dst, edge_binding) in candidates.iter().cloned() {
-                    if let Some(expr) = label_expr
-                        && !edge_binding_matches_label_expr(execution, expr, &edge_binding)
-                    {
-                        continue;
-                    }
-                    if !row.admits_vertex(dst.as_ref(), edge_dst) {
-                        continue;
-                    }
-                    if let ExpandDst::Local(dst_id) = edge_dst {
-                        if dst_only_prefilter
-                            && !vertex_row_matches_dst_filters(
-                                store,
-                                parameters,
-                                dst,
-                                dst_id,
-                                dst_filter,
-                                caller,
-                                &ctx.execution,
-                            )?
-                        {
-                            continue;
-                        }
-                    } else if let ForeignDsts::HandOff(arrived) = &mut foreign {
-                        // The destination's filter and projection run where it lives.
-                        let expanded = build_expanded_row(
-                            None,
-                            super::RowBuildContext {
-                                store,
-                                execution,
-                                row: &row,
-                                edge_key: edge_key.as_deref(),
-                                hop_aux_key,
-                                dst_key: dst_key.as_str(),
-                                edge_property_projection,
-                                dst_property_projection: None,
-                            },
-                            edge_dst,
-                            edge_binding,
-                        )?;
-                        arrived.extend(expanded);
-                        continue;
-                    } else if !expand_accepts_remote_dst(
-                        dst_only_prefilter,
-                        dst_property_projection,
-                    ) {
-                        continue;
-                    }
-                    let expanded = build_expanded_row(
-                        None,
-                        super::RowBuildContext {
-                            store,
-                            execution,
-                            row: &row,
-                            edge_key: edge_key.as_deref(),
-                            hop_aux_key,
-                            dst_key: dst_key.as_str(),
-                            edge_property_projection,
-                            dst_property_projection,
-                        },
-                        edge_dst,
-                        edge_binding,
-                    )?;
-                    let Some(expanded) = expanded else {
-                        continue;
-                    };
-                    if !dst_only_prefilter && !row_matches_all(&evaluator, &expanded, dst_filter)? {
-                        continue;
-                    }
-                    out.push(expanded);
-                }
+                emitter.emit(&row, candidates.iter().cloned(), &mut foreign, &mut out)?;
             }
         }
     }
     Ok(out)
+}
+
+/// Turns one source row's expansion candidates into rows: the label, destination and filter
+/// checks and the row build that every simple expansion shares, however it found the edges.
+pub(crate) struct ExpandEmitter<'a> {
+    ctx: &'a ExecuteCtx<'a>,
+    dst: &'a leaph_gql_planner::plan::Str,
+    label_expr: Option<&'a leaph_gql::types::LabelExpr>,
+    dst_filter: &'a [Expr],
+    dst_only_prefilter: bool,
+    evaluator: crate::plan::query::executor::context::QueryExprEvaluator<'a>,
+    edge_key: Option<String>,
+    hop_aux_key: Option<&'a str>,
+    dst_key: String,
+    edge_property_projection: Option<&'a [leaph_gql_planner::plan::Str]>,
+    dst_property_projection: Option<&'a [leaph_gql_planner::plan::Str]>,
+}
+
+impl<'a> ExpandEmitter<'a> {
+    pub(crate) fn new(op: &'a PlanOp, ctx: &'a ExecuteCtx<'a>, dst_filter: &'a [Expr]) -> Self {
+        let ExpandCommon {
+            edge,
+            dst,
+            label_expr,
+            edge_property_projection,
+            dst_property_projection,
+            hop_aux_binding,
+            emit_edge_binding,
+            ..
+        } = expand_common(op);
+        Self {
+            ctx,
+            dst,
+            label_expr,
+            dst_filter,
+            dst_only_prefilter: dst_filter_is_dst_vertex_only(dst_filter, dst.as_ref()),
+            evaluator: ctx.expr_evaluator(None),
+            edge_key: emit_edge_binding.then(|| edge.to_string()),
+            hop_aux_key: hop_aux_binding.map(AsRef::as_ref),
+            dst_key: dst.to_string(),
+            edge_property_projection,
+            dst_property_projection,
+        }
+    }
+
+    /// Appends to `out` the rows `row` extends to through `candidates`, handing a row whose
+    /// destination lives on another shard to `foreign`.
+    pub(crate) fn emit(
+        &self,
+        row: &PlanRow,
+        candidates: impl IntoIterator<
+            Item = (
+                ExpandDst,
+                crate::plan::query::executor::bindings::EdgeBinding,
+            ),
+        >,
+        foreign: &mut ForeignDsts<'_>,
+        out: &mut Vec<PlanRow>,
+    ) -> Result<(), PlanQueryError> {
+        let store = self.ctx.store;
+        let execution = &self.ctx.execution;
+        let context = |dst_property_projection| super::RowBuildContext {
+            store,
+            execution,
+            row,
+            edge_key: self.edge_key.as_deref(),
+            hop_aux_key: self.hop_aux_key,
+            dst_key: self.dst_key.as_str(),
+            edge_property_projection: self.edge_property_projection,
+            dst_property_projection,
+        };
+        for (edge_dst, edge_binding) in candidates {
+            if let Some(expr) = self.label_expr
+                && !edge_binding_matches_label_expr(execution, expr, &edge_binding)
+            {
+                continue;
+            }
+            if !row.admits_vertex(self.dst.as_ref(), edge_dst) {
+                continue;
+            }
+            if let ExpandDst::Local(dst_id) = edge_dst {
+                if self.dst_only_prefilter
+                    && !vertex_row_matches_dst_filters(
+                        store,
+                        self.ctx.parameters,
+                        self.dst,
+                        dst_id,
+                        self.dst_filter,
+                        self.ctx.caller(),
+                        execution,
+                    )?
+                {
+                    continue;
+                }
+            } else if let ForeignDsts::HandOff(arrived) = foreign {
+                // The destination's filter and projection run where it lives.
+                arrived.extend(build_expanded_row(
+                    None,
+                    context(None),
+                    edge_dst,
+                    edge_binding,
+                )?);
+                continue;
+            } else if !expand_accepts_remote_dst(
+                self.dst_only_prefilter,
+                self.dst_property_projection,
+            ) {
+                continue;
+            }
+            let Some(expanded) = build_expanded_row(
+                None,
+                context(self.dst_property_projection),
+                edge_dst,
+                edge_binding,
+            )?
+            else {
+                continue;
+            };
+            if !self.dst_only_prefilter
+                && !row_matches_all(&self.evaluator, &expanded, self.dst_filter)?
+            {
+                continue;
+            }
+            out.push(expanded);
+        }
+        Ok(())
+    }
 }
 
 /// The one plan-op shape that admits a fused destination-only vector predicate, prepared for this execution.

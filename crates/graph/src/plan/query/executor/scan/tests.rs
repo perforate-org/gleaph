@@ -3568,6 +3568,7 @@ fn indexed_expand_limit_offset_skips_only_matching_edges() {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),

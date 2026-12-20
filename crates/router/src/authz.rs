@@ -3160,6 +3160,7 @@ mod tests {
         label_expr: Option<LabelExpr>,
     ) -> PlanOp {
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "__e".into(),
             dst: "b".into(),
@@ -3811,6 +3812,7 @@ mod tests {
             unreachable!("expand builds an Expand");
         };
         PlanOp::Expand {
+            ordered_by: None,
             src,
             edge,
             dst,
@@ -4325,6 +4327,7 @@ mod tests {
         let delete_edge = extract_ops(vec![
             scan("a", Some("Person"), &[]),
             PlanOp::Expand {
+                ordered_by: None,
                 src: "a".into(),
                 edge: "k".into(),
                 dst: "b".into(),

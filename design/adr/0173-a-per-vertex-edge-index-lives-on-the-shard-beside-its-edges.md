@@ -41,3 +41,7 @@ index in its own order.
   reports its build finished. What writes post for an edge the build has not reached yet is
   already right, so posting each edge's current state again converges to an exact index. A shard attached after `CREATE INDEX` never builds
   it and keeps expanding edges. `DROP INDEX` turns the same job into removing the postings.
+- A read takes each source's `NULL` postings whole and stops in its valued postings once
+  `OFFSET + LIMIT` rows pass the operators before the `TopK`, which still sorts. A value with no
+  index key (NaN, an oversized string) is posted as `NULL`, so it is read every time and the
+  `TopK` places it; an owner with many edges without the property reads them all.

@@ -13,6 +13,7 @@ mod large;
 mod node_scan;
 mod order_by_delivery;
 mod ordered_batch;
+mod per_vertex_top;
 mod plan_batch;
 mod plan_bundle_cache;
 mod stable_layout;
@@ -682,6 +683,7 @@ fn expand_plan_for_label(
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -987,6 +989,7 @@ fn expand_inline_property_predicate_eq_plan(match_weight: u16) -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1096,6 +1099,7 @@ fn expand_inline_property_predicate_eq_plan_incoming(match_weight: u16) -> Physi
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "a".into(),
@@ -1262,6 +1266,7 @@ fn expand_deep_row_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e1".into(),
             dst: "mid".into(),
@@ -1282,6 +1287,7 @@ fn expand_deep_row_plan() -> PhysicalPlan {
             emit_path_binding: false,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "mid".into(),
             edge: "e2".into(),
             dst: "h".into(),
@@ -1302,6 +1308,7 @@ fn expand_deep_row_plan() -> PhysicalPlan {
             emit_path_binding: false,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1481,6 +1488,7 @@ fn expand_hash_join_then_expand_plan() -> PhysicalPlan {
                     property_projection: None,
                 },
                 PlanOp::Expand {
+                    ordered_by: None,
                     src: "p".into(),
                     edge: "e0".into(),
                     dst: "h".into(),
@@ -1508,6 +1516,7 @@ fn expand_hash_join_then_expand_plan() -> PhysicalPlan {
                     property_projection: None,
                 },
                 PlanOp::Expand {
+                    ordered_by: None,
                     src: "h".into(),
                     edge: "e".into(),
                     dst: "b".into(),
@@ -1674,6 +1683,7 @@ fn expand_vector_plan(
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -2892,6 +2902,7 @@ fn inline_projection_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -2932,6 +2943,7 @@ fn inline_filter_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -3198,6 +3210,7 @@ fn inline_struct_projection_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -3241,6 +3254,7 @@ fn inline_struct_filter_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::Expand {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
