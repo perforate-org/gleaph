@@ -44,11 +44,11 @@ pub(crate) type StableIndexOwnershipConfigCell = Cell<IndexOwnershipConfig, Memo
 pub(crate) type StableIndexShardCanisterByShardMap = BTreeMap<ShardId, Principal, Memory>;
 pub(crate) type StableIndexShardByCanisterMap = BTreeMap<Principal, ShardId, Memory>;
 pub(crate) type StableIndexVertexPostingSet =
-    super::posting_lists::PostingLists<PostingKey, Memory>;
+    gleaph_posting_lists::PostingLists<PostingKey, Memory>;
 pub(crate) type StableIndexVertexLabelPostingSet =
-    super::posting_lists::PostingLists<LabelPostingKey, Memory>;
+    gleaph_posting_lists::PostingLists<LabelPostingKey, Memory>;
 pub(crate) type StableIndexEdgePostingSet =
-    super::posting_lists::PostingLists<EdgePostingKey, Memory>;
+    gleaph_posting_lists::PostingLists<EdgePostingKey, Memory>;
 pub(crate) type StableIndexBuildStateMap = BTreeMap<PhysicalIndexId, IndexBuildState, Memory>;
 pub(crate) type StableIndexBuildTouchedSet = BTreeSet<IndexBuildTouchedKey, Memory>;
 
@@ -212,19 +212,19 @@ pub(crate) fn init_index_ownership_config() -> StableIndexOwnershipConfigCell {
 }
 
 pub(crate) fn init_index_vertex_postings() -> StableIndexVertexPostingSet {
-    super::posting_lists::PostingLists::init(
+    gleaph_posting_lists::PostingLists::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_POSTINGS)),
     )
 }
 
 pub(crate) fn init_index_vertex_label_postings() -> StableIndexVertexLabelPostingSet {
-    super::posting_lists::PostingLists::init(
+    gleaph_posting_lists::PostingLists::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_LABEL_POSTINGS)),
     )
 }
 
 pub(crate) fn init_index_edge_postings() -> StableIndexEdgePostingSet {
-    super::posting_lists::PostingLists::init(
+    gleaph_posting_lists::PostingLists::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_EDGE_POSTINGS)),
     )
 }

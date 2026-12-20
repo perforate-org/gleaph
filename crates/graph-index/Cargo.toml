@@ -18,6 +18,7 @@ canbench = ["dep:canbench-rs", "dep:leaph-gql"]
 candid.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-message-sizing.workspace = true
+gleaph-posting-lists.workspace = true
 leaph-gql = { workspace = true, optional = true }
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
@@ -31,6 +32,7 @@ serde.workspace = true
 canbench-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+gleaph-posting-lists = { workspace = true, features = ["testing"] }
 futures.workspace = true
 leaph-gql.workspace = true
 gleaph-gql-ic.workspace = true

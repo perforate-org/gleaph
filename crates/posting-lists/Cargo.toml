@@ -1,0 +1,20 @@
+[package]
+name = "gleaph-posting-lists"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Sorted postings packed into chunks of a stable B-tree. The crate owns the chunk layout and the
+# set operations over it; what a posting means (its key fields, which part names its list) belongs
+# to the `ListKey` implementations of the crates that store postings.
+[features]
+default = []
+# The model-test drivers, for crates that test their own `ListKey` implementations.
+testing = []
+
+[dependencies]
+gleaph-graph-kernel.workspace = true
+ic-stable-structures.workspace = true
+
+[lints]
+workspace = true

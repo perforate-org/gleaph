@@ -895,11 +895,11 @@ fn bench_lookup_range_intersection_page_full_range_one_sieve() -> canbench_rs::B
 fn bench_lookup_range_intersection_page_full_range_four_sieves() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(4);
     let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
-    let equal_specs = (0..4)
+    let equal_specs = (0..4u32)
         .map(|i| {
             IndexEqualSpec::vertex(
                 BENCH_PHYSICAL_INDEX_ID,
-                RANGE_INTERSECTION_EQ_PROPERTY + i as u32,
+                RANGE_INTERSECTION_EQ_PROPERTY + i,
                 eq_value.clone(),
             )
         })
@@ -938,11 +938,11 @@ fn bench_lookup_range_intersection_page_full_range_four_sieves() -> canbench_rs:
 fn bench_lookup_range_intersection_page_full_range_eight_sieves() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(8);
     let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
-    let equal_specs = (0..8)
+    let equal_specs = (0..8u32)
         .map(|i| {
             IndexEqualSpec::vertex(
                 BENCH_PHYSICAL_INDEX_ID,
-                RANGE_INTERSECTION_EQ_PROPERTY + i as u32,
+                RANGE_INTERSECTION_EQ_PROPERTY + i,
                 eq_value.clone(),
             )
         })
@@ -1032,11 +1032,11 @@ fn bench_lookup_range_intersection_page_scattered_survivor_four_sieves() -> canb
 {
     let (store, _owner, eq_value) = setup_range_intersection_scattered_store(4);
     let (low, high) = numeric_range_bounds(-1, leaph_gql::ast::CmpOp::Ge);
-    let equal_specs = (0..4)
+    let equal_specs = (0..4u32)
         .map(|i| {
             IndexEqualSpec::vertex(
                 BENCH_PHYSICAL_INDEX_ID,
-                RANGE_INTERSECTION_SCATTERED_EQ_PROPERTY + i as u32,
+                RANGE_INTERSECTION_SCATTERED_EQ_PROPERTY + i,
                 eq_value.clone(),
             )
         })

@@ -4004,7 +4004,7 @@ fn posting_remove_of_oversized_value_is_a_no_op() {
     store
         .test_posting_remove(shard, ShardId::new(0), 5, oversized, 7)
         .expect("removing an oversized value is a no-op");
-    assert!(INDEX_VERTEX_POSTINGS.with_borrow(|postings| postings.len() == 0));
+    assert!(INDEX_VERTEX_POSTINGS.with_borrow(gleaph_posting_lists::PostingLists::is_empty));
 }
 
 /// The edge counterpart of `posting_remove_of_oversized_value_is_a_no_op`.
@@ -4030,7 +4030,7 @@ fn edge_posting_remove_of_oversized_value_is_a_no_op() {
     store
         .test_edge_posting_remove(shard, key)
         .expect("removing an oversized value is a no-op");
-    assert!(INDEX_EDGE_POSTINGS.with_borrow(|postings| postings.len() == 0));
+    assert!(INDEX_EDGE_POSTINGS.with_borrow(gleaph_posting_lists::PostingLists::is_empty));
 }
 
 #[test]
