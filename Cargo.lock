@@ -3858,6 +3858,7 @@ dependencies = [
  "gleaph-gql-ic",
  "gleaph-graph-kernel",
  "gleaph-message-sizing",
+ "gleaph-posting-lists",
  "ic-cdk",
  "ic-cdk-macros",
  "ic-stable-memory-backend",
@@ -4003,6 +4004,14 @@ dependencies = [
  "url",
  "xxhash-rust",
  "zstd",
+]
+
+[[package]]
+name = "gleaph-posting-lists"
+version = "0.1.0"
+dependencies = [
+ "gleaph-graph-kernel",
+ "ic-stable-structures",
 ]
 
 [[package]]

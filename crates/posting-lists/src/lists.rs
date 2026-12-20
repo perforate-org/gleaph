@@ -1,34 +1,7 @@
-//! Postings stored as runs of consecutive postings, packed by list.
-//!
-//! A posting key per posting in a stable B-tree costs a node slot each: about 200 bytes of stable
-//! memory for a 30-byte key, since nodes are fixed 1 KiB pages left about half full. Here up to
-//! [`CHUNK_POSTINGS`] consecutive postings share one key of a stable B-tree, a *chunk*: its last
-//! posting's key bytes followed by the postings before it walking back. A posting of the same
-//! list (a vertex posting's `(physical index, property, value)`, an edge posting's with its label
-//! too, a label posting's label) as the one after it is its member's gap, a member being what
-//! follows the list in the key: a vertex or label posting's `shard << 32 | vertex`, an edge
-//! posting's `shard << 64 | owner << 32 | slot`. One of another list is its key, front-coded
-//! against the key after it. So a dense list costs a byte or two a posting, and a value held once,
-//! as an index on a unique property holds every value, costs its key's differing tail rather than
-//! a B-tree entry.
-//!
-//! The chunk lives in the key, not in a value, so the tree reads no value per entry and a lone
-//! posting costs what its plain key did. A chunk orders and compares by its last posting alone: the
-//! chunk that holds a posting is the first one ending at or after it, one forward step like the
-//! plain set's, and chunks are disjoint and ordered, so walking them yields every posting in key
-//! order. The set offers the `BTreeSet` operations its callers use with the same results.
-//!
-//! Only lone postings, a list's only posting, share a chunk with other lists: a list of two or
-//! more keeps chunks of its own, so reading or growing it never walks or rewrites another list's
-//! postings. A chunk of lone postings stays within `MIXED_BYTES`, since finding one walks it.
+//! The postings themselves: chunks, their runs, and the set over them.
 
-use super::Sweep;
-use crate::edge_key::EdgePostingKey;
-use crate::key::PostingKey;
-use crate::label_key::LabelPostingKey;
-use gleaph_graph_kernel::bytes::{bytes_cmp, bytes_eq, shared_prefix};
-use gleaph_graph_kernel::federation::ShardId;
-use gleaph_graph_kernel::index::PhysicalIndexId;
+use crate::sweep::{Reach, Sweep};
+use gleaph_graph_kernel::bytes::{bytes_eq, shared_prefix};
 use ic_stable_structures::storable::Bound as StorableBound;
 use ic_stable_structures::{BTreeMap, Memory, Storable};
 use std::borrow::Cow;
@@ -38,7 +11,7 @@ use std::marker::PhantomData;
 use std::ops::{Bound, RangeBounds, Sub, SubAssign};
 
 /// Postings a chunk holds at most.
-const CHUNK_POSTINGS: usize = 128;
+pub(crate) const CHUNK_POSTINGS: usize = 128;
 
 /// Bytes of a chunk's entries, after its last posting's key, that a chunk of more than one posting
 /// stays within: a run of unique values' keys, front-coded against each other, stays a few
@@ -55,14 +28,19 @@ const SWEEP_BATCH: usize = if cfg!(test) { 4 } else { 256 };
 
 /// A posting key that splits into the list it belongs to and its member within that list, the
 /// member ordering as the key does within the list.
-pub(crate) trait ListKey: Clone + Ord + Debug {
+pub trait ListKey: Clone + Ord + Debug {
+    /// What follows the list in a key: the part whose gaps pack within a list.
     type Member: Member;
 
+    /// The key's bytes, as a chunk stores them.
     fn encode(&self) -> Vec<u8>;
+    /// The key `bytes` encode, if they are one.
     fn decode(bytes: &[u8]) -> Option<Self>;
+    /// The key's member within its list.
     fn member(&self) -> Self::Member;
     /// Makes this the key of `member` in its list.
     fn set_member(&mut self, member: Self::Member);
+    /// Whether `other` belongs to the same list.
     fn same_list(&self, other: &Self) -> bool;
 
     /// Bytes of the encoded key at the front of `bytes`.
@@ -79,70 +57,16 @@ pub(crate) trait ListKey: Clone + Ord + Debug {
     fn decode_owned(bytes: Vec<u8>) -> Self;
 }
 
-#[inline(always)]
-fn le(bytes: &[u8]) -> u64 {
-    let mut word = [0; 8];
-    word[..bytes.len()].copy_from_slice(bytes);
-    u64::from_le_bytes(word)
-}
-
-/// The byte layout both value-bearing keys share: a magic byte, the physical index id (`u64`), the
-/// property id and the value length (`u32`), the value, then fixed little-endian fields.
-mod valued {
-    use super::le;
-    use std::cmp::Ordering;
-
-    pub(super) const HEAD: usize = 17;
-
-    #[inline(always)]
-    pub(super) fn value_end(bytes: &[u8]) -> usize {
-        HEAD + u32::from_le_bytes(bytes[13..17].try_into().expect("posting key: value length"))
-            as usize
-    }
-
-    /// `fields` are the widths of the fixed fields after the value, in key order.
-    #[inline(always)]
-    pub(super) fn cmp(a: &[u8], b: &[u8], fields: &[usize]) -> Ordering {
-        let (a_end, b_end) = (value_end(a), value_end(b));
-        le(&a[1..9])
-            .cmp(&le(&b[1..9]))
-            .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
-            .then_with(|| super::bytes_cmp(&a[HEAD..a_end], &b[HEAD..b_end]))
-            .then_with(|| {
-                let (mut a_at, mut b_at) = (a_end, b_end);
-                for &width in fields {
-                    let order = le(&a[a_at..a_at + width]).cmp(&le(&b[b_at..b_at + width]));
-                    if order.is_ne() {
-                        return order;
-                    }
-                    a_at += width;
-                    b_at += width;
-                }
-                Ordering::Equal
-            })
-    }
-
-    /// The head and the fields after the value, copied out, and the value in `bytes`' buffer.
-    pub(super) fn take_value<const FIELDS: usize>(
-        mut bytes: Vec<u8>,
-    ) -> ([u8; HEAD], Vec<u8>, [u8; FIELDS]) {
-        let end = value_end(&bytes);
-        let mut head = [0; HEAD];
-        head.copy_from_slice(&bytes[..HEAD]);
-        let mut fields = [0; FIELDS];
-        fields.copy_from_slice(&bytes[end..end + FIELDS]);
-        bytes.truncate(end);
-        bytes.drain(..HEAD);
-        (head, bytes, fields)
-    }
-}
-
 /// A list member: an unsigned integer whose gaps pack as varints. A chunk entry's first varint
 /// carries a tag in its low bit, `0` for a gap in the same list, so a gap's first varint is
-/// shifted left one bit; [`read_tag`] reads that varint and the tag.
-pub(crate) trait Member: Copy + Ord + Debug + Sub<Output = Self> + SubAssign {
+/// shifted left one bit; the chunk reads that varint and the tag first.
+pub trait Member: Copy + Ord + Debug + Sub<Output = Self> + SubAssign {
     /// Reads an entry: `Ok` with a gap and the bytes it took, or `Err` with the shared prefix
     /// length of a new list's key and the bytes its tag took.
+    ///
+    /// # Errors
+    ///
+    /// `Err` is not a failure: it is the entry that starts another list.
     #[inline(always)]
     fn read_entry(bytes: &[u8]) -> Result<(Self, usize), (usize, usize)> {
         let (first, new_list, used) = read_tag(bytes);
@@ -153,6 +77,7 @@ pub(crate) trait Member: Copy + Ord + Debug + Sub<Output = Self> + SubAssign {
         Ok((gap, used + rest))
     }
 
+    /// Appends this gap, its first varint shifted left one bit for the tag.
     fn write_gap(self, out: &mut Vec<u8>);
     /// The gap whose first varint, untagged, is `first`, its other varints in `rest`; and the
     /// bytes of `rest` it took.
@@ -257,213 +182,6 @@ impl Member for u128 {
         (((first << 32) as i128 + i128::from(low)) as u128, used)
     }
 }
-
-impl ListKey for PostingKey {
-    type Member = u64;
-
-    fn encode(&self) -> Vec<u8> {
-        PostingKey::encode(self)
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        PostingKey::decode(bytes)
-    }
-
-    fn member(&self) -> u64 {
-        (u64::from(self.shard_id.raw()) << 32) | u64::from(self.vertex_id)
-    }
-
-    fn set_member(&mut self, member: u64) {
-        self.shard_id = ShardId::new((member >> 32) as u32);
-        self.vertex_id = member as u32;
-    }
-
-    fn same_list(&self, other: &Self) -> bool {
-        self.physical_index_id == other.physical_index_id
-            && self.property_id == other.property_id
-            && bytes_eq(&self.value, &other.value)
-    }
-
-    #[inline(always)]
-    fn tail_len(bytes: &[u8]) -> usize {
-        valued::value_end(bytes) + 8
-    }
-
-    #[inline(always)]
-    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
-        valued::cmp(a, b, &[4, 4])
-    }
-
-    #[inline(always)]
-    fn list_len(key: &[u8]) -> usize {
-        key.len() - 8
-    }
-
-    #[inline(always)]
-    fn member_encoded(key: &[u8]) -> u64 {
-        let fields = &key[key.len() - 8..];
-        (le(&fields[..4]) << 32) | le(&fields[4..8])
-    }
-
-    fn set_member_encoded(key: &mut [u8], member: u64) {
-        let at = key.len() - 8;
-        key[at..at + 4].copy_from_slice(&((member >> 32) as u32).to_le_bytes());
-        key[at + 4..].copy_from_slice(&(member as u32).to_le_bytes());
-    }
-
-    fn decode_owned(bytes: Vec<u8>) -> Self {
-        let (head, value, fields) = valued::take_value::<8>(bytes);
-        Self {
-            physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
-                .expect("posting key: physical index id"),
-            property_id: le(&head[9..13]) as u32,
-            value,
-            shard_id: ShardId::new(le(&fields[..4]) as u32),
-            vertex_id: le(&fields[4..8]) as u32,
-        }
-    }
-}
-
-impl ListKey for EdgePostingKey {
-    type Member = u128;
-
-    fn encode(&self) -> Vec<u8> {
-        EdgePostingKey::encode(self)
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        EdgePostingKey::decode(bytes)
-    }
-
-    fn member(&self) -> u128 {
-        (u128::from(self.shard_id.raw()) << 96)
-            | (u128::from(self.owner_vertex_id) << 64)
-            | (u128::from(self.target) << 32)
-            | u128::from(self.slot_index)
-    }
-
-    fn set_member(&mut self, member: u128) {
-        self.shard_id = ShardId::new((member >> 96) as u32);
-        self.owner_vertex_id = (member >> 64) as u32;
-        self.target = (member >> 32) as u32;
-        self.slot_index = member as u32;
-    }
-
-    fn same_list(&self, other: &Self) -> bool {
-        self.physical_index_id == other.physical_index_id
-            && self.property_id == other.property_id
-            && bytes_eq(&self.value, &other.value)
-            && self.label_id == other.label_id
-    }
-
-    #[inline(always)]
-    fn tail_len(bytes: &[u8]) -> usize {
-        valued::value_end(bytes) + 18
-    }
-
-    #[inline(always)]
-    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
-        valued::cmp(a, b, &[2, 4, 4, 4, 4])
-    }
-
-    /// Through the label, which names the list as the value does.
-    #[inline(always)]
-    fn list_len(key: &[u8]) -> usize {
-        key.len() - 16
-    }
-
-    #[inline(always)]
-    fn member_encoded(key: &[u8]) -> u128 {
-        let fields = &key[key.len() - 16..];
-        (u128::from(le(&fields[..4])) << 96)
-            | (u128::from(le(&fields[4..8])) << 64)
-            | (u128::from(le(&fields[8..12])) << 32)
-            | u128::from(le(&fields[12..16]))
-    }
-
-    fn set_member_encoded(key: &mut [u8], member: u128) {
-        let at = key.len() - 16;
-        key[at..at + 4].copy_from_slice(&((member >> 96) as u32).to_le_bytes());
-        key[at + 4..at + 8].copy_from_slice(&((member >> 64) as u32).to_le_bytes());
-        key[at + 8..at + 12].copy_from_slice(&((member >> 32) as u32).to_le_bytes());
-        key[at + 12..].copy_from_slice(&(member as u32).to_le_bytes());
-    }
-
-    fn decode_owned(bytes: Vec<u8>) -> Self {
-        let (head, value, fields) = valued::take_value::<18>(bytes);
-        Self {
-            physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
-                .expect("edge posting key: physical index id"),
-            property_id: le(&head[9..13]) as u32,
-            value,
-            label_id: le(&fields[..2]) as u16,
-            shard_id: ShardId::new(le(&fields[2..6]) as u32),
-            owner_vertex_id: le(&fields[6..10]) as u32,
-            target: le(&fields[10..14]) as u32,
-            slot_index: le(&fields[14..18]) as u32,
-        }
-    }
-}
-
-/// A label posting lists under its label: a magic byte, then the label, shard and vertex ids
-/// (`u32` each).
-impl ListKey for LabelPostingKey {
-    type Member = u64;
-
-    fn encode(&self) -> Vec<u8> {
-        LabelPostingKey::encode(self)
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        LabelPostingKey::decode(bytes)
-    }
-
-    fn member(&self) -> u64 {
-        (u64::from(self.shard_id.raw()) << 32) | u64::from(self.vertex_id)
-    }
-
-    fn set_member(&mut self, member: u64) {
-        self.shard_id = ShardId::new((member >> 32) as u32);
-        self.vertex_id = member as u32;
-    }
-
-    fn same_list(&self, other: &Self) -> bool {
-        self.vertex_label_id == other.vertex_label_id
-    }
-
-    #[inline(always)]
-    fn tail_len(_bytes: &[u8]) -> usize {
-        13
-    }
-
-    #[inline(always)]
-    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
-        le(&a[1..5])
-            .cmp(&le(&b[1..5]))
-            .then_with(|| le(&a[5..9]).cmp(&le(&b[5..9])))
-            .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
-    }
-
-    #[inline(always)]
-    fn list_len(_key: &[u8]) -> usize {
-        5
-    }
-
-    #[inline(always)]
-    fn member_encoded(key: &[u8]) -> u64 {
-        (le(&key[5..9]) << 32) | le(&key[9..13])
-    }
-
-    fn set_member_encoded(key: &mut [u8], member: u64) {
-        key[5..9].copy_from_slice(&((member >> 32) as u32).to_le_bytes());
-        key[9..13].copy_from_slice(&(member as u32).to_le_bytes());
-    }
-
-    fn decode_owned(bytes: Vec<u8>) -> Self {
-        LabelPostingKey::decode(&bytes).expect("label posting key decode")
-    }
-}
-
 /// One chunk, as the bytes it is stored as: its last posting's encoded key, the count of postings
 /// before it (a varint), then those postings walking back from the last. A B-tree search decodes
 /// every key it compares and saves every key of a node it changes, so a chunk is kept as those
@@ -524,10 +242,10 @@ impl<K: ListKey> Storable for Chunk<K> {
 /// The postings of one list within a chunk: any of its keys, encoded too, and its members
 /// ascending.
 #[derive(Clone, Debug)]
-struct Run<K: ListKey> {
-    key: K,
+pub(crate) struct Run<K: ListKey> {
+    pub(crate) key: K,
     bytes: Vec<u8>,
-    members: Vec<K::Member>,
+    pub(crate) members: Vec<K::Member>,
 }
 
 impl<K: ListKey> Run<K> {
@@ -593,7 +311,7 @@ impl<K: ListKey> Chunk<K> {
     }
 
     /// The chunk a lookup for `key` compares against.
-    fn probe(key: &K) -> Self {
+    pub(crate) fn probe(key: &K) -> Self {
         Self::from_vec(key.encode())
     }
 
@@ -607,13 +325,13 @@ impl<K: ListKey> Chunk<K> {
         self
     }
 
-    #[cfg(test)]
-    fn tail(&self) -> K {
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn tail(&self) -> K {
         K::decode(self.tail_bytes()).expect("posting chunk: tail decode")
     }
 
     /// The last posting, decoded from this chunk's own buffer.
-    fn into_tail(self) -> K {
+    pub(crate) fn into_tail(self) -> K {
         K::decode_owned(self.bytes)
     }
 
@@ -627,12 +345,12 @@ impl<K: ListKey> Chunk<K> {
     }
 
     /// Bytes after the last posting's key: what [`CHUNK_BYTES`] bounds.
-    fn entry_bytes(&self) -> usize {
+    pub(crate) fn entry_bytes(&self) -> usize {
         self.bytes.len() - self.tail_len
     }
 
     /// Postings before the last.
-    fn before_count(&self) -> usize {
+    pub(crate) fn before_count(&self) -> usize {
         self.count_and_entries().0
     }
 
@@ -644,7 +362,7 @@ impl<K: ListKey> Chunk<K> {
     }
 
     /// The bytes of entries the chunk stays within.
-    fn byte_cap(&self) -> usize {
+    pub(crate) fn byte_cap(&self) -> usize {
         if self.is_mixed() {
             MIXED_BYTES
         } else {
@@ -696,7 +414,7 @@ impl<K: ListKey> Chunk<K> {
     }
 
     /// The chunk's postings as runs of their lists, ascending.
-    fn runs(&self) -> Vec<Run<K>> {
+    pub(crate) fn runs(&self) -> Vec<Run<K>> {
         self.runs_within(&Bound::Unbounded, &Bound::Unbounded).0
     }
 
@@ -939,7 +657,7 @@ fn halves<K: ListKey>(runs: Vec<Run<K>>, cap: usize, out: &mut Vec<Chunk<K>>) {
 }
 
 /// The posting of `member` in `like`'s list.
-fn posting<K: ListKey>(like: &K, member: K::Member) -> K {
+pub(crate) fn posting<K: ListKey>(like: &K, member: K::Member) -> K {
     let mut key = like.clone();
     key.set_member(member);
     key
@@ -971,7 +689,7 @@ fn run_span<K: ListKey>(run: &Run<K>, lower: &Bound<K>, upper: &Bound<K>) -> (us
             })
         }
         Bound::Included(bound) | Bound::Excluded(bound) if run.key < *bound => members.len(),
-        _ => 0,
+        Bound::Included(_) | Bound::Excluded(_) | Bound::Unbounded => 0,
     };
     let (end, past_upper) = match upper {
         Bound::Included(bound) | Bound::Excluded(bound) if run.key.same_list(bound) => {
@@ -986,21 +704,22 @@ fn run_span<K: ListKey>(run: &Run<K>, lower: &Bound<K>, upper: &Bound<K>) -> (us
             (end, end < members.len())
         }
         Bound::Included(bound) | Bound::Excluded(bound) if run.key > *bound => (0, true),
-        _ => (members.len(), false),
+        Bound::Included(_) | Bound::Excluded(_) | Bound::Unbounded => (members.len(), false),
     };
     (start.min(end), end, past_upper)
 }
 
 /// A posting set over chunks of consecutive postings.
-pub(crate) struct PostingLists<K: ListKey, M: Memory> {
-    chunks: BTreeMap<Chunk<K>, (), M>,
+pub struct PostingLists<K: ListKey, M: Memory> {
+    pub(crate) chunks: BTreeMap<Chunk<K>, (), M>,
     /// The last chunk, ending every posting, as the last insert left it while nothing else has
     /// changed the tree: a later posting appends to it with no search.
     open: Option<Chunk<K>>,
 }
 
 impl<K: ListKey, M: Memory> PostingLists<K, M> {
-    pub(crate) fn init(memory: M) -> Self {
+    /// The set stored in `memory`, empty if `memory` is.
+    pub fn init(memory: M) -> Self {
         Self {
             chunks: BTreeMap::init(memory),
             open: None,
@@ -1033,18 +752,18 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     }
 
     /// Adds `key`; `false` when it was already present.
-    pub(crate) fn insert(&mut self, key: K) -> bool {
+    pub fn insert(&mut self, key: K) -> bool {
         let probe = Chunk::probe(&key);
         if let Some(open) = self.open.take()
             && probe > open
         {
             // `key` follows every posting, the last chunk being `open`.
-            return self.insert_after(open, None, key, probe);
+            return self.insert_after(&open, None, key, probe);
         }
         let next = self.chunk_of(&probe);
         if let Some(next) = &next {
             if next.is_list_of(&probe.bytes) {
-                return self.insert_into(next.clone(), key);
+                return self.insert_into(next, key);
             }
             // Present as a lone posting: no other chunk to look at.
             if next.holds(&probe.bytes) {
@@ -1060,13 +779,13 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
             (Some(previous), next)
                 if same_list_encoded::<K>(previous.tail_bytes(), &probe.bytes) =>
             {
-                self.insert_after(previous, next, key, probe)
+                self.insert_after(&previous, next.as_ref(), key, probe)
             }
             // `key`'s list is absent or a lone posting in `next`.
             (_, Some(next)) if next.is_mixed() || next.before_count() == 0 => {
-                self.insert_into(next, key)
+                self.insert_into(&next, key)
             }
-            (Some(previous), next) => self.insert_after(previous, next, key, probe),
+            (Some(previous), next) => self.insert_after(&previous, next.as_ref(), key, probe),
             (None, _) => {
                 self.chunks.insert(probe, ());
                 true
@@ -1075,7 +794,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     }
 
     /// Inserts `key` into `chunk` wherever it falls among its postings.
-    fn insert_into(&mut self, chunk: Chunk<K>, key: K) -> bool {
+    fn insert_into(&mut self, chunk: &Chunk<K>, key: K) -> bool {
         if chunk.holds(&key.encode()) {
             return false;
         }
@@ -1083,7 +802,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
         if !insert_into_runs(&mut runs, key) {
             return false;
         }
-        self.rewrite(&chunk, runs);
+        self.rewrite(chunk, runs);
         true
     }
 
@@ -1092,8 +811,8 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     /// of more than one posting apart and the limits hold, else as a chunk of its own.
     fn insert_after(
         &mut self,
-        previous: Chunk<K>,
-        next: Option<Chunk<K>>,
+        previous: &Chunk<K>,
+        next: Option<&Chunk<K>>,
         key: K,
         probe: Chunk<K>,
     ) -> bool {
@@ -1114,7 +833,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
             .filter(|appended| appended.entry_bytes() <= appended.byte_cap());
         let ended = match appended {
             Some(appended) => {
-                self.chunks.remove(&previous);
+                self.chunks.remove(previous);
                 appended
             }
             None => probe,
@@ -1125,7 +844,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     }
 
     /// Removes `key`; `false` when it was absent.
-    pub(crate) fn remove(&mut self, key: &K) -> bool {
+    pub fn remove(&mut self, key: &K) -> bool {
         let Some(chunk) = self.chunk_of(&Chunk::probe(key)) else {
             return false;
         };
@@ -1147,19 +866,14 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     /// Examines up to `budget` postings of `range` in order and removes those `matches` accepts,
     /// a chunk at a time: a chunk whose postings all go is removed in one step, one losing some
     /// is rewritten once.
-    pub(crate) fn sweep(
+    pub(crate) fn sweep_chunks(
         &mut self,
         (lower, upper): (Bound<K>, Bound<K>),
         budget: u32,
         matches: impl Fn(&K) -> bool,
     ) -> Sweep<K> {
         self.open = None;
-        let mut sweep = Sweep {
-            examined: 0,
-            removed: 0,
-            last: None,
-            exhausted: true,
-        };
+        let mut sweep = Sweep::begin();
         let mut lower = lower;
         let mut changed: Vec<(Chunk<K>, Vec<Run<K>>)> = Vec::new();
         loop {
@@ -1224,7 +938,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
                     changed.push((chunk, kept));
                 }
                 if budget_hit {
-                    sweep.exhausted = false;
+                    sweep.reach = Reach::Stopped;
                     break 'chunks;
                 }
                 if stop_after {
@@ -1248,28 +962,36 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
         sweep
     }
 
-    pub(crate) fn contains(&self, key: &K) -> bool {
+    /// Whether `key` is present.
+    pub fn contains(&self, key: &K) -> bool {
         let probe = Chunk::probe(key);
         self.chunk_of(&probe)
             .is_some_and(|chunk| chunk.holds(&probe.bytes))
     }
 
     /// Postings held, counted over every chunk.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> u64 {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn len(&self) -> u64 {
         self.chunks
             .iter()
             .map(|entry| 1 + entry.key().before_count() as u64)
             .sum()
     }
 
-    pub(crate) fn clear(&mut self) {
+    /// Whether no posting is held.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// Removes every posting.
+    pub fn clear(&mut self) {
         self.open = None;
         self.chunks.clear_new();
     }
 
     /// Every posting within `range`, in key order.
-    pub(crate) fn range<R: RangeBounds<K>>(&self, range: R) -> ListRange<'_, K, M> {
+    pub fn range<R: RangeBounds<K>>(&self, range: R) -> ListRange<'_, K, M> {
         let lower = range.start_bound().cloned();
         let upper = range.end_bound().cloned();
         ListRange {
@@ -1288,7 +1010,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     }
 
     /// Every posting within `range`, from the last down.
-    pub(crate) fn range_back<R: RangeBounds<K>>(&self, range: R) -> ListRangeBack<'_, K, M> {
+    pub fn range_back<R: RangeBounds<K>>(&self, range: R) -> ListRangeBack<'_, K, M> {
         let lower = range.start_bound().cloned();
         let upper = range.end_bound().cloned();
         // The chunk holding the upper bound ends the walk's first step; past every chunk, the
@@ -1352,7 +1074,7 @@ fn insert_into_runs<K: ListKey>(runs: &mut Vec<Run<K>>, key: K) -> bool {
 
 /// The postings of [`PostingLists::range`]: each chunk decoded into its runs, each run cut once by
 /// a search over its members, and a posting built only for a member it yields.
-pub(crate) struct ListRange<'a, K: ListKey, M: Memory> {
+pub struct ListRange<'a, K: ListKey, M: Memory> {
     chunks: ic_stable_structures::btreemap::Iter<'a, Chunk<K>, (), M>,
     /// The lower bound, for the first chunk only.
     lower: Bound<K>,
@@ -1437,7 +1159,7 @@ impl<K: ListKey, M: Memory> Iterator for ListRange<'_, K, M> {
 
 /// The postings of [`PostingLists::range_back`]: each chunk, walking back, decoded into the
 /// postings it holds within the bounds, which are handed out from the last.
-pub(crate) struct ListRangeBack<'a, K: ListKey, M: Memory> {
+pub struct ListRangeBack<'a, K: ListKey, M: Memory> {
     /// `None` when the bounds hold nothing.
     chunks: Option<ic_stable_structures::btreemap::Iter<'a, Chunk<K>, (), M>>,
     lower: Bound<K>,
@@ -1476,227 +1198,239 @@ impl<K: ListKey, M: Memory> Iterator for ListRangeBack<'_, K, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{encoded_order_matches, lists_answer_like_a_set};
 
-    use crate::facade::stable::OrderedKeySet;
-    use gleaph_graph_kernel::index::PhysicalIndexId;
-    use ic_stable_structures::{BTreeSet, VectorMemory};
+    /// A list named by bytes, as a value names a property index's list, with a `u64` member.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct NamedKey {
+        list: Vec<u8>,
+        member: u64,
+    }
 
-    const VALUES: [&[u8]; 4] = [b"", b"a", b"ab", b"b"];
-
-    fn vertex_key(next: &mut dyn FnMut() -> u64) -> PostingKey {
-        PostingKey {
-            physical_index_id: PhysicalIndexId::new(1 + next() % 2).unwrap(),
-            property_id: 7,
-            value: VALUES[(next() % 4) as usize].to_vec(),
-            shard_id: ShardId::new((next() % 3) as u32),
-            vertex_id: (next() % 600) as u32,
+    impl NamedKey {
+        fn split(bytes: &[u8]) -> (&[u8], u64) {
+            let len = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            let member = u64::from_be_bytes(bytes[2 + len..10 + len].try_into().unwrap());
+            (&bytes[2..2 + len], member)
         }
     }
 
-    fn edge_key(next: &mut dyn FnMut() -> u64) -> EdgePostingKey {
-        EdgePostingKey {
-            physical_index_id: PhysicalIndexId::new(1 + next() % 2).unwrap(),
-            property_id: 7,
-            value: VALUES[(next() % 4) as usize].to_vec(),
-            label_id: (next() % 3) as u16,
-            shard_id: ShardId::new((next() % 3) as u32),
-            owner_vertex_id: (next() % 200) as u32,
-            // Mostly slot 0, with the occasional far slot so gaps span every member field.
-            target: 0,
-            slot_index: if next() % 8 == 0 {
-                u32::MAX - (next() % 3) as u32
+    impl ListKey for NamedKey {
+        type Member = u64;
+
+        fn encode(&self) -> Vec<u8> {
+            let mut out = u16::try_from(self.list.len())
+                .unwrap()
+                .to_le_bytes()
+                .to_vec();
+            out.extend_from_slice(&self.list);
+            out.extend_from_slice(&self.member.to_be_bytes());
+            out
+        }
+
+        fn decode(bytes: &[u8]) -> Option<Self> {
+            let (list, member) = Self::split(bytes);
+            Some(Self {
+                list: list.to_vec(),
+                member,
+            })
+        }
+
+        fn member(&self) -> u64 {
+            self.member
+        }
+
+        fn set_member(&mut self, member: u64) {
+            self.member = member;
+        }
+
+        fn same_list(&self, other: &Self) -> bool {
+            self.list == other.list
+        }
+
+        fn tail_len(bytes: &[u8]) -> usize {
+            Self::list_len(bytes) + 8
+        }
+
+        fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
+            Self::split(a).cmp(&Self::split(b))
+        }
+
+        fn list_len(key: &[u8]) -> usize {
+            2 + usize::from(u16::from_le_bytes([key[0], key[1]]))
+        }
+
+        fn member_encoded(key: &[u8]) -> u64 {
+            Self::split(key).1
+        }
+
+        fn set_member_encoded(key: &mut [u8], member: u64) {
+            let at = Self::list_len(key);
+            key[at..at + 8].copy_from_slice(&member.to_be_bytes());
+        }
+
+        fn decode_owned(bytes: Vec<u8>) -> Self {
+            Self::decode(&bytes).unwrap()
+        }
+    }
+
+    impl Storable for NamedKey {
+        const BOUND: StorableBound = StorableBound::Unbounded;
+
+        fn to_bytes(&self) -> Cow<'_, [u8]> {
+            Cow::Owned(self.encode())
+        }
+
+        fn into_bytes(self) -> Vec<u8> {
+            self.encode()
+        }
+
+        fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+            Self::decode(&bytes).unwrap()
+        }
+    }
+
+    /// A list named by a `u16`, with a `u128` member spanning three `u32` fields.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct WideKey {
+        list: u16,
+        member: u128,
+    }
+
+    impl ListKey for WideKey {
+        type Member = u128;
+
+        fn encode(&self) -> Vec<u8> {
+            let mut out = self.list.to_be_bytes().to_vec();
+            out.extend_from_slice(&self.member.to_be_bytes());
+            out
+        }
+
+        fn decode(bytes: &[u8]) -> Option<Self> {
+            Some(Self {
+                list: u16::from_be_bytes(bytes[..2].try_into().ok()?),
+                member: u128::from_be_bytes(bytes[2..18].try_into().ok()?),
+            })
+        }
+
+        fn member(&self) -> u128 {
+            self.member
+        }
+
+        fn set_member(&mut self, member: u128) {
+            self.member = member;
+        }
+
+        fn same_list(&self, other: &Self) -> bool {
+            self.list == other.list
+        }
+
+        fn tail_len(_bytes: &[u8]) -> usize {
+            18
+        }
+
+        fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
+            a[..18].cmp(&b[..18])
+        }
+
+        fn list_len(_key: &[u8]) -> usize {
+            2
+        }
+
+        fn member_encoded(key: &[u8]) -> u128 {
+            u128::from_be_bytes(key[2..18].try_into().unwrap())
+        }
+
+        fn set_member_encoded(key: &mut [u8], member: u128) {
+            key[2..18].copy_from_slice(&member.to_be_bytes());
+        }
+
+        fn decode_owned(bytes: Vec<u8>) -> Self {
+            Self::decode(&bytes).unwrap()
+        }
+    }
+
+    impl Storable for WideKey {
+        const BOUND: StorableBound = StorableBound::Unbounded;
+
+        fn to_bytes(&self) -> Cow<'_, [u8]> {
+            Cow::Owned(self.encode())
+        }
+
+        fn into_bytes(self) -> Vec<u8> {
+            self.encode()
+        }
+
+        fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+            Self::decode(&bytes).unwrap()
+        }
+    }
+
+    const LISTS: [&[u8]; 4] = [b"", b"a", b"ab", b"b"];
+
+    fn named_key(next: &mut dyn FnMut() -> u64) -> NamedKey {
+        NamedKey {
+            list: LISTS[(next() % 4) as usize].to_vec(),
+            member: ((next() % 3) << 32) | (next() % 600),
+        }
+    }
+
+    /// Lists mostly of one posting, some long enough that a chunk fills its bytes before its
+    /// postings.
+    fn lone_key(next: &mut dyn FnMut() -> u64) -> NamedKey {
+        let n = next() % 3000;
+        NamedKey {
+            list: if n % 50 == 0 {
+                format!("{n:0>300}").into_bytes()
             } else {
-                (next() % 3) as u32
+                format!("name-{n}").into_bytes()
             },
+            member: ((next() % 2) << 32) | (next() % 4),
         }
     }
 
-    fn label_key(next: &mut dyn FnMut() -> u64) -> LabelPostingKey {
-        LabelPostingKey {
-            // Labels either side of a byte boundary, so a little-endian byte order would show.
-            vertex_label_id: [1, 2, 255, 256, 257][(next() % 5) as usize],
-            shard_id: ShardId::new((next() % 3) as u32),
-            vertex_id: (next() % 600) as u32,
-        }
-    }
-
-    /// Drives the lists and a reference `BTreeSet` through the same operations.
-    fn lists_answer_like_a_set<K: ListKey + Storable>(
-        random_key: fn(&mut dyn FnMut() -> u64) -> K,
-        doomed: fn(&K) -> bool,
-    ) {
-        let mut lists = PostingLists::<K, _>::init(VectorMemory::default());
-        let mut model = BTreeSet::init(VectorMemory::default());
-        let mut x = 0x2545_F491_4F6C_DD1Du64;
-        let mut next = move || {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            x
+    fn wide_key(next: &mut dyn FnMut() -> u64) -> WideKey {
+        // Mostly the low field near 0, with the occasional far one so gaps span every field.
+        let low = if next() % 8 == 0 {
+            u32::MAX - (next() % 3) as u32
+        } else {
+            (next() % 3) as u32
         };
-        for step in 0..20_000 {
-            let k = random_key(&mut next);
-            match next() % 10 {
-                0..=5 => assert_eq!(lists.insert(k.clone()), model.insert(k), "insert at {step}"),
-                6..=8 => assert_eq!(lists.remove(&k), model.remove(&k), "remove at {step}"),
-                _ => assert_eq!(lists.contains(&k), model.contains(&k), "contains at {step}"),
-            }
-            if step % 700 == 0 {
-                // An ascending run of one list, as a build or a growing list appends it.
-                let first = random_key(&mut next);
-                let mut run: Vec<K> = (0..400)
-                    .map(|_| random_key(&mut next))
-                    .filter(|other| other.same_list(&first))
-                    .collect();
-                run.sort();
-                for k in run {
-                    assert_eq!(lists.insert(k.clone()), model.insert(k), "run at {step}");
-                }
-            }
-            if step % 500 == 0 {
-                let a = random_key(&mut next);
-                let b = random_key(&mut next);
-                let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-                let bounds = [
-                    (Bound::Included(lo.clone()), Bound::Included(hi.clone())),
-                    (Bound::Excluded(lo.clone()), Bound::Excluded(hi.clone())),
-                    (Bound::Included(lo.clone()), Bound::Unbounded),
-                    (Bound::Unbounded, Bound::Excluded(hi.clone())),
-                    (Bound::Unbounded, Bound::Unbounded),
-                ];
-                for range in bounds {
-                    let got: Vec<_> = lists.range(range.clone()).collect();
-                    let mut back: Vec<_> = lists.range_back(range.clone()).collect();
-                    back.reverse();
-                    let want: Vec<_> = model.range(range).collect();
-                    assert_eq!(got, want, "range at {step}");
-                    assert_eq!(back, want, "range back at {step}");
-                }
-                if lo < hi {
-                    assert_eq!(
-                        lists
-                            .range_back((Bound::Included(hi), Bound::Included(lo)))
-                            .count(),
-                        0,
-                        "inverted range back at {step}"
-                    );
-                }
-            }
-            if step % 2_000 == 1_999 {
-                // A bounded sweep over a random span.
-                let a = random_key(&mut next);
-                let b = random_key(&mut next);
-                let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-                let budget = (next() % 400) as u32;
-                let range = (Bound::Excluded(lo), Bound::Included(hi));
-                let want = model.sweep(range.clone(), budget, doomed);
-                let got = lists.sweep(range, budget, doomed);
-                assert_eq!(
-                    (got.examined, got.removed, got.last, got.exhausted),
-                    (want.examined, want.removed, want.last, want.exhausted),
-                    "sweep at {step}"
-                );
-            }
-        }
-        assert_eq!(lists.len(), model.len());
-        // Chunks stay within the limits and disjoint, each ordered after the last.
-        let mut previous: Option<K> = None;
-        for chunk in lists.chunks.iter().map(|entry| entry.into_pair().0) {
-            let postings: Vec<K> = chunk
-                .runs()
-                .iter()
-                .flat_map(|run| run.members.iter().map(|&m| posting(&run.key, m)))
-                .collect();
-            assert_eq!(postings.len(), chunk.before_count() + 1);
-            assert!(postings.len() <= CHUNK_POSTINGS);
-            assert!(postings.len() == 1 || chunk.entry_bytes() <= chunk.byte_cap());
-            assert!(postings.windows(2).all(|pair| pair[0] < pair[1]));
-            assert_eq!(postings.last(), Some(&chunk.tail()));
-            if let Some(previous) = previous {
-                assert!(previous < postings[0]);
-            }
-            previous = Some(chunk.tail());
-        }
-        lists.clear();
-        assert_eq!(lists.range(..).count(), 0);
-    }
-
-    /// Chunks order by their encoded last postings as the keys themselves order.
-    fn encoded_order_matches<K: ListKey>(random_key: fn(&mut dyn FnMut() -> u64) -> K) {
-        let mut x = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = move || {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            x
-        };
-        for _ in 0..20_000 {
-            let (a, b) = (random_key(&mut next), random_key(&mut next));
-            let (chunk_a, chunk_b) = (Chunk::probe(&a), Chunk::probe(&b));
-            assert_eq!(chunk_a.cmp(&chunk_b), a.cmp(&b), "{a:?} vs {b:?}");
-            let (bytes_a, bytes_b) = (a.encode(), b.encode());
-            assert_eq!(
-                bytes_a[..K::list_len(&bytes_a)] == bytes_b[..K::list_len(&bytes_b)],
-                a.same_list(&b),
-                "{a:?} vs {b:?}"
-            );
-            assert_eq!(K::member_encoded(&bytes_a), a.member());
-            assert_eq!(chunk_a.into_tail(), a);
+        WideKey {
+            list: (next() % 6) as u16,
+            member: (u128::from(next() % 3) << 64)
+                | (u128::from(next() % 200) << 32)
+                | u128::from(low),
         }
     }
 
     #[test]
     fn encoded_order_matches_key_order() {
-        encoded_order_matches(vertex_key);
-        encoded_order_matches(edge_key);
-        encoded_order_matches(label_key);
+        encoded_order_matches(named_key);
+        encoded_order_matches(lone_key);
+        encoded_order_matches(wide_key);
     }
 
     #[test]
-    fn vertex_lists_answer_like_a_set_of_posting_keys() {
-        lists_answer_like_a_set(vertex_key, |key| key.vertex_id % 2 == 1);
+    fn named_lists_answer_like_a_set() {
+        lists_answer_like_a_set(named_key, |key| key.member % 2 == 1);
     }
 
     #[test]
-    fn label_lists_answer_like_a_set_of_posting_keys() {
-        lists_answer_like_a_set(label_key, |key| key.vertex_id % 2 == 1);
-    }
-
-    /// Values mostly held once, some long enough that a chunk fills its bytes before its
-    /// postings.
-    fn unique_value_key(next: &mut dyn FnMut() -> u64) -> PostingKey {
-        let n = next() % 3000;
-        PostingKey {
-            physical_index_id: PhysicalIndexId::new(1).unwrap(),
-            property_id: 7,
-            value: if n % 50 == 0 {
-                format!("{n:0>300}").into_bytes()
-            } else {
-                format!("name-{n}").into_bytes()
-            },
-            shard_id: ShardId::new((next() % 2) as u32),
-            vertex_id: (next() % 4) as u32,
-        }
+    fn lone_lists_answer_like_a_set() {
+        lists_answer_like_a_set(lone_key, |key| key.member % 2 == 1);
     }
 
     #[test]
-    fn unique_value_lists_answer_like_a_set_of_posting_keys() {
-        lists_answer_like_a_set(unique_value_key, |key| key.vertex_id % 2 == 1);
-    }
-
-    #[test]
-    fn edge_lists_answer_like_a_set_of_posting_keys() {
-        lists_answer_like_a_set(edge_key, |key| key.owner_vertex_id % 2 == 1);
+    fn wide_lists_answer_like_a_set() {
+        lists_answer_like_a_set(wide_key, |key| (key.member >> 32) % 2 == 1);
     }
 
     #[test]
     fn chunks_round_trip_and_a_single_posting_keeps_its_key_bytes() {
-        let tail = PostingKey {
-            physical_index_id: PhysicalIndexId::new(1).unwrap(),
-            property_id: 7,
-            value: b"value".to_vec(),
-            shard_id: ShardId::new(7),
-            vertex_id: 0xFFFF_FFFF,
+        let tail = NamedKey {
+            list: b"value".to_vec(),
+            member: (7 << 32) | 0xFFFF_FFFF,
         };
         let single = Chunk::probe(&tail);
         assert_eq!(
@@ -1706,14 +1440,14 @@ mod tests {
         );
         let members = [
             0,
-            (2 << 32) | 10,
-            (2 << 32) | 200,
-            (7 << 32) | 3,
-            tail.member(),
+            (2 << 32) | 0xA,
+            (2 << 32) | 0xC8,
+            (7 << 32) | 0x3,
+            tail.member,
         ];
         // A list's chunk: its members as gaps alone.
         let chunk = Chunk::of(&[Run::of(tail.clone(), members.to_vec())]);
-        let decoded = Chunk::<PostingKey>::from_bytes(chunk.to_bytes());
+        let decoded = Chunk::<NamedKey>::from_bytes(chunk.to_bytes());
         assert!(!decoded.is_mixed());
         assert_eq!(decoded.tail(), tail);
         assert_eq!(decoded.runs()[0].members, members);
@@ -1723,40 +1457,39 @@ mod tests {
                 .all(|&m| decoded.holds(&posting(&tail, m).encode()))
         );
         assert!(!decoded.holds(&posting(&tail, 1).encode()));
-        assert!(!decoded.holds(&posting(&tail, (2 << 32) | 11).encode()));
+        assert!(!decoded.holds(&posting(&tail, (2 << 32) | 0xB).encode()));
         // Lone postings side by side, front-coded.
-        let lone: Vec<PostingKey> = ["another value", "value", "value-2", "zz"]
+        let lone: Vec<NamedKey> = ["another value", "value", "value-2", "zz"]
             .iter()
             .enumerate()
-            .map(|(n, value)| PostingKey {
-                value: value.as_bytes().to_vec(),
-                vertex_id: n as u32,
-                ..tail.clone()
+            .map(|(n, list)| NamedKey {
+                list: list.as_bytes().to_vec(),
+                member: n as u64,
             })
             .collect();
-        let runs: Vec<Run<PostingKey>> = lone
+        let runs: Vec<Run<NamedKey>> = lone
             .iter()
-            .map(|key| Run::of(key.clone(), vec![key.member()]))
+            .map(|key| Run::of(key.clone(), vec![key.member]))
             .collect();
-        let mixed = Chunk::<PostingKey>::from_bytes(Chunk::of(&runs).to_bytes());
+        let mixed = Chunk::<NamedKey>::from_bytes(Chunk::of(&runs).to_bytes());
         assert!(mixed.is_mixed());
         assert_eq!(mixed.before_count(), lone.len() - 1);
-        let round: Vec<PostingKey> = mixed
+        let round: Vec<NamedKey> = mixed
             .runs()
             .iter()
             .map(|run| posting(&run.key, run.members[0]))
             .collect();
         assert_eq!(round, lone);
         assert!(lone.iter().all(|key| mixed.holds(&key.encode())));
-        let absent = PostingKey {
-            vertex_id: 9,
+        let absent = NamedKey {
+            member: 9,
             ..lone[1].clone()
         };
         assert!(!mixed.holds(&absent.encode()));
     }
 
     #[test]
-    fn edge_gaps_round_trip_at_their_extremes() {
+    fn wide_gaps_round_trip_at_their_extremes() {
         let max =
             (u128::from(u32::MAX) << 64) | (u128::from(u32::MAX) << 32) | u128::from(u32::MAX);
         for gap in [
@@ -1781,25 +1514,21 @@ mod tests {
         assert_eq!(
             out.len(),
             2,
-            "the step to the next owner's slot 0 takes two bytes"
+            "the step to the next field's 0 takes two bytes"
         );
     }
 
     #[test]
-    fn edge_chunks_round_trip_across_every_member_field() {
-        let tail = EdgePostingKey {
-            physical_index_id: PhysicalIndexId::new(3).unwrap(),
-            property_id: 9,
-            value: b"v".to_vec(),
-            label_id: 4,
-            shard_id: ShardId::new(u32::MAX),
-            owner_vertex_id: u32::MAX,
-            target: 0,
-            slot_index: u32::MAX,
+    fn wide_chunks_round_trip_across_every_member_field() {
+        let tail = WideKey {
+            list: 4,
+            member: (u128::from(u32::MAX) << 64)
+                | (u128::from(u32::MAX) << 32)
+                | u128::from(u32::MAX),
         };
-        let members = [0, 1, 1 << 32, (5 << 64) | (9 << 32) | 2, tail.member()];
+        let members = [0, 1, 1 << 32, (5 << 64) | (9 << 32) | 2, tail.member];
         let chunk = Chunk::of(&[Run::of(tail.clone(), members.to_vec())]);
-        let decoded = Chunk::<EdgePostingKey>::from_bytes(chunk.to_bytes());
+        let decoded = Chunk::<WideKey>::from_bytes(chunk.to_bytes());
         assert_eq!(decoded.tail(), tail);
         assert_eq!(decoded.runs()[0].members, members);
         assert_eq!(Chunk::probe(&tail).bytes, tail.encode());

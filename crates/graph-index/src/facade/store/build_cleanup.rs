@@ -1,6 +1,6 @@
 //! Bounded, resumable cleanup for one aborted ADR 0059 physical namespace.
 
-use crate::facade::stable::OrderedKeySet;
+use gleaph_posting_lists::OrderedKeySet;
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -83,11 +83,7 @@ where
         debug_assert_eq!(key.physical_index_id(), physical_index_id);
         true
     });
-    if sweep.exhausted {
-        None
-    } else {
-        sweep.last.map(Storable::into_bytes)
-    }
+    sweep.resume_after().map(Storable::into_bytes)
 }
 
 impl IndexStore {

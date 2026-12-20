@@ -15,8 +15,6 @@
     clippy::as_conversions,
     clippy::assigning_clones,
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
     clippy::comparison_chain,
     clippy::exhaustive_structs,
     clippy::expect_used,
@@ -27,7 +25,6 @@
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::ref_option,
-    clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
     clippy::unnecessary_wraps,
@@ -39,7 +36,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::decimal_bitwise_operands,
         clippy::format_collect,
         clippy::items_after_statements,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

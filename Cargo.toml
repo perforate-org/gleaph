@@ -44,6 +44,7 @@ members = [
     "crates/ic-stable-vec-deque",
     "crates/ic-morph-dict",
     "crates/ic-stable-text-postings",
+    "crates/posting-lists",
     "crates/text-analyzer-spike",
     "crates/text-canister",
     "crates/text-index-fts5-arm",
@@ -103,6 +104,7 @@ leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "d53e4
 leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "d53e4379daa8632a8f9e51269c13d8d4ff8cc4ae" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
+gleaph-posting-lists = { path = "crates/posting-lists" }
 gleaph-ingress-client = { path = "crates/ingress-client" }
 gpui-graph = { path = "crates/gpui-graph" }
 # GPUI pinned to the Zed revision that gpui-component's git main depends on,

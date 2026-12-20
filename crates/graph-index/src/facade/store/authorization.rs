@@ -2,7 +2,6 @@
 
 use super::IndexStore;
 use crate::edge_key::EdgePostingKey;
-use crate::facade::stable::OrderedKeySet;
 use crate::init::IndexInitArgs;
 use crate::key::PostingKey;
 use crate::label_key::LabelPostingKey;
@@ -12,6 +11,7 @@ use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{
     ShardDetachCursor, ShardDetachPhase, ShardDetachStepResult, ShardId,
 };
+use gleaph_posting_lists::OrderedKeySet;
 use ic_stable_structures::Storable;
 use std::borrow::Cow;
 use std::ops::Bound;
@@ -79,13 +79,9 @@ fn purge_postings_step<K: ShardScopedPostingKey>(
         key.key_shard_id() == shard_id
     });
     PhaseStep {
-        examined: sweep.examined,
-        removed: sweep.removed,
-        resume_key: if sweep.exhausted {
-            None
-        } else {
-            sweep.last.map(Storable::into_bytes)
-        },
+        examined: sweep.examined(),
+        removed: sweep.removed(),
+        resume_key: sweep.resume_after().map(Storable::into_bytes),
     }
 }
 
@@ -175,12 +171,9 @@ impl IndexStore {
         }
         INDEX_SHARD_CANISTER_CATALOG
             .with_borrow_mut(super::super::stable::memory::ShardCanisterCatalog::clear_new);
-        INDEX_VERTEX_POSTINGS
-            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
-        INDEX_VERTEX_LABEL_POSTINGS
-            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
-        INDEX_EDGE_POSTINGS
-            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
+        INDEX_VERTEX_POSTINGS.with_borrow_mut(gleaph_posting_lists::PostingLists::clear);
+        INDEX_VERTEX_LABEL_POSTINGS.with_borrow_mut(gleaph_posting_lists::PostingLists::clear);
+        INDEX_EDGE_POSTINGS.with_borrow_mut(gleaph_posting_lists::PostingLists::clear);
         INDEX_BUILD_STATES.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         INDEX_BUILD_TOUCHED_SUBJECTS.with_borrow_mut(ic_stable_structures::BTreeSet::clear);
         INDEX_ROUTER.with_borrow_mut(|router| {

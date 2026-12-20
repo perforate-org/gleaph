@@ -9,7 +9,6 @@
 
 use super::IndexStore;
 use crate::edge_key::EdgePostingKey;
-use crate::facade::stable::OrderedKeySet;
 use crate::key::PostingKey;
 use crate::posting_range::property_end_exclusive;
 use crate::state::IndexError;
@@ -18,6 +17,7 @@ use gleaph_graph_kernel::federation::{
     IndexPostingPurgeCursor, IndexPostingPurgeStepResult, IndexPurgeKind,
 };
 use gleaph_graph_kernel::index::PhysicalIndexId;
+use gleaph_posting_lists::OrderedKeySet;
 use ic_stable_structures::Storable;
 use std::ops::Bound;
 
@@ -55,13 +55,9 @@ where
     };
     let sweep = set.sweep((lower, range_upper), budget, matches);
     PurgeStep {
-        examined: sweep.examined,
-        removed: sweep.removed,
-        resume_key: if sweep.exhausted {
-            None
-        } else {
-            sweep.last.map(Storable::into_bytes)
-        },
+        examined: sweep.examined(),
+        removed: sweep.removed(),
+        resume_key: sweep.resume_after().map(Storable::into_bytes),
     }
 }
 
