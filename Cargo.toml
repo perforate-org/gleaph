@@ -93,15 +93,15 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f43
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 # The GQL front end shared with Oleaph (perforate-org/leaph).
-leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "bbeaae8d1167141e955e510211a6fe4e0002bf4d" }
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "f53046196bbb03158371ee95e5bf2f76ace1075f" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "bbeaae8d1167141e955e510211a6fe4e0002bf4d" }
-leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "bbeaae8d1167141e955e510211a6fe4e0002bf4d" }
-leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "bbeaae8d1167141e955e510211a6fe4e0002bf4d", default-features = false }
-leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "bbeaae8d1167141e955e510211a6fe4e0002bf4d" }
+leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "f53046196bbb03158371ee95e5bf2f76ace1075f" }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "f53046196bbb03158371ee95e5bf2f76ace1075f" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "f53046196bbb03158371ee95e5bf2f76ace1075f", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "f53046196bbb03158371ee95e5bf2f76ace1075f" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-posting-lists = { path = "crates/posting-lists" }

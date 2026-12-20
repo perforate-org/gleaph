@@ -1292,6 +1292,7 @@ fn expand_filter_applies_destination_predicate() {
             property_projection: None,
         },
         PlanOp::ExpandFilter {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -2423,6 +2424,7 @@ fn vector_dst_only_expand_filter_keeps_projection_fast_path_semantics() {
             property_projection: None,
         },
         PlanOp::ExpandFilter {
+            ordered_by: None,
             src: "a".into(),
             edge: "e".into(),
             dst: "b".into(),

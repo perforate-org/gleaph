@@ -89,6 +89,7 @@ fn explicit_empty_resolved_table_fails_labeled_expand() {
     );
     // The entry takes the op it is executing.
     let op = PlanOp::ExpandFilter {
+        ordered_by: None,
         src: "a".into(),
         edge: "e".into(),
         dst: "b".into(),

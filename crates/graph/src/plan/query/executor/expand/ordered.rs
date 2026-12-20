@@ -42,19 +42,27 @@ pub(crate) struct OrderedExpandTop {
 }
 
 impl OrderedExpandTop {
-    /// The ordered read for the `Expand` at `at` in `ops`, or `None` when the plan did not mark
-    /// it, its edges are chosen by more than one label and the index key, or this shard has no
-    /// built index for them; the `Expand` then runs as usual.
+    /// The ordered read for the `Expand` or `ExpandFilter` at `at` in `ops`, or `None` when the
+    /// plan did not mark it, its edges are chosen by more than one label and the index key, or
+    /// this shard has no built index for them; the expansion then runs as usual.
     pub(crate) fn find(ctx: &ExecuteCtx<'_>, ops: &[PlanOp], at: usize) -> Option<Self> {
         let op = ops.get(at)?;
-        let PlanOp::Expand {
+        let (PlanOp::Expand {
             ordered_by: Some(_),
             direction: EdgeDirection::PointingRight,
             label: Some(label),
             edge_inline_property_predicate: None,
             edge_inline_vector_predicate: None,
             ..
-        } = op
+        }
+        | PlanOp::ExpandFilter {
+            ordered_by: Some(_),
+            direction: EdgeDirection::PointingRight,
+            label: Some(label),
+            edge_inline_property_predicate: None,
+            edge_inline_vector_predicate: None,
+            ..
+        }) = op
         else {
             return None;
         };
@@ -110,7 +118,11 @@ impl OrderedExpandTop {
             ));
         };
         let wanted = top_k_wanted(ctx, k, offset.as_ref())?;
-        let emitter = ExpandEmitter::new(op, ctx, &[]);
+        let dst_filter = match op {
+            PlanOp::ExpandFilter { dst_filter, .. } => dst_filter.as_slice(),
+            _ => &[],
+        };
+        let emitter = ExpandEmitter::new(op, ctx, dst_filter);
         let src = expand_common(op).src;
         let mut kept = Vec::new();
         if wanted == 0 {
@@ -325,7 +337,8 @@ mod tests {
     ) -> leaph_gql_planner::plan::PhysicalPlan {
         let mut plan = plan.clone();
         for op in plan.ops_mut() {
-            if let PlanOp::Expand { ordered_by, .. } = op {
+            if let PlanOp::Expand { ordered_by, .. } | PlanOp::ExpandFilter { ordered_by, .. } = op
+            {
                 *ordered_by = None;
             }
         }
@@ -365,7 +378,14 @@ mod tests {
             let posts: Vec<VertexId> = (0..40_i64)
                 .map(|n| {
                     store
-                        .insert_vertex_named(["OrderedTopPost"], [("n", Value::Int64(n))])
+                        .insert_vertex_named(
+                            [if n % 4 == 0 {
+                                "OrderedTopDraft"
+                            } else {
+                                "OrderedTopPost"
+                            }],
+                            [("n", Value::Int64(n))],
+                        )
                         .expect("post")
                 })
                 .collect();
@@ -395,19 +415,22 @@ mod tests {
                     .with_borrow_mut(|builds| builds.forget(index()));
                 build(&store);
             }
-            for (order, filter) in [
-                ("DESC", ""),
-                ("ASC", ""),
-                ("DESC", "WHERE p.n > 12 "),
-                ("ASC", "WHERE p.n > 12 "),
+            for (far, order, filter) in [
+                ("(p)", "DESC", ""),
+                ("(p)", "ASC", ""),
+                ("(p)", "DESC", "WHERE p.n > 12 "),
+                ("(p)", "ASC", "WHERE p.n > 12 "),
                 // Few rows pass: the read goes on past its first page.
-                ("DESC", "WHERE p.n > 35 "),
-                ("ASC", "WHERE p.n > 35 "),
+                ("(p)", "DESC", "WHERE p.n > 35 "),
+                ("(p)", "ASC", "WHERE p.n > 35 "),
+                // A label on the far end plans an `ExpandFilter`.
+                ("(p:OrderedTopPost)", "DESC", ""),
+                ("(p:OrderedTopPost)", "ASC", "WHERE p.n > 30 "),
             ] {
                 let limit = 1 + next() % 6;
                 let offset = next() % 3;
                 let query = format!(
-                    "MATCH (u:OrderedTopUser)-[r:{LABEL}]->(p) {filter}\
+                    "MATCH (u:OrderedTopUser)-[r:{LABEL}]->{far} {filter}\
                      RETURN r.at AS at ORDER BY r.at {order} OFFSET {offset} LIMIT {limit}"
                 );
                 let plan = plan_gql(&query);
@@ -415,6 +438,9 @@ mod tests {
                     plan.ops().iter().any(|op| matches!(
                         op,
                         PlanOp::Expand {
+                            ordered_by: Some(_),
+                            ..
+                        } | PlanOp::ExpandFilter {
                             ordered_by: Some(_),
                             ..
                         }

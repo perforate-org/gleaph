@@ -2659,6 +2659,7 @@ mod tests {
     /// One-hop chain `(d)-[:GRANTED_TO]->(a:Account)` carrying the terminal conjuncts.
     fn grant_chain_hop(dst_filter: Vec<Expr>) -> Vec<PlanOp> {
         vec![PlanOp::ExpandFilter {
+            ordered_by: None,
             src: "d".into(),
             edge: "__chain_e1".into(),
             dst: "a".into(),

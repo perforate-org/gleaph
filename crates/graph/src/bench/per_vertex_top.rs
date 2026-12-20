@@ -88,7 +88,7 @@ fn plan() -> PhysicalPlan {
 
 fn unmarked(mut plan: PhysicalPlan) -> PhysicalPlan {
     for op in plan.ops_mut() {
-        if let PlanOp::Expand { ordered_by, .. } = op {
+        if let PlanOp::Expand { ordered_by, .. } | PlanOp::ExpandFilter { ordered_by, .. } = op {
             *ordered_by = None;
         }
     }
