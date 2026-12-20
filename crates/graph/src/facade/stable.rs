@@ -130,6 +130,13 @@ thread_local! {
         memory::per_vertex_edge_postings_memory(),
     ));
 
+    /// How far each per-vertex edge index has posted this shard's edges (ADR 0173).
+    pub(crate) static PER_VERTEX_EDGE_BUILDS: RefCell<
+        per_vertex_edges::PerVertexBuilds<memory::Memory>,
+    > = RefCell::new(per_vertex_edges::PerVertexBuilds::init(
+        memory::per_vertex_edge_builds_memory(),
+    ));
+
     /// The properties kept in vertex columns.
     pub(crate) static VERTEX_COLUMNS: RefCell<memory::StableVertexColumns> =
         RefCell::new(memory::init_vertex_columns());

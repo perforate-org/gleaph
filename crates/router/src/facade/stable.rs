@@ -19,6 +19,7 @@ pub(crate) mod label_stats;
 pub(crate) mod layout;
 pub(crate) mod memory;
 pub(crate) mod mutation_journal;
+pub(crate) mod per_vertex_edge_index_jobs;
 pub(crate) mod prepared_catalog;
 pub(crate) mod reservation_catalog;
 pub(crate) mod router_config;
@@ -190,6 +191,11 @@ thread_local! {
     /// Next never-issued default-fill id (ADR 0149).
     pub(crate) static ROUTER_NEXT_DEFAULT_FILL_ID: RefCell<memory::StableDefaultFillIdAllocator> =
         RefCell::new(memory::init_next_default_fill_id());
+
+    /// `PhysicalIndexId → PerVertexEdgeIndexJob` (ADR 0173): a per-vertex edge index being built
+    /// from the edges its shards already held, or being dropped.
+    pub(crate) static ROUTER_PER_VERTEX_EDGE_INDEX_JOBS: RefCell<memory::StablePerVertexEdgeIndexJobMap> =
+        RefCell::new(memory::init_per_vertex_edge_index_jobs());
 
     /// `(request_id, deployment_id) → RouterProvisioningRequest` (ADR 0035). Canonical
     /// Router-owned issuance intent before any canister id exists.

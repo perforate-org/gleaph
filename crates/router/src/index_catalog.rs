@@ -15,8 +15,9 @@ use crate::facade::stable::index_name_catalog::{
     intern_index_name, lookup_index_name_id, preflight_index_name,
 };
 use crate::facade::stable::indexed_catalog::{
-    create_named_index, drop_named_index, get_named_index, load_graph_stats,
+    IndexDefRecord, create_named_index, drop_named_index, get_named_index, load_graph_stats,
 };
+use crate::facade::stable::per_vertex_edge_index_jobs::PerVertexEdgeIndexStage;
 use crate::facade::stable::vector_index_catalog;
 use crate::facade::store::RouterStore;
 use crate::index_ddl::{
@@ -1216,7 +1217,30 @@ async fn create_index(
         resolved.edge_direction,
         if_not_exists,
     )?;
+    // Writes keep a per-vertex edge index from now on; the edges already there are posted by the
+    // recovery lane, and reads use the index on a shard only once it reports the build finished.
+    if let Some(def) = get_named_index(graph_id, index_name_id)
+        && def.kind == IndexedPropertyKind::PerVertexEdge
+    {
+        start_per_vertex_edge_index(graph_id, &def, PerVertexEdgeIndexStage::Building);
+    }
     Ok(())
+}
+
+fn start_per_vertex_edge_index(
+    graph_id: GraphId,
+    def: &IndexDefRecord,
+    stage: PerVertexEdgeIndexStage,
+) {
+    crate::per_vertex_edge_index::start(
+        &crate::per_vertex_edge_index::PerVertexEdgeIndex {
+            graph_id,
+            physical_index_id: def.physical_index_id,
+            label: EdgeLabelId::from_raw(def.label_id),
+            property: def.property_id,
+        },
+        stage,
+    );
 }
 
 /// In provisioned mode, ensure every live shard group of `graph_id` has an index canister
@@ -1365,9 +1389,12 @@ async fn drop_index(
     let kind = match def.kind {
         IndexedPropertyKind::Vertex => IndexPurgeKind::Vertex,
         IndexedPropertyKind::Edge => IndexPurgeKind::Edge,
-        // A per-vertex edge index keeps no postings on index canisters (ADR 0173); with its
-        // catalog row gone no shard maintains or reads it any more.
-        IndexedPropertyKind::PerVertexEdge => return Ok(()),
+        // A per-vertex edge index keeps its postings on the shards (ADR 0173); with its catalog
+        // row gone no shard maintains or reads it, and the recovery lane takes them away.
+        IndexedPropertyKind::PerVertexEdge => {
+            start_per_vertex_edge_index(graph_id, &def, PerVertexEdgeIndexStage::Dropping);
+            return Ok(());
+        }
     };
     // A graph with no live index canister owns its posting cleanup through the shard
     // detach flow instead; an empty fan-out would enqueue a self-deleting record.
@@ -3137,6 +3164,16 @@ mod tests {
             "tenant.per_vertex",
             "at",
         );
+        let shard = candid::Principal::from_slice(&[7; 29]);
+        futures::executor::block_on(store.admin_register_shard(
+            candid::Principal::from_slice(&[1; 29]),
+            crate::types::AdminRegisterShardArgs {
+                shard_id: gleaph_graph_kernel::federation::ShardId::new(0),
+                graph_canister: shard,
+                logical_graph_name: "tenant.per_vertex".into(),
+            },
+        ))
+        .expect("register shard");
         let per_vertex = IndexTarget {
             kind: IndexedPropertyKind::PerVertexEdge,
             label: "POSTED".into(),
@@ -3158,6 +3195,15 @@ mod tests {
         let name_id = lookup_index_name_id(graph_id, "posts_by_time").expect("name interned");
         let record = get_named_index(graph_id, name_id).expect("catalog row");
         assert_eq!(record.kind, IndexedPropertyKind::PerVertexEdge);
+        // The shards it had then owe it their existing edges.
+        let job = || {
+            crate::facade::stable::per_vertex_edge_index_jobs::lookup(record.physical_index_id)
+                .map(|job| (job.stage, job.pending))
+        };
+        assert_eq!(
+            job(),
+            Some((PerVertexEdgeIndexStage::Building, vec![shard]))
+        );
         assert_eq!(
             record.edge_direction,
             Some(gleaph_graph_kernel::index::EdgeIndexDirection::Outgoing)
@@ -3203,6 +3249,11 @@ mod tests {
         ))
         .expect("drop per-vertex index");
         assert!(get_named_index(graph_id, name_id).is_none());
+        // Dropping replaces the build: every shard takes the postings away.
+        assert_eq!(
+            job(),
+            Some((PerVertexEdgeIndexStage::Dropping, vec![shard]))
+        );
     }
 
     #[test]

@@ -54,6 +54,9 @@ const INDEX_RETIREMENT_SCAN_BUDGET: usize = 8;
 /// its pending shards.
 #[cfg(target_family = "wasm")]
 const DEFAULT_FILL_SCAN_BUDGET: usize = 4;
+/// Per-vertex edge index jobs stepped per tick (ADR 0173).
+#[cfg(target_family = "wasm")]
+const PER_VERTEX_EDGE_INDEX_SCAN_BUDGET: usize = 4;
 
 /// Delay between ticks while a lap is still in progress (more keyspace to scan).
 #[cfg(any(target_family = "wasm", test))]
@@ -279,6 +282,7 @@ thread_local! {
     > = const { LaneCursor::new() };
     pub(super) static INDEX_RETIREMENT_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
     pub(super) static DEFAULT_FILL_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
+    pub(super) static PER_VERTEX_EDGE_INDEX_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
     /// Test-feature-only deterministic GC seam. It is heap-only and absent from production builds;
     /// the ADR 0057 PocketIC test clears the ordinary recovery timer before advancing simulated
     /// time so one explicit bulk receipt-GC step remains exactly observable.
@@ -523,6 +527,20 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     }
     DEFAULT_FILL_CURSOR.set_next(fill_next);
 
+    // ADR 0173: post the edges a shard held before a per-vertex edge index was created, or take
+    // a dropped one's postings away. The shard keeps its own position.
+    let per_vertex_start = PER_VERTEX_EDGE_INDEX_CURSOR.start();
+    let (per_vertex_next, per_vertex_found) =
+        crate::per_vertex_edge_index::run_per_vertex_edge_index_pass(
+            per_vertex_start,
+            PER_VERTEX_EDGE_INDEX_SCAN_BUDGET,
+        )
+        .await;
+    if per_vertex_found {
+        PER_VERTEX_EDGE_INDEX_CURSOR.mark_found();
+    }
+    PER_VERTEX_EDGE_INDEX_CURSOR.set_next(per_vertex_next);
+
     // Advance the cursor. A short scan (fewer than the budget) means we reached the end of
     // the keyspace, so reset to start a fresh lap next time.
     let lap_complete = scanned < RECOVERY_SCAN_BUDGET as u32;
@@ -537,8 +555,10 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
         || CONSTRAINT_DROP_CURSOR.pending()
         || INDEX_RETIREMENT_CURSOR.pending()
         || DEFAULT_FILL_CURSOR.pending()
-        // A running fill steps every tick rather than every relaxed lap.
+        || PER_VERTEX_EDGE_INDEX_CURSOR.pending()
+        // A running fill or build steps every tick rather than every relaxed lap.
         || DEFAULT_FILL_CURSOR.found()
+        || PER_VERTEX_EDGE_INDEX_CURSOR.found()
     {
         // Mid-lap on any driver: keep scanning promptly.
         return Some(RECOVERY_FLOOR_DELAY);
@@ -552,6 +572,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
         || CONSTRAINT_DROP_CURSOR.found()
         || INDEX_RETIREMENT_CURSOR.found()
         || DEFAULT_FILL_CURSOR.found()
+        || PER_VERTEX_EDGE_INDEX_CURSOR.found()
     {
         return Some(RECOVERY_RELAXED_DELAY);
     }

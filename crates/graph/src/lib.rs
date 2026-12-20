@@ -753,6 +753,13 @@ async fn default_fill_step(
 }
 
 #[update(guard = "guard_router_canister")]
+fn per_vertex_edge_index_step(
+    request: gleaph_graph_kernel::federation::PerVertexEdgeIndexRequest,
+) -> Result<gleaph_graph_kernel::federation::PerVertexEdgeIndexProgress, String> {
+    canister::handlers::per_vertex_edge_index_step(request)
+}
+
+#[update(guard = "guard_router_canister")]
 async fn backfill_vertex_property_postings(
     req: gleaph_graph_kernel::federation::VertexPropertyBackfillRequest,
 ) -> Result<gleaph_graph_kernel::federation::PostingBackfillResult, String> {

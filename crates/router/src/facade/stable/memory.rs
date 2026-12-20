@@ -171,6 +171,10 @@ const ROUTER_DEFAULT_FILLS: MemoryId = MemoryId::new(60);
 /// Next never-issued default-fill id.
 const ROUTER_NEXT_DEFAULT_FILL_ID: MemoryId = MemoryId::new(61);
 
+// --- maintenance: per-vertex edge index build and drop (ADR 0173) ---
+/// `PhysicalIndexId → PerVertexEdgeIndexJob`: the shards still building or dropping an index.
+const ROUTER_PER_VERTEX_EDGE_INDEX_JOBS: MemoryId = MemoryId::new(62);
+
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GraphShardList {
     pub shard_ids: Vec<ShardId>,
@@ -401,6 +405,11 @@ pub(crate) type StableVectorIngestOutboxMap = BTreeMap<
 pub(crate) type StableDefaultFillMap =
     BTreeMap<super::default_fills::DefaultFillKey, super::default_fills::DefaultFillJob, Memory>;
 pub(crate) type StableDefaultFillIdAllocator = Cell<u64, Memory>;
+pub(crate) type StablePerVertexEdgeIndexJobMap = BTreeMap<
+    super::per_vertex_edge_index_jobs::PerVertexEdgeIndexKey,
+    super::per_vertex_edge_index_jobs::PerVertexEdgeIndexJob,
+    Memory,
+>;
 pub(crate) type StableIndexRetiredMap = BTreeMap<
     super::index_retirement::RetiredPhysicalIndexKey,
     super::index_retirement::RetiredIndexRecord,
@@ -510,6 +519,7 @@ const ROUTER_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
     (ROUTER_UNSETTLED_MUTATIONS, 1),
     (ROUTER_DEFAULT_FILLS, 1),
     (ROUTER_NEXT_DEFAULT_FILL_ID, 1),
+    (ROUTER_PER_VERTEX_EDGE_INDEX_JOBS, 1),
 ];
 
 thread_local! {
@@ -707,6 +717,10 @@ pub(crate) fn init_next_default_fill_id() -> StableDefaultFillIdAllocator {
     )
 }
 
+pub(crate) fn init_per_vertex_edge_index_jobs() -> StablePerVertexEdgeIndexJobMap {
+    BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_PER_VERTEX_EDGE_INDEX_JOBS)))
+}
+
 pub(crate) fn init_index_retired() -> StableIndexRetiredMap {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_INDEX_RETIRED)))
 }
@@ -827,16 +841,16 @@ mod tests {
 
     #[test]
     fn initial_memory_policy_covers_each_router_region_once() {
-        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 62);
+        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 63);
         let ids: HashSet<u8> = ROUTER_MEMORY_MANAGER_POLICIES
             .iter()
             .map(|(id, _)| {
-                (0..62)
+                (0..63)
                     .find(|candidate| *id == MemoryId::new(*candidate))
                     .expect("policy id is in the Router layout")
             })
             .collect();
-        assert_eq!(ids, (0..62).collect::<HashSet<u8>>());
+        assert_eq!(ids, (0..63).collect::<HashSet<u8>>());
     }
 
     #[test]

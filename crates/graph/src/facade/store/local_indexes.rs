@@ -10,17 +10,23 @@
 //!   ([`GraphStore::commit_clear_edge_local_indexes_at_canonical`]);
 //! - an edge moving to another rank carries its posting along, valued or not.
 
-use crate::facade::stable::PER_VERTEX_EDGE_POSTINGS;
 use crate::facade::stable::edge_properties::PropertyEdge;
-use crate::facade::stable::per_vertex_edges::{PerVertexEdgeKey, PostedEdge, PostedValue};
+use crate::facade::stable::per_vertex_edges::{
+    PerVertexBuild, PerVertexEdgeKey, PostedEdge, PostedValue,
+};
+use crate::facade::stable::{PER_VERTEX_EDGE_BUILDS, PER_VERTEX_EDGE_POSTINGS};
 use crate::facade::topology::change::EdgeSlotMove;
 use crate::index::edge_pending;
-use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::index::PhysicalIndexId;
+use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeOrder, EdgeOrientation, VertexId};
+use gleaph_graph_kernel::federation::{
+    PerVertexEdgeIndexAction, PerVertexEdgeIndexProgress, PerVertexEdgeIndexStep,
+};
+use gleaph_graph_kernel::index::{EdgeIndexPlacement, PhysicalIndexId};
 use leaph_gql_planner::plan::KeyOrder;
 use std::ops::ControlFlow;
 
 use super::GraphStore;
+use super::error::GraphStoreError;
 use super::handle::EdgeHandle;
 
 /// One change to an edge's posting in one per-vertex edge index.
@@ -146,6 +152,131 @@ impl GraphStore {
                 }
             }
         });
+    }
+}
+
+impl GraphStore {
+    /// Runs one step of building or dropping a per-vertex edge index on this shard.
+    ///
+    /// A build posts every edge of the label, whole owners at a time from where the last step
+    /// stopped, as it is now; writes meanwhile keep the edges they touch posted, so posting an
+    /// edge again only confirms it. Once every owner is done the index is built and reads may
+    /// rely on it. A build step for an index the catalog no longer names does nothing. A drop
+    /// removes the index's postings and then its build record.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the edges of an owner cannot be read or an INLINE value does not
+    /// decode; the owners posted before stay posted and the next step starts at the failing one.
+    pub(crate) fn per_vertex_edge_index_step(
+        &self,
+        step: &PerVertexEdgeIndexStep,
+    ) -> Result<PerVertexEdgeIndexProgress, GraphStoreError> {
+        let id = step.physical_index_id;
+        match step.action {
+            PerVertexEdgeIndexAction::Drop { max_postings } => {
+                let gone = PER_VERTEX_EDGE_POSTINGS
+                    .with_borrow_mut(|postings| postings.purge(id, max_postings));
+                if !gone {
+                    return Ok(PerVertexEdgeIndexProgress::Continuing);
+                }
+                PER_VERTEX_EDGE_BUILDS.with_borrow_mut(|builds| builds.forget(id));
+                Ok(PerVertexEdgeIndexProgress::Finished)
+            }
+            PerVertexEdgeIndexAction::Build { max_edges } => {
+                let named = crate::index::catalog_context::edge_index_placement(id)
+                    == Some(EdgeIndexPlacement::PerVertex);
+                let next_owner = match PER_VERTEX_EDGE_BUILDS.with_borrow(|builds| builds.get(id)) {
+                    _ if !named => return Ok(PerVertexEdgeIndexProgress::Finished),
+                    Some(PerVertexBuild::Built) => return Ok(PerVertexEdgeIndexProgress::Finished),
+                    Some(PerVertexBuild::Building { next_owner }) => next_owner,
+                    None => 0,
+                };
+                let build = self.post_owners(step, next_owner, max_edges)?;
+                PER_VERTEX_EDGE_BUILDS.with_borrow_mut(|builds| builds.set(id, build));
+                Ok(match build {
+                    PerVertexBuild::Built => PerVertexEdgeIndexProgress::Finished,
+                    PerVertexBuild::Building { .. } => PerVertexEdgeIndexProgress::Continuing,
+                })
+            }
+        }
+    }
+
+    /// Posts the edges of whole owners from `next_owner` until at least `max_edges` are posted,
+    /// and returns how far the build got.
+    fn post_owners(
+        &self,
+        step: &PerVertexEdgeIndexStep,
+        mut next_owner: u32,
+        max_edges: u32,
+    ) -> Result<PerVertexBuild, GraphStoreError> {
+        let wire = super::helpers::wire_catalog_label(Some(step.label), EdgeDirectedness::Directed);
+        let end = self.vertex_count();
+        let mut posted = 0u32;
+        while posted < max_edges {
+            let Some(owner) =
+                self.first_out_edge_owner(next_owner..end, step.label, EdgeDirectedness::Directed)?
+            else {
+                return Ok(PerVertexBuild::Built);
+            };
+            let owner_id = VertexId::from(owner);
+            let mut edges = Vec::new();
+            self.for_each_directed_out_edges_for_label_with_inline_property_bytes(
+                owner_id,
+                step.label,
+                EdgeOrder::Ascending,
+                |edge| edges.push(edge),
+            )?;
+            for edge in edges {
+                let handle = EdgeHandle::of_row(owner_id, wire, &edge);
+                // A mirror copy of a remote edge carries no properties or postings (ADR 0161).
+                if self.copy_at(handle.occurrence(EdgeOrientation::Forward))
+                    == super::remote_edge::EdgeCopy::Mirror
+                {
+                    continue;
+                }
+                let value = self.posted_value(step, handle, edge.edge_inline_property_bytes())?;
+                PER_VERTEX_EDGE_POSTINGS.with_borrow_mut(|postings| {
+                    let edge = handle.property_edge();
+                    if value != PostedValue::Null {
+                        postings.remove(&key(step.physical_index_id, edge, PostedValue::Null));
+                    }
+                    postings.insert(key(step.physical_index_id, edge, value));
+                });
+                posted = posted.saturating_add(1);
+            }
+            next_owner = owner.saturating_add(1);
+        }
+        Ok(PerVertexBuild::Building { next_owner })
+    }
+
+    /// The value `handle`'s edge is posted under: its INLINE or sidecar value's index key, or
+    /// `NULL` when it has none (or one no index can order), as maintenance posts it.
+    fn posted_value(
+        &self,
+        step: &PerVertexEdgeIndexStep,
+        handle: EdgeHandle,
+        inline_property_bytes: &[u8],
+    ) -> Result<PostedValue, GraphStoreError> {
+        let inline =
+            crate::property::inline_index_values(handle.label_id.raw(), inline_property_bytes)
+                .map_err(|detail| GraphStoreError::FederatedExpandPayload { detail })?
+                .into_iter()
+                .find(|(membership, _, _)| membership.physical_index_id == step.physical_index_id)
+                .map(|(_, _, value)| value);
+        let value =
+            inline.or_else(|| self.edge_property_at_canonical_handle(handle, step.property));
+        Ok(value
+            .as_ref()
+            .and_then(crate::property::sortable_index_key)
+            .map_or(PostedValue::Null, PostedValue::Value))
+    }
+
+    /// Whether every edge this shard held when the per-vertex index `physical_index_id` was
+    /// created is posted, so a read can rely on it.
+    pub(crate) fn per_vertex_index_built(physical_index_id: PhysicalIndexId) -> bool {
+        PER_VERTEX_EDGE_BUILDS.with_borrow(|builds| builds.get(physical_index_id))
+            == Some(PerVertexBuild::Built)
     }
 }
 
@@ -427,5 +558,92 @@ mod tests {
             .collect();
         edges.sort_by(|a, b| (&a.value, a.target, a.rank).cmp(&(&b.value, b.target, b.rank)));
         edges
+    }
+
+    /// A build posts the edges that existed before the index, in bounded steps, with writes
+    /// between the steps; it is built only at the end. A drop takes every posting away.
+    #[test]
+    fn build_posts_existing_edges_and_drop_removes_them() {
+        use gleaph_graph_kernel::federation::PerVertexEdgeIndexAction;
+        let store = GraphStore::new();
+        let label = EdgeLabelId::from_raw(44);
+        let property = PropertyId::from_raw(79);
+        let wire =
+            super::super::helpers::wire_catalog_label(Some(label), EdgeDirectedness::Directed);
+        let vertices: Vec<VertexId> = (0..5)
+            .map(|_| store.insert_vertex().expect("vertex"))
+            .collect();
+        // Edges written before the index exists: no postings.
+        let mut handles = Vec::new();
+        for (at, &owner) in vertices.iter().enumerate() {
+            for (offset, &target) in vertices.iter().enumerate().take(3) {
+                let handle = store
+                    .insert_directed_edge(owner, target, Some(label))
+                    .expect("edge");
+                if (at + offset) % 2 == 0 {
+                    store
+                        .set_edge_property(
+                            handle.occurrence(EdgeOrientation::Forward),
+                            property,
+                            Value::Int64(i64::try_from(at * 3 + offset).expect("small")),
+                        )
+                        .expect("set");
+                }
+                handles.push(handle);
+            }
+        }
+        let _catalog = per_vertex_catalog(label, property);
+        let step = |action| PerVertexEdgeIndexStep {
+            physical_index_id: index(),
+            label,
+            property,
+            action,
+        };
+        let build = step(PerVertexEdgeIndexAction::Build { max_edges: 4 });
+        assert_eq!(
+            store
+                .per_vertex_edge_index_step(&build)
+                .expect("first step"),
+            PerVertexEdgeIndexProgress::Continuing
+        );
+        assert!(!GraphStore::per_vertex_index_built(index()));
+        // A write between steps, on an owner the build has not reached.
+        let last = *handles.last().expect("edges");
+        store
+            .set_edge_property(
+                last.occurrence(EdgeOrientation::Forward),
+                property,
+                Value::Int64(-1),
+            )
+            .expect("set between steps");
+        let mut steps = 1;
+        while store.per_vertex_edge_index_step(&build).expect("step")
+            == PerVertexEdgeIndexProgress::Continuing
+        {
+            steps += 1;
+            assert!(steps < 20, "the build ends");
+        }
+        assert!(steps >= 2, "bounded steps");
+        assert!(GraphStore::per_vertex_index_built(index()));
+        for &owner in &vertices {
+            assert_eq!(
+                posted(owner, KeyOrder::Ascending),
+                expected(&store, owner, wire, property)
+            );
+        }
+        // A built index answers a further build step at once.
+        assert_eq!(
+            store.per_vertex_edge_index_step(&build).expect("built"),
+            PerVertexEdgeIndexProgress::Finished
+        );
+
+        let drop = step(PerVertexEdgeIndexAction::Drop { max_postings: 4 });
+        while store.per_vertex_edge_index_step(&drop).expect("drop step")
+            == PerVertexEdgeIndexProgress::Continuing
+        {}
+        assert!(!GraphStore::per_vertex_index_built(index()));
+        for &owner in &vertices {
+            assert!(posted(owner, KeyOrder::Ascending).is_empty());
+        }
     }
 }

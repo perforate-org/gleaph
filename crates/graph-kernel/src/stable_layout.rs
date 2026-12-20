@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
-/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21), remote copies (22–24), gone remote vertices (25), per-vertex edge postings (26): 27 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
+/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21), remote copies (22–24), gone remote vertices (25), per-vertex edge postings and builds (26–27): 28 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -542,6 +542,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "properties",
             "(PhysicalIndexId, owner, value or NULL, target, rank) chunked postings: each vertex's outgoing edges of a label ordered by an edge property (ADR 0173), written with the edge",
             RebuildPath::SyncCoUpdate,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "PER_VERTEX_EDGE_BUILDS",
+            27,
+            StableMemoryClass::Maintenance,
+            "properties",
+            "PhysicalIndexId -> building from an owner, or built: how far a per-vertex edge index has posted the edges this shard held when it was created (ADR 0173); only a built one is read",
+            RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
     ],
@@ -1125,6 +1134,16 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::Unaudited,
         ),
+        // ADR 0173: a per-vertex edge index posted from the edges its shards already held.
+        region(
+            "ROUTER_PER_VERTEX_EDGE_INDEX_JOBS",
+            62,
+            StableMemoryClass::Maintenance,
+            "per-vertex edge index lane",
+            "PhysicalIndexId → PerVertexEdgeIndexJob: graph, edge label, property, Building | Dropping, and the graph shards frozen at CREATE or DROP time that have not reported the stage finished",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
     ],
 };
 
@@ -1585,8 +1604,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 27);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(26));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 28);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(27));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1622,6 +1641,7 @@ mod tests {
                 "REMOTE_COPIES_APPLIED",
                 "GONE_REMOTE_VERTICES",
                 "PER_VERTEX_EDGE_POSTINGS",
+                "PER_VERTEX_EDGE_BUILDS",
             ]
         );
         assert_eq!(
@@ -1707,8 +1727,8 @@ mod tests {
     #[test]
     fn router_layout_registry_matches_baseline() {
         assert_layout(&ROUTER_STABLE_LAYOUT);
-        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 62);
-        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(61));
+        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 63);
+        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(62));
         assert_eq!(
             ROUTER_STABLE_LAYOUT.regions[20].symbol,
             "ROUTER_NEXT_PHYSICAL_INDEX_ID"

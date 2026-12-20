@@ -116,6 +116,7 @@ pub(crate) mod instr_log;
 mod instr_log;
 mod label_backfill;
 mod label_stats_projection;
+mod per_vertex_edge_index;
 mod plan_subplans;
 mod planner_stats;
 mod policy_pushdown;

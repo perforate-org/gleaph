@@ -36,3 +36,8 @@ index in its own order.
 - The catalog records it as its own kind, `IndexedPropertyKind::PerVertexEdge`, so no graph-wide
   edge lookup, graph-index maintenance or posting purge can pick it up by mistake. Schema
   migration does not build it; `CREATE INDEX` does.
+- `CREATE INDEX` makes writes keep the index at once; the edges already there are posted by the
+  Router's recovery lane, one bounded step per shard, and a shard reads the index only once it
+  reports its build finished. What writes post for an edge the build has not reached yet is
+  already right, so posting each edge's current state again converges to an exact index. A shard attached after `CREATE INDEX` never builds
+  it and keeps expanding edges. `DROP INDEX` turns the same job into removing the postings.
