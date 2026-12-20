@@ -8,8 +8,12 @@ JanusGraph and ArangoDB, and like theirs it orders by the edge's own property, n
 `ON (r.at)` without the leading vertex variable keeps meaning the graph-wide edge index of ADR 0009.
 
 Unlike ADR 0009's graph-wide edge postings, these postings stay on the graph shard, in its own
-stable memory, keyed `(physical index, owner, value, target, rank)` in a `PostingLists`
-(`gleaph-posting-lists`, the chunked set graph-index uses). They follow the home copy of an edge
+stable memory, in a `PostingLists` (`gleaph-posting-lists`, the chunked set graph-index uses).
+A value's index key splits into a shape and a 64-bit word: an integer is its own word, any other
+key its last eight bytes after a prefix the shape names. A posting lists under `(physical index,
+owner, shape)` with the member `(word, target, rank)`, so one vertex's edges whose values share a
+shape, every timestamp of this century say, are one list packed as word steps and targets, and a
+read merges a vertex's few lists by value. They follow the home copy of an edge
 (ADR 0161), which holds its sidecar properties: the shard writes them in the same step as the edge
 and the property, from the same posting operations it queues for graph-index for a graph-wide
 index, rank moves (ADR 0160) included. An edge without the property is posted with `NULL`, which
@@ -29,8 +33,10 @@ index in its own order.
   property. An index on `<-` or `~` would need entries on the far end's shard, which has only the
   mirror copy.
 - Postings are written with the edge, so a vertex's own new edge is in its next read.
-- The index costs stable memory on the shard, about 20 to 35 bytes an edge with the front-coded
-  keys of the generic layout.
+- The index costs stable memory on the shard: about 7 bytes an edge for a vertex with hundreds of
+  timestamped or integer-valued edges, about 20 for one with ten, where each list's chunk holds
+  its full key. A value that fits no word, such as a long string, is a list of its own under its
+  prefix, front-coded against its neighbours as before.
 - The owner stays unlabeled (`FOR (u)-[r:L]->()`, not `(u:User)`): a label on it would make the
   index follow vertex label changes as well as edges.
 - The catalog records it as its own kind, `IndexedPropertyKind::PerVertexEdge`, so no graph-wide

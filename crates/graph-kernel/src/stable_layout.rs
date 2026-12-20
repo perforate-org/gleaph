@@ -540,7 +540,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             26,
             StableMemoryClass::Derived,
             "properties",
-            "(PhysicalIndexId, owner, value or NULL, target, rank) chunked postings: each vertex's outgoing edges of a label ordered by an edge property (ADR 0173), written with the edge",
+            "(PhysicalIndexId, owner, value shape) lists of (value word, target, rank) chunked postings: each vertex's outgoing edges of a label ordered by an edge property (ADR 0173), written with the edge",
             RebuildPath::SyncCoUpdate,
             ProductionCompat::VersionedSurvivor,
         ),
