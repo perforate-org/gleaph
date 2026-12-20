@@ -1440,9 +1440,9 @@ mod tests {
         );
         let members = [
             0,
-            (2 << 32) | 10,
-            (2 << 32) | 200,
-            (7 << 32) | 3,
+            (2 << 32) | 0xA,
+            (2 << 32) | 0xC8,
+            (7 << 32) | 0x3,
             tail.member,
         ];
         // A list's chunk: its members as gaps alone.
@@ -1457,7 +1457,7 @@ mod tests {
                 .all(|&m| decoded.holds(&posting(&tail, m).encode()))
         );
         assert!(!decoded.holds(&posting(&tail, 1).encode()));
-        assert!(!decoded.holds(&posting(&tail, (2 << 32) | 11).encode()));
+        assert!(!decoded.holds(&posting(&tail, (2 << 32) | 0xB).encode()));
         // Lone postings side by side, front-coded.
         let lone: Vec<NamedKey> = ["another value", "value", "value-2", "zz"]
             .iter()
