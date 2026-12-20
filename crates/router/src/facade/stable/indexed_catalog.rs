@@ -468,6 +468,9 @@ pub(crate) fn load_graph_stats(graph_id: GraphId) -> RouterGraphStats {
                         ancestor_property_id,
                     });
                 }
+                // Per-vertex edge indexes serve ordered expansion, not graph-wide edge
+                // lookups (ADR 0173); the planner learns of them separately.
+                IndexedPropertyKind::PerVertexEdge => {}
                 IndexedPropertyKind::Edge => {
                     edge.insert(def.property_id);
                     let Some(direction) = def.edge_direction else {
@@ -535,6 +538,9 @@ pub(crate) fn load_indexed_property_catalog(graph_id: GraphId) -> IndexedPropert
                         ancestor_property_id,
                     });
                 }
+                // Not a graph-wide edge membership: the shard-side store of ADR 0173 owns
+                // its maintenance, so it never enters the graph-index pending queue.
+                IndexedPropertyKind::PerVertexEdge => {}
                 IndexedPropertyKind::Edge => {
                     let Some(direction) = def.edge_direction else {
                         continue;
@@ -1100,12 +1106,18 @@ fn validate_kind_direction(
     edge_direction: Option<EdgeIndexDirection>,
 ) -> Result<(), RouterError> {
     match (kind, edge_direction) {
-        (IndexedPropertyKind::Vertex, None) | (IndexedPropertyKind::Edge, Some(_)) => Ok(()),
+        (IndexedPropertyKind::Vertex, None)
+        | (IndexedPropertyKind::Edge, Some(_))
+        | (IndexedPropertyKind::PerVertexEdge, Some(EdgeIndexDirection::Outgoing)) => Ok(()),
         (IndexedPropertyKind::Vertex, Some(_)) => Err(RouterError::InvalidArgument(
             "vertex index cannot carry an edge direction".into(),
         )),
         (IndexedPropertyKind::Edge, None) => Err(RouterError::InvalidArgument(
             "edge index requires an edge direction".into(),
+        )),
+        // Only the source's home copy holds an edge's properties (ADR 0161, ADR 0173).
+        (IndexedPropertyKind::PerVertexEdge, _) => Err(RouterError::InvalidArgument(
+            "per-vertex edge index follows outgoing edges only".into(),
         )),
     }
 }
@@ -1307,9 +1319,9 @@ fn reject_duplicate_edge_identity(
     property_id: PropertyId,
     edge_direction: Option<EdgeIndexDirection>,
 ) -> Result<(), RouterError> {
-    if kind == IndexedPropertyKind::Edge
+    if kind != IndexedPropertyKind::Vertex
         && with_graph_records(graph_id, |def| {
-            def.kind == IndexedPropertyKind::Edge
+            def.kind == kind
                 && def.label_id == label_id
                 && def.property_id == property_id
                 && def.edge_direction == edge_direction

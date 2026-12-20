@@ -159,7 +159,8 @@ pub enum TextIndexDdlParseError {
 /// The property a `CREATE INDEX` covers, taken from its `FOR` pattern and `ON` reference.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexTarget {
-    /// Whether the `FOR` pattern names a vertex `(n:L)` or a bracket edge `()-[e:L]-()`.
+    /// Whether the `FOR` pattern names a vertex `(n:L)`, a bracket edge `()-[e:L]-()`, or
+    /// the outgoing edges of each vertex `(u)-[e:L]->()` (ADR 0173).
     pub kind: IndexedPropertyKind,
     /// The vertex or edge label in the `FOR` pattern.
     pub label: String,
@@ -309,6 +310,17 @@ pub enum IndexDdlParseError {
         "edge FOR pattern must use bracket form -[var:Label]-; slash form is not supported in CREATE INDEX"
     )]
     SlashEdgePatternNotSupported,
+    /// A per-vertex edge index names a label on its owner vertex (`(u:User)-[r:L]->()`); the
+    /// index would then depend on vertex labels changing, so the owner stays unlabeled.
+    #[error("per-vertex edge index owner must be unlabeled: FOR (u)-[r:L]->()")]
+    OwnerLabelNotSupported,
+    /// A per-vertex edge index is written with an edge direction other than `->`. Only the
+    /// source vertex's home copy holds the edge's properties (ADR 0161, ADR 0173).
+    #[error("per-vertex edge index must follow outgoing edges: FOR (u)-[r:L]->()")]
+    PerVertexDirectionNotSupported,
+    /// `ON (...)` of a per-vertex edge index does not lead with the owner vertex variable.
+    #[error("per-vertex edge index must be ON (<owner>, <edge>.<prop>)")]
+    PerVertexOwnerMismatch,
 }
 
 /// One parsed vertex uniqueness-constraint statement (ADR 0030).
@@ -1391,10 +1403,15 @@ fn parse_statement(cur: &mut Cursor<'_>) -> Result<IndexDdlStatement, IndexDdlPa
             cur.skip_ws();
         }
         cur.expect_ascii_ci("FOR")?;
-        let (kind, label, edge_direction) = parse_for_pattern(cur)?;
+        let ForPattern {
+            kind,
+            label,
+            edge_direction,
+            owner,
+        } = parse_for_pattern(cur)?;
         cur.skip_ws();
         cur.expect_ascii_ci("ON")?;
-        let property = parse_on_property(cur)?;
+        let property = parse_on_property(cur, owner.as_deref())?;
         cur.skip_ws();
         cur.try_consume(';');
         Ok(IndexDdlStatement::Create {
@@ -1425,29 +1442,69 @@ fn parse_statement(cur: &mut Cursor<'_>) -> Result<IndexDdlStatement, IndexDdlPa
     }
 }
 
-fn parse_for_pattern(
-    cur: &mut Cursor<'_>,
-) -> Result<(IndexedPropertyKind, String, Option<EdgeDirection>), IndexDdlParseError> {
+/// What a `FOR` pattern names.
+struct ForPattern {
+    kind: IndexedPropertyKind,
+    label: String,
+    edge_direction: Option<EdgeDirection>,
+    /// The owner vertex variable of a per-vertex edge index; `ON` must lead with it.
+    owner: Option<String>,
+}
+
+fn parse_for_pattern(cur: &mut Cursor<'_>) -> Result<ForPattern, IndexDdlParseError> {
     cur.expect('(')?;
     cur.skip_ws();
     if cur.peek() == Some(')') {
         cur.expect(')')?;
-        cur.skip_ws();
-        reject_slash_edge_pattern(cur)?;
-        let (label, direction) = parse_for_edge_pattern(cur)?;
-        cur.skip_ws();
-        cur.expect('(')?;
-        cur.skip_ws();
-        cur.expect(')')?;
-        Ok((IndexedPropertyKind::Edge, label, Some(direction)))
-    } else {
-        let _var = cur.parse_ident()?;
-        cur.expect(':')?;
-        let label = cur.parse_ident()?;
-        cur.skip_ws();
-        cur.expect(')')?;
-        Ok((IndexedPropertyKind::Vertex, label, None))
+        let (label, direction) = parse_edge_after_source(cur)?;
+        return Ok(ForPattern {
+            kind: IndexedPropertyKind::Edge,
+            label,
+            edge_direction: Some(direction),
+            owner: None,
+        });
     }
+    let var = cur.parse_ident()?;
+    if cur.try_consume(')') {
+        let (label, direction) = parse_edge_after_source(cur)?;
+        if direction != EdgeDirection::PointingRight {
+            return Err(IndexDdlParseError::PerVertexDirectionNotSupported);
+        }
+        return Ok(ForPattern {
+            kind: IndexedPropertyKind::PerVertexEdge,
+            label,
+            edge_direction: Some(direction),
+            owner: Some(var),
+        });
+    }
+    cur.expect(':')?;
+    let label = cur.parse_ident()?;
+    cur.skip_ws();
+    cur.expect(')')?;
+    cur.skip_ws();
+    if matches!(cur.peek(), Some('-' | '<' | '~')) {
+        return Err(IndexDdlParseError::OwnerLabelNotSupported);
+    }
+    Ok(ForPattern {
+        kind: IndexedPropertyKind::Vertex,
+        label,
+        edge_direction: None,
+        owner: None,
+    })
+}
+
+/// Parses `-[e:L]->()` (any bracket arrow form) after the source vertex's `)`.
+fn parse_edge_after_source(
+    cur: &mut Cursor<'_>,
+) -> Result<(String, EdgeDirection), IndexDdlParseError> {
+    cur.skip_ws();
+    reject_slash_edge_pattern(cur)?;
+    let (label, direction) = parse_for_edge_pattern(cur)?;
+    cur.skip_ws();
+    cur.expect('(')?;
+    cur.skip_ws();
+    cur.expect(')')?;
+    Ok((label, direction))
 }
 
 /// Slash edge patterns (`-/L/->`, `~/L/~`, …) bind no edge variable; `ON (e.prop)` requires
@@ -1542,9 +1599,20 @@ fn parse_edge_pattern_filler(cur: &mut Cursor<'_>) -> Result<String, IndexDdlPar
     Ok(cur.parse_ident()?)
 }
 
-fn parse_on_property(cur: &mut Cursor<'_>) -> Result<String, IndexDdlParseError> {
+/// Parses `ON (<var>.<path>)`, or `ON (<owner>, <var>.<path>)` when `owner` is the owner
+/// vertex variable of a per-vertex edge index.
+fn parse_on_property(
+    cur: &mut Cursor<'_>,
+    owner: Option<&str>,
+) -> Result<String, IndexDdlParseError> {
     cur.expect('(')?;
     cur.skip_ws();
+    if let Some(owner) = owner {
+        let lead = cur.parse_ident()?;
+        if lead != owner || !cur.try_consume(',') {
+            return Err(IndexDdlParseError::PerVertexOwnerMismatch);
+        }
+    }
     let _var = cur.parse_ident()?;
     cur.expect('.')?;
     let mut parts = vec![cur.parse_ident()?];
@@ -1760,6 +1828,57 @@ mod tests {
         };
         assert_eq!(target.kind, IndexedPropertyKind::Edge);
         assert_eq!(target.edge_direction, Some(EdgeDirection::PointingRight));
+    }
+
+    #[test]
+    fn parses_per_vertex_edge_index() {
+        let IndexDdlStatement::Create { target, .. } =
+            parse_one("CREATE INDEX posts_by_time FOR (u)-[r:POSTED]->() ON (u, r.at)")
+        else {
+            panic!("expected per-vertex edge index");
+        };
+        assert_eq!(
+            target,
+            IndexTarget {
+                kind: IndexedPropertyKind::PerVertexEdge,
+                label: "POSTED".into(),
+                property: "at".into(),
+                edge_direction: Some(EdgeDirection::PointingRight),
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_per_vertex_edge_index_outside_v1() {
+        let error = |query: &str| {
+            try_parse(query)
+                .expect("index DDL")
+                .expect_err("rejected per-vertex form")
+        };
+        assert_eq!(
+            error("CREATE INDEX p FOR (u)<-[r:POSTED]-() ON (u, r.at)"),
+            IndexDdlParseError::PerVertexDirectionNotSupported
+        );
+        assert_eq!(
+            error("CREATE INDEX p FOR (u)~[r:POSTED]~() ON (u, r.at)"),
+            IndexDdlParseError::PerVertexDirectionNotSupported
+        );
+        assert_eq!(
+            error("CREATE INDEX p FOR (u:User)-[r:POSTED]->() ON (u, r.at)"),
+            IndexDdlParseError::OwnerLabelNotSupported
+        );
+        assert_eq!(
+            error("CREATE INDEX p FOR (u)-[r:POSTED]->() ON (r.at)"),
+            IndexDdlParseError::PerVertexOwnerMismatch
+        );
+        assert_eq!(
+            error("CREATE INDEX p FOR (u)-[r:POSTED]->() ON (v, r.at)"),
+            IndexDdlParseError::PerVertexOwnerMismatch
+        );
+        assert_eq!(
+            error("CREATE INDEX p FOR (u)-/POSTED/->() ON (u, r.at)"),
+            IndexDdlParseError::SlashEdgePatternNotSupported
+        );
     }
 
     #[test]
