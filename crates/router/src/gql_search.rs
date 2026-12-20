@@ -7957,6 +7957,7 @@ mod tests {
                 property_projection: None,
             },
             PlanOp::Expand {
+                ordered_by: None,
                 src: "a".into(),
                 edge: "e".into(),
                 dst: "d".into(),
@@ -8249,6 +8250,7 @@ mod tests {
         plan.ops_mut().insert(
             2,
             PlanOp::Expand {
+                ordered_by: None,
                 src: "d".into(),
                 edge: "e".into(),
                 dst: "x".into(),

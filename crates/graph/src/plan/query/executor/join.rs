@@ -665,6 +665,7 @@ mod tests {
                         property_projection: None,
                     },
                     PlanOp::Expand {
+                        ordered_by: None,
                         src: "a".into(),
                         edge: "r".into(),
                         dst: "b".into(),
@@ -1008,6 +1009,7 @@ mod tests {
                         property_projection: None,
                     },
                     PlanOp::Expand {
+                        ordered_by: None,
                         src: "a".into(),
                         edge: "r".into(),
                         dst: "b".into(),

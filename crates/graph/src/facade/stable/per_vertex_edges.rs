@@ -350,23 +350,42 @@ impl<M: Memory> PerVertexEdgePostings<M> {
     }
 
     /// `owner`'s edges in index `physical_index_id`, by value in `order` (`NULL` last when
-    /// ascending, first when descending), then by target and rank the same way.
+    /// ascending, first when descending), then by target and rank the same way; past `after`
+    /// when given, which resumes an earlier read.
     pub(crate) fn owner_edges(
         &self,
         physical_index_id: PhysicalIndexId,
         owner: u32,
         order: KeyOrder,
+        after: Option<&PostedEdge>,
     ) -> Box<dyn Iterator<Item = PostedEdge> + '_> {
-        let lowest = lowest_of(physical_index_id, owner);
-        let highest = highest_of(physical_index_id, owner);
+        let lowest = Bound::Included(lowest_of(physical_index_id, owner));
+        let highest = Bound::Included(highest_of(physical_index_id, owner));
+        let resume = after.map(|edge| {
+            Bound::Excluded(PerVertexEdgeKey {
+                physical_index_id,
+                owner,
+                value: edge.value.clone(),
+                target: edge.target,
+                rank: edge.rank,
+            })
+        });
         let posted = |key: PerVertexEdgeKey| PostedEdge {
             value: key.value,
             target: key.target,
             rank: key.rank,
         };
         match order {
-            KeyOrder::Ascending => Box::new(self.lists.range(lowest..=highest).map(posted)),
-            KeyOrder::Descending => Box::new(self.lists.range_back(lowest..=highest).map(posted)),
+            KeyOrder::Ascending => Box::new(
+                self.lists
+                    .range((resume.unwrap_or(lowest), highest))
+                    .map(posted),
+            ),
+            KeyOrder::Descending => Box::new(
+                self.lists
+                    .range_back((lowest, resume.unwrap_or(highest)))
+                    .map(posted),
+            ),
         }
     }
 }
@@ -449,17 +468,41 @@ mod tests {
         let index = PhysicalIndexId::new(1).expect("index id");
         let targets = |order| -> Vec<u32> {
             postings
-                .owner_edges(index, 7, order)
+                .owner_edges(index, 7, order, None)
                 .map(|edge| edge.target)
                 .collect()
         };
         assert_eq!(targets(KeyOrder::Ascending), [2, 3, 4, 5]);
         assert_eq!(targets(KeyOrder::Descending), [5, 4, 3, 2]);
+        // A read resumes past the edge it stopped at, either way.
+        let resumed = |order, after: PerVertexEdgeKey| -> Vec<u32> {
+            let after = PostedEdge {
+                value: after.value,
+                target: after.target,
+                rank: after.rank,
+            };
+            postings
+                .owner_edges(index, 7, order, Some(&after))
+                .map(|edge| edge.target)
+                .collect()
+        };
+        assert_eq!(
+            resumed(KeyOrder::Ascending, key(1, 7, Some(&[1]), 3, 0)),
+            [4, 5]
+        );
+        assert_eq!(
+            resumed(KeyOrder::Descending, key(1, 7, Some(&[9, 9]), 4, 0)),
+            [3, 2]
+        );
+        assert_eq!(
+            resumed(KeyOrder::Descending, key(1, 7, None, 5, 0)),
+            [4, 3, 2]
+        );
 
         postings.rerank(&key(1, 7, Some(&[1]), 2, 1), 0);
         assert_eq!(
             postings
-                .owner_edges(index, 7, KeyOrder::Ascending)
+                .owner_edges(index, 7, KeyOrder::Ascending, None)
                 .next()
                 .map(|edge| edge.rank),
             Some(0)

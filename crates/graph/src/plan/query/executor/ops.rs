@@ -20,7 +20,9 @@ use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
 use super::context::ExecuteCtx;
 use super::distinct_edges::binds_distinct_edges;
-use super::expand::{ForeignDsts, VarLenCrossings, execute_expand, execute_var_len_expand};
+use super::expand::{
+    ForeignDsts, OrderedExpandTop, VarLenCrossings, execute_expand, execute_var_len_expand,
+};
 use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
 use super::path::execute_shortest_path;
@@ -525,12 +527,7 @@ async fn execute_ordered_index_top(
     else {
         return Ok(None);
     };
-    let evaluator = ctx.expr_evaluator(None);
-    let wanted = match offset {
-        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
-        None => 0,
-    }
-    .saturating_add(limit_value(&evaluator.eval_expr(&PlanRow::new(), k)?)?);
+    let wanted = top_k_wanted(ctx, k, offset.as_ref())?;
     if wanted == 0 {
         return Ok(Some(Vec::new()));
     }
@@ -565,6 +562,21 @@ async fn execute_ordered_index_top(
     Ok(Some(kept))
 }
 
+/// The rows a `TopK` with limit `k` after `offset` keeps or skips: what an ordered read must
+/// deliver before it may stop.
+pub(super) fn top_k_wanted(
+    ctx: &ExecuteCtx<'_>,
+    k: &leaph_gql::ast::Expr,
+    offset: Option<&leaph_gql::ast::Expr>,
+) -> Result<usize, PlanQueryError> {
+    let evaluator = ctx.expr_evaluator(None);
+    Ok(match offset {
+        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
+        None => 0,
+    }
+    .saturating_add(limit_value(&evaluator.eval_expr(&PlanRow::new(), k)?)?))
+}
+
 /// The smallest index page an ordered top read asks for, so a small `LIMIT` behind a selective
 /// filter does not cost a call per row.
 const MIN_ORDERED_PAGE_HITS: u32 = 64;
@@ -597,6 +609,11 @@ pub(crate) fn execute_ops_from<'a>(
             {
                 rows = taken;
                 op_idx = top;
+                continue;
+            }
+            if let Some(ordered) = OrderedExpandTop::find(ctx, ops, op_idx) {
+                rows = ordered.execute(ctx, rows, ops).await?;
+                op_idx = ordered.top();
                 continue;
             }
             if let Some(limit_idx) = limited_streaming_prefix_limit_idx(ops, op_idx) {
@@ -1419,6 +1436,7 @@ mod tests {
             .insert_vertex_named(["OptManualN"], Vec::<(&str, Value)>::new())
             .expect("insert n");
         let expand = PlanOp::Expand {
+            ordered_by: None,
             src: "n".into(),
             edge: "e".into(),
             dst: "m".into(),

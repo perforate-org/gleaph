@@ -23,7 +23,6 @@ use gleaph_graph_kernel::federation::{
 };
 use gleaph_graph_kernel::index::{EdgeIndexPlacement, PhysicalIndexId};
 use leaph_gql_planner::plan::KeyOrder;
-use std::ops::ControlFlow;
 
 use super::GraphStore;
 use super::error::GraphStoreError;
@@ -137,21 +136,21 @@ impl GraphStore {
         });
     }
 
-    /// Visits `owner`'s edges in the per-vertex index `physical_index_id`, by value in `order`,
-    /// until `visit` breaks.
-    pub(crate) fn visit_per_vertex_edges(
+    /// Up to `limit` of `owner`'s edges in the per-vertex index `physical_index_id`, by value in
+    /// `order`, past `after` when it resumes an earlier page.
+    pub(crate) fn per_vertex_edge_page(
         physical_index_id: PhysicalIndexId,
         owner: VertexId,
         order: KeyOrder,
-        mut visit: impl FnMut(PostedEdge) -> ControlFlow<()>,
-    ) {
+        after: Option<&PostedEdge>,
+        limit: usize,
+    ) -> Vec<PostedEdge> {
         PER_VERTEX_EDGE_POSTINGS.with_borrow(|postings| {
-            for edge in postings.owner_edges(physical_index_id, u32::from(owner), order) {
-                if visit(edge).is_break() {
-                    return;
-                }
-            }
-        });
+            postings
+                .owner_edges(physical_index_id, u32::from(owner), order, after)
+                .take(limit)
+                .collect()
+        })
     }
 }
 
@@ -352,12 +351,15 @@ mod tests {
     }
 
     fn posted(owner: VertexId, order: KeyOrder) -> Vec<PostedEdge> {
-        let mut out = Vec::new();
-        GraphStore::visit_per_vertex_edges(index(), owner, order, |edge| {
-            out.push(edge);
-            ControlFlow::Continue(())
-        });
-        out
+        // Two-edge pages, so every read also resumes.
+        let mut out: Vec<PostedEdge> = Vec::new();
+        loop {
+            let page = GraphStore::per_vertex_edge_page(index(), owner, order, out.last(), 2);
+            if page.is_empty() {
+                return out;
+            }
+            out.extend(page);
+        }
     }
 
     /// Random inserts (parallel edges included), property sets and removals, and deletes, each
