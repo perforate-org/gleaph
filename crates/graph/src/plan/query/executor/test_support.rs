@@ -76,6 +76,8 @@ pub struct MockPropertyIndex {
     pub edge_range_calls: RefCell<Vec<(u32, PostingRangeRequest, Option<u16>)>>,
     /// Hits returned by [`PropertyIndexLookup::lookup_edge_range`].
     pub edge_range_hits: RefCell<Vec<EdgePostingHit>>,
+    /// Recorded `(order, limit)` of paged range calls, served from [`Self::range_hits`].
+    pub range_page_calls: RefCell<Vec<(leaph_gql_planner::plan::KeyOrder, u32)>>,
 }
 
 impl MockPropertyIndex {
@@ -170,6 +172,47 @@ impl PropertyIndexLookup for MockPropertyIndex {
             .borrow_mut()
             .push((property_id, req.clone()));
         Ok(self.range_hits.borrow().clone())
+    }
+
+    /// Pages [`Self::range_hits`] (ascending) in `order`; the cursor names the last hit's vertex.
+    async fn lookup_range_page(
+        &self,
+        req: &gleaph_graph_kernel::index::LookupRangePageRequest,
+        order: leaph_gql_planner::plan::KeyOrder,
+    ) -> Result<gleaph_graph_kernel::index::PostingHitPage, PlanQueryError> {
+        use gleaph_graph_kernel::index::{PostingHitPage, PropertyPostingCursor};
+        self.range_page_calls.borrow_mut().push((order, req.limit));
+        let mut hits = self.range_hits.borrow().clone();
+        if order == leaph_gql_planner::plan::KeyOrder::Descending {
+            hits.reverse();
+        }
+        let start = req.after.as_ref().map_or(0, |cursor| {
+            hits.iter()
+                .position(|hit| {
+                    hit.shard_id == cursor.shard_id && hit.vertex_id == cursor.vertex_id
+                })
+                .map_or(hits.len(), |at| at + 1)
+        });
+        let rest = &hits[start..];
+        let limit = req.limit as usize;
+        if rest.len() <= limit {
+            return Ok(PostingHitPage {
+                hits: rest.to_vec(),
+                next: None,
+                done: true,
+            });
+        }
+        let page = rest[..limit].to_vec();
+        let last = page.last().expect("a page of at least one hit");
+        Ok(PostingHitPage {
+            next: Some(PropertyPostingCursor {
+                value: Vec::new(),
+                shard_id: last.shard_id,
+                vertex_id: last.vertex_id,
+            }),
+            hits: page,
+            done: false,
+        })
     }
 
     async fn lookup_edge_range(

@@ -827,17 +827,8 @@ impl IndexStore {
             return Ok(empty_posting_page());
         }
         let upper = high.clone();
-        let lower = match &req.after {
-            Some(cursor) => {
-                ensure_index_value_key(&cursor.value)
-                    .map_err(|_| IndexError::IndexValueKeyTooLarge)?;
-                let cursor_key = PostingKey {
-                    physical_index_id: req.physical_index_id,
-                    property_id: req.property_id,
-                    value: cursor.value.clone(),
-                    shard_id: cursor.shard_id,
-                    vertex_id: cursor.vertex_id,
-                };
+        let lower = match range_page_cursor(req)? {
+            Some(cursor_key) => {
                 // A cursor outside the requested range would silently change the interval. Clamp it
                 // to the interval boundary; if it is already at or beyond `high` the page is empty.
                 if let Bound::Excluded(high_key) = &high
@@ -854,6 +845,42 @@ impl IndexStore {
             None => Bound::Included(low),
         };
         Ok(collect_vertex_posting_page(lower, upper, limit))
+    }
+
+    /// [`Self::lookup_range_page`] walking down: at most `limit` hits from the top of the range,
+    /// each page resuming below the cursor of the last.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::lookup_range_page`].
+    pub fn lookup_range_page_descending(
+        &self,
+        req: &LookupRangePageRequest,
+    ) -> Result<PostingHitPage, IndexError> {
+        ensure_posting_range_request(&req.range)?;
+        let limit = clamp_posting_page_limit(req.limit);
+        let (low, high) =
+            posting_key_half_open_range(req.physical_index_id, req.property_id, &req.range);
+        if let Bound::Excluded(high_key) = &high
+            && low >= *high_key
+        {
+            return Ok(empty_posting_page());
+        }
+        let upper = match range_page_cursor(req)? {
+            // A cursor at or below `low` has walked the whole range; one above `high` is clamped to
+            // it, as the ascending walk clamps one below `low`.
+            Some(cursor_key) if cursor_key <= low => return Ok(empty_posting_page()),
+            Some(cursor_key) => match high {
+                Bound::Excluded(high_key) if high_key <= cursor_key => Bound::Excluded(high_key),
+                _ => Bound::Excluded(cursor_key),
+            },
+            None => high,
+        };
+        Ok(collect_vertex_posting_page_back(
+            Bound::Included(low),
+            upper,
+            limit,
+        ))
     }
 
     /// Bounded range-walk plus equality sieves: walk `range_property_id` over `[low, high)`
@@ -967,44 +994,66 @@ fn empty_posting_page() -> PostingHitPage {
 
 /// Collect at most `limit` vertex posting hits over `(lower, upper)`, reading one extra key to
 /// detect a further page. The resume cursor is the last retained hit's full key.
+/// The posting key a range page resumes from: the last hit of the page before.
+fn range_page_cursor(req: &LookupRangePageRequest) -> Result<Option<PostingKey>, IndexError> {
+    let Some(cursor) = &req.after else {
+        return Ok(None);
+    };
+    ensure_index_value_key(&cursor.value).map_err(|_| IndexError::IndexValueKeyTooLarge)?;
+    Ok(Some(PostingKey {
+        physical_index_id: req.physical_index_id,
+        property_id: req.property_id,
+        value: cursor.value.clone(),
+        shard_id: cursor.shard_id,
+        vertex_id: cursor.vertex_id,
+    }))
+}
+
+/// [`collect_vertex_posting_page`] walking down from `upper`.
+fn collect_vertex_posting_page_back(
+    lower: Bound<PostingKey>,
+    upper: Bound<PostingKey>,
+    limit: usize,
+) -> PostingHitPage {
+    INDEX_VERTEX_POSTINGS
+        .with_borrow(|postings| posting_page_of(postings.range_back((lower, upper)), limit))
+}
+
+/// At most `limit` hits of `keys`, in the order they come, and the cursor past the last when more
+/// follow.
+fn posting_page_of(keys: impl Iterator<Item = PostingKey>, limit: usize) -> PostingHitPage {
+    let mut hits = Vec::with_capacity(limit.min(256));
+    let mut next: Option<PropertyPostingCursor> = None;
+    for key in keys {
+        if hits.len() == limit {
+            return PostingHitPage {
+                hits,
+                next,
+                done: false,
+            };
+        }
+        hits.push(PostingHit {
+            shard_id: key.shard_id,
+            vertex_id: key.vertex_id,
+        });
+        next = Some(PropertyPostingCursor {
+            value: key.value,
+            shard_id: key.shard_id,
+            vertex_id: key.vertex_id,
+        });
+    }
+    PostingHitPage {
+        hits,
+        next: None,
+        done: true,
+    }
+}
+
 fn collect_vertex_posting_page(
     lower: Bound<PostingKey>,
     upper: Bound<PostingKey>,
     limit: usize,
 ) -> PostingHitPage {
-    let mut hits = Vec::with_capacity(limit.min(256));
-    let mut next: Option<PropertyPostingCursor> = None;
-    let mut overflow = false;
-    INDEX_VERTEX_POSTINGS.with_borrow(|postings| {
-        for key in postings.range((lower, upper)).take(limit + 1) {
-            if hits.len() == limit {
-                overflow = true;
-                break;
-            }
-            let shard_id = key.shard_id;
-            let vertex_id = key.vertex_id;
-            hits.push(PostingHit {
-                shard_id,
-                vertex_id,
-            });
-            next = Some(PropertyPostingCursor {
-                value: key.value,
-                shard_id,
-                vertex_id,
-            });
-        }
-    });
-    if overflow {
-        PostingHitPage {
-            hits,
-            next,
-            done: false,
-        }
-    } else {
-        PostingHitPage {
-            hits,
-            next: None,
-            done: true,
-        }
-    }
+    INDEX_VERTEX_POSTINGS
+        .with_borrow(|postings| posting_page_of(postings.range((lower, upper)), limit))
 }

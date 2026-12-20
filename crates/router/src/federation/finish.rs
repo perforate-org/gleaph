@@ -23,7 +23,7 @@ use leaph_gql::ast::{
 use leaph_gql::numeric_ops::eval_binary_numeric;
 use leaph_gql::token::Span;
 use leaph_gql_planner::expr_children::for_each_immediate_child_expr;
-use leaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn};
+use leaph_gql_planner::plan::{AggregateSpec, KeyOrder, PhysicalPlan, PlanOp, ProjectColumn};
 
 use super::aggregate_merge::{AggregateMergeColumn, FederatedAggregateMerge, FederatedMergeMode};
 use super::having_filter::row_passes_having;
@@ -255,7 +255,7 @@ fn tail<'p>(
 fn index_order(ops: &[PlanOp]) -> Option<OrderByClause> {
     let Some(PlanOp::IndexScan {
         variable,
-        ordered_by_sort: Some(property),
+        ordered_by_sort: Some(delivery),
         ..
     }) = ops.first()
     else {
@@ -267,9 +267,12 @@ fn index_order(ops: &[PlanOp]) -> Option<OrderByClause> {
             span: Span::DUMMY,
             expr: Expr::new(ExprKind::PropertyAccess {
                 expr: Box::new(Expr::var(variable.as_ref())),
-                property: property.to_string(),
+                property: delivery.property.to_string(),
             }),
-            direction: None,
+            direction: match delivery.order {
+                KeyOrder::Ascending => None,
+                KeyOrder::Descending => Some(SortDirection::Desc),
+            },
             null_order: None,
         }],
     })
@@ -831,6 +834,7 @@ mod tests {
     use super::*;
     use crate::federation::merge::{empty_execute_plan_result, merge_execute_plan_result};
     use gleaph_message_sizing::ReplyExecution;
+    use leaph_gql_planner::plan::Delivery;
 
     fn plans(query: &str) -> Vec<PhysicalPlan> {
         let program = leaph_gql::parser::parse(query).expect("parse");
@@ -955,7 +959,10 @@ mod tests {
                 value: ScanValue::Literal(Value::Int64(10)),
                 cmp: CmpOp::Ge,
                 property_projection: None,
-                ordered_by_sort: Some("age".into()),
+                ordered_by_sort: Some(Delivery {
+                    property: "age".into(),
+                    order: KeyOrder::Ascending,
+                }),
             },
             PlanOp::Project {
                 columns: vec![ProjectColumn {

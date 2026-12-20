@@ -1286,6 +1286,37 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
             done: false,
         }
     }
+
+    /// Every posting within `range`, from the last down.
+    pub(crate) fn range_back<R: RangeBounds<K>>(&self, range: R) -> ListRangeBack<'_, K, M> {
+        let lower = range.start_bound().cloned();
+        let upper = range.end_bound().cloned();
+        // The chunk holding the upper bound ends the walk's first step; past every chunk, the
+        // walk starts at the last one.
+        let top = match &upper {
+            Bound::Included(key) | Bound::Excluded(key) => self
+                .chunk_of(&Chunk::probe(key))
+                .map_or(Bound::Unbounded, Bound::Included),
+            Bound::Unbounded => Bound::Unbounded,
+        };
+        let bottom = chunk_lower(&lower);
+        // An upper bound below the lower one holds nothing; the tree is not asked for an inverted
+        // range.
+        let inverted =
+            matches!((&bottom, &top), (Bound::Included(low), Bound::Included(high)) if low > high);
+        ListRangeBack {
+            chunks: if inverted {
+                None
+            } else {
+                Some(self.chunks.range((bottom, top)))
+            },
+            lower_bytes: encoded_bound(&lower),
+            upper_bytes: encoded_bound(&upper),
+            lower,
+            upper,
+            held: Vec::new(),
+        }
+    }
 }
 
 fn encoded_bound<K: ListKey>(bound: &Bound<K>) -> Bound<Vec<u8>> {
@@ -1404,6 +1435,44 @@ impl<K: ListKey, M: Memory> Iterator for ListRange<'_, K, M> {
     }
 }
 
+/// The postings of [`PostingLists::range_back`]: each chunk, walking back, decoded into the
+/// postings it holds within the bounds, which are handed out from the last.
+pub(crate) struct ListRangeBack<'a, K: ListKey, M: Memory> {
+    /// `None` when the bounds hold nothing.
+    chunks: Option<ic_stable_structures::btreemap::Iter<'a, Chunk<K>, (), M>>,
+    lower: Bound<K>,
+    upper: Bound<K>,
+    lower_bytes: Bound<Vec<u8>>,
+    upper_bytes: Bound<Vec<u8>>,
+    /// The current chunk's postings within the bounds, ascending.
+    held: Vec<K>,
+}
+
+impl<K: ListKey, M: Memory> Iterator for ListRangeBack<'_, K, M> {
+    type Item = K;
+
+    fn next(&mut self) -> Option<K> {
+        loop {
+            if let Some(posting) = self.held.pop() {
+                return Some(posting);
+            }
+            // Chunks end in key order and the walk began at the one holding the upper bound, so
+            // the next one back ends lower; the first chunk ending below the lower bound was never
+            // in the walk.
+            let chunk = self.chunks.as_mut()?.next_back()?.into_pair().0;
+            let (runs, _) = chunk.into_runs_within(&self.lower_bytes, &self.upper_bytes);
+            for run in &runs {
+                let (start, end, _) = run_span(run, &self.lower, &self.upper);
+                self.held.extend(
+                    run.members[start..end]
+                        .iter()
+                        .map(|&member| posting(&run.key, member)),
+                );
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1497,8 +1566,20 @@ mod tests {
                 ];
                 for range in bounds {
                     let got: Vec<_> = lists.range(range.clone()).collect();
+                    let mut back: Vec<_> = lists.range_back(range.clone()).collect();
+                    back.reverse();
                     let want: Vec<_> = model.range(range).collect();
                     assert_eq!(got, want, "range at {step}");
+                    assert_eq!(back, want, "range back at {step}");
+                }
+                if lo < hi {
+                    assert_eq!(
+                        lists
+                            .range_back((Bound::Included(hi), Bound::Included(lo)))
+                            .count(),
+                        0,
+                        "inverted range back at {step}"
+                    );
                 }
             }
             if step % 2_000 == 1_999 {

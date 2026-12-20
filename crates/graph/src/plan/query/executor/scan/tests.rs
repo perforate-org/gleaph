@@ -4588,12 +4588,215 @@ fn ordered_delivery_without_limit_elides_sort_and_streams_scan_order() {
     );
 }
 
+/// Runs `input` against the ordered-delivery fixture (scores `min_score..=50` in the index)
+/// and returns the `score` column in row order.
+fn ordered_delivery_scores(input: &str, min_score: i64) -> (PhysicalPlan, Vec<Value>) {
+    let plan = plan_query_with_table_stats(input, &ordered_delivery_stats());
+    let (store, index) = ordered_delivery_fixture(min_score);
+    let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[
+        crate::test_labels::property_id_for_name("score"),
+    ]);
+    let result = pollster::block_on(execute_plan_query(
+        &store,
+        &plan,
+        &params(),
+        Some(&index),
+        GqlExecutionContext::default(),
+    ))
+    .expect("ordered delivery execution");
+    let scores = result
+        .rows
+        .iter()
+        .map(|row| row.get("score").cloned().expect("score"))
+        .collect();
+    (plan, scores)
+}
+
+/// `ORDER BY ... DESC` without a limit elides the Sort too: the scan hands its hits over from
+/// the largest key down.
+#[test]
+fn descending_delivery_without_limit_streams_largest_first() {
+    let (plan, scores) = ordered_delivery_scores(
+        "MATCH (v:OrdDel) WHERE v.score >= 20 RETURN v.score AS score ORDER BY score DESC",
+        20,
+    );
+    assert!(
+        matches!(
+            plan.ops().first(),
+            Some(PlanOp::IndexScan {
+                ordered_by_sort: Some(leaph_gql_planner::plan::Delivery {
+                    order: leaph_gql_planner::plan::KeyOrder::Descending,
+                    ..
+                }),
+                ..
+            })
+        ),
+        "descending intent must be recorded: {:?}",
+        plan.ops()
+    );
+    assert!(
+        !plan
+            .ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::Sort { .. })),
+        "Sort must be elided for the no-limit shape: {:?}",
+        plan.ops()
+    );
+    assert_eq!(
+        scores,
+        vec![
+            Value::Int64(50),
+            Value::Int64(40),
+            Value::Int64(30),
+            Value::Int64(20)
+        ]
+    );
+}
+
+/// `ORDER BY ... DESC LIMIT n`: the top-k over the reversed scan returns the n largest keys,
+/// largest first.
+#[test]
+fn descending_delivery_with_limit_returns_the_largest_first() {
+    let (plan, scores) = ordered_delivery_scores(
+        "MATCH (v:OrdDel) WHERE v.score >= 10 RETURN v.score AS score ORDER BY score DESC LIMIT 2",
+        10,
+    );
+    assert!(
+        plan.ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::TopK { .. })),
+        "Sort+Limit must fuse into TopK: {:?}",
+        plan.ops()
+    );
+    assert_eq!(scores, vec![Value::Int64(50), Value::Int64(40)]);
+}
+
+/// Seed vertices with `score` = 1..=300, `tag` = 1 on every 50th, and a mock index serving every
+/// score posting ascending, as the paged range walk serves them.
+fn paged_delivery_fixture() -> (GraphStore, MockPropertyIndex) {
+    let store = GraphStore::new();
+    configure_test_index(&store);
+    let mut hits = Vec::new();
+    for score in 1..=300i64 {
+        let tag = i64::from(score % 50 == 0);
+        let vid = store
+            .insert_vertex_named(
+                ["OrdDel"],
+                [("score", Value::Int64(score)), ("tag", Value::Int64(tag))],
+            )
+            .expect("insert vertex");
+        hits.push(PostingHit {
+            shard_id: ShardId::new(0),
+            vertex_id: u32::try_from(u64::from(vid)).expect("vertex id"),
+        });
+    }
+    let index = MockPropertyIndex::default();
+    *index.range_hits.borrow_mut() = hits;
+    (store, index)
+}
+
+fn paged_delivery_run(input: &str) -> (Vec<Value>, MockPropertyIndex) {
+    let plan = plan_query_with_table_stats(input, &ordered_delivery_stats());
+    let (store, index) = paged_delivery_fixture();
+    let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[
+        crate::test_labels::property_id_for_name("score"),
+    ]);
+    let result = pollster::block_on(execute_plan_query(
+        &store,
+        &plan,
+        &params(),
+        Some(&index),
+        GqlExecutionContext::default(),
+    ))
+    .expect("paged delivery execution");
+    let scores = result
+        .rows
+        .iter()
+        .map(|row| row.get("score").cloned().expect("score"))
+        .collect();
+    (scores, index)
+}
+
+/// `ORDER BY ... DESC LIMIT n` over an index range reads one page from the top instead of the
+/// whole range.
+#[test]
+fn descending_top_reads_one_index_page_from_the_top() {
+    use leaph_gql_planner::plan::KeyOrder;
+    let (scores, index) = paged_delivery_run(
+        "MATCH (v:OrdDel) WHERE v.score >= 1 RETURN v.score AS score ORDER BY score DESC LIMIT 3",
+    );
+    assert_eq!(
+        scores,
+        vec![Value::Int64(300), Value::Int64(299), Value::Int64(298)]
+    );
+    assert_eq!(
+        *index.range_page_calls.borrow(),
+        vec![(KeyOrder::Descending, 64)]
+    );
+    assert!(
+        index.range_calls.borrow().is_empty(),
+        "the whole range must not be read"
+    );
+}
+
+/// Ascending works the same way, from the bottom.
+#[test]
+fn ascending_top_reads_one_index_page_from_the_bottom() {
+    use leaph_gql_planner::plan::KeyOrder;
+    let (scores, index) = paged_delivery_run(
+        "MATCH (v:OrdDel) WHERE v.score >= 1 RETURN v.score AS score ORDER BY score LIMIT 3 OFFSET 1",
+    );
+    assert_eq!(
+        scores,
+        vec![Value::Int64(2), Value::Int64(3), Value::Int64(4)]
+    );
+    assert_eq!(
+        *index.range_page_calls.borrow(),
+        vec![(KeyOrder::Ascending, 64)]
+    );
+}
+
+/// A filter few rows pass reads on in growing pages until the top rows are full, and no further.
+#[test]
+fn a_selective_filter_reads_further_pages_until_the_top_fills() {
+    use leaph_gql_planner::plan::KeyOrder;
+    let (scores, index) = paged_delivery_run(
+        "MATCH (v:OrdDel) WHERE v.score >= 1 AND v.tag = 1 \
+         RETURN v.score AS score ORDER BY score DESC LIMIT 3",
+    );
+    assert_eq!(
+        scores,
+        vec![Value::Int64(300), Value::Int64(250), Value::Int64(200)]
+    );
+    assert_eq!(
+        *index.range_page_calls.borrow(),
+        vec![(KeyOrder::Descending, 64), (KeyOrder::Descending, 128)]
+    );
+}
+
+/// Fewer rows than the limit: the walk reads the range to its end.
+#[test]
+fn a_top_larger_than_the_range_reads_it_all() {
+    let (scores, index) = paged_delivery_run(
+        "MATCH (v:OrdDel) WHERE v.score >= 1 AND v.tag = 1 \
+         RETURN v.score AS score ORDER BY score DESC LIMIT 10",
+    );
+    assert_eq!(
+        scores,
+        [300, 250, 200, 150, 100, 50]
+            .into_iter()
+            .map(Value::Int64)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(index.range_page_calls.borrow().len(), 3);
+}
+
 fn scan_intent_of(plan: &PhysicalPlan) -> Option<String> {
     match plan.ops().first() {
         Some(PlanOp::IndexScan {
-            ordered_by_sort: Some(prop),
+            ordered_by_sort: Some(delivery),
             ..
-        }) => Some(prop.to_string()),
+        }) => Some(delivery.property.to_string()),
         _ => None,
     }
 }
@@ -4660,7 +4863,13 @@ fn topk_gate_routes_between_ordered_and_fallback_paths() {
     {
         *ordered_by_sort = None;
     }
-    mark_leading_index_scan_ordered(plan.ops_mut(), "score".into());
+    mark_leading_index_scan_ordered(
+        plan.ops_mut(),
+        leaph_gql_planner::plan::Delivery {
+            property: "score".into(),
+            order: leaph_gql_planner::plan::KeyOrder::Ascending,
+        },
+    );
 
     let (_store, index) = ordered_delivery_fixture(10);
     let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[

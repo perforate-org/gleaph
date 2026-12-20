@@ -4,10 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
+use gleaph_graph_kernel::index::MAX_POSTING_PAGE_HITS;
+
+use crate::federation::FederationPort;
 use gleaph_graph_kernel::plan_exec::ResolvedSearchWire;
 use gleaph_graph_kernel::vector_index::MAX_VECTOR_SEARCH_TOP_K;
 use leaph_gql::Value;
-use leaph_gql_planner::plan::{InlineProcedureScope, PhysicalPlan, PlanOp};
+use leaph_gql_planner::plan::{InlineProcedureScope, KeyOrder, PhysicalPlan, PlanOp};
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 use canbench_rs::bench_scope;
@@ -22,10 +25,11 @@ use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
 use super::path::execute_shortest_path;
 use super::scan::{
-    LIMITED_STREAMING_REMOTE_EXPAND_SOURCE, ScanFilter, execute_conditional_index_scan,
-    execute_edge_bind_endpoints, execute_edge_index_scan, execute_index_intersection,
-    execute_index_scan, execute_index_union, execute_limited_streaming_prefix, execute_node_scan,
-    limited_streaming_prefix_limit_idx,
+    LIMITED_STREAMING_REMOTE_EXPAND_SOURCE, OrderedRange, ScanFilter,
+    execute_conditional_index_scan, execute_edge_bind_endpoints, execute_edge_index_scan,
+    execute_index_intersection, execute_index_scan, execute_index_union,
+    execute_limited_streaming_prefix, execute_node_scan, limited_streaming_prefix_limit_idx,
+    ordered_range,
 };
 use super::search_chain;
 use super::set_operation::execute_set_operation;
@@ -473,6 +477,98 @@ fn limited_streaming_prefix_has_remote_expand_source(ops: &[PlanOp], rows: &[Pla
     })
 }
 
+/// The `TopK` a plan's leading index scan feeds in the scan's key order, with only row filters
+/// between them: what the scan need read no further than the top rows for.
+fn ordered_index_top(ops: &[PlanOp]) -> Option<usize> {
+    let Some(PlanOp::IndexScan {
+        ordered_by_sort: Some(_),
+        ..
+    }) = ops.first()
+    else {
+        return None;
+    };
+    let top = 1 + ops
+        .get(1..)?
+        .iter()
+        .position(|op| !matches!(op, PlanOp::PropertyFilter { .. } | PlanOp::Filter { .. }))?;
+    let PlanOp::TopK { order_by, .. } = ops.get(top)? else {
+        return None;
+    };
+    leaph_gql_planner::ordered_delivery::index_ordered_delivery_active(&ops[..top], order_by)
+        .map(|_| top)
+}
+
+/// Runs a plan's leading index scan and the row filters after it up to the `TopK` at `top`,
+/// reading the index a page at a time in the delivered order and stopping once the filtered rows
+/// fill the `TopK`'s offset and limit. The rows a full read would put first come first here too,
+/// so the `TopK` keeps the same rows.
+///
+/// `None` when the scan is not one pageable range; the plan then runs as usual.
+async fn execute_ordered_index_top(
+    ctx: &ExecuteCtx<'_>,
+    rows: &[PlanRow],
+    ops: &[PlanOp],
+    top: usize,
+) -> Result<Option<Vec<PlanRow>>, PlanQueryError> {
+    let (
+        Some(PlanOp::IndexScan {
+            variable,
+            property,
+            value,
+            cmp,
+            ordered_by_sort: Some(delivery),
+            ..
+        }),
+        Some(PlanOp::TopK { k, offset, .. }),
+        Some(ix),
+    ) = (ops.first(), ops.get(top), ctx.index)
+    else {
+        return Ok(None);
+    };
+    let evaluator = ctx.expr_evaluator(None);
+    let wanted = match offset {
+        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
+        None => 0,
+    }
+    .saturating_add(limit_value(&evaluator.eval_expr(&PlanRow::new(), k)?)?);
+    if wanted == 0 {
+        return Ok(Some(Vec::new()));
+    }
+    let mut limit = u32::try_from(wanted)
+        .unwrap_or(MAX_POSTING_PAGE_HITS)
+        .clamp(MIN_ORDERED_PAGE_HITS, MAX_POSTING_PAGE_HITS);
+    let mut request = match ordered_range(ctx, property, value, *cmp, limit)? {
+        OrderedRange::Pages(request) => request,
+        OrderedRange::Empty => return Ok(Some(Vec::new())),
+        OrderedRange::Whole => return Ok(None),
+    };
+    let filters = &ops[1..top];
+    let mut kept = Vec::new();
+    loop {
+        let page = ix.lookup_range_page(&request, delivery.order).await?;
+        let bound = ctx
+            .federation
+            .bind_index_hits(ctx.store, rows, variable, &page.hits);
+        kept.extend(execute_ops_from(ctx, filters, bound).await?);
+        if page.done || kept.len() >= wanted {
+            break;
+        }
+        let Some(next) = page.next else {
+            break;
+        };
+        // A filter few rows pass, or hits of other shards, leave the rows short: read on in
+        // growing pages.
+        limit = limit.saturating_mul(2).min(MAX_POSTING_PAGE_HITS);
+        request.after = Some(next);
+        request.limit = limit;
+    }
+    Ok(Some(kept))
+}
+
+/// The smallest index page an ordered top read asks for, so a small `LIMIT` behind a selective
+/// filter does not cost a call per row.
+const MIN_ORDERED_PAGE_HITS: u32 = 64;
+
 pub(crate) fn execute_ops_from<'a>(
     ctx: &'a ExecuteCtx<'a>,
     ops: &'a [PlanOp],
@@ -495,6 +591,14 @@ pub(crate) fn execute_ops_from<'a>(
                 _ => None,
             });
             let evaluator = ctx.expr_evaluator(aggregate_specs);
+            if op_idx == 0
+                && let Some(top) = ordered_index_top(ops)
+                && let Some(taken) = execute_ordered_index_top(ctx, &rows, ops, top).await?
+            {
+                rows = taken;
+                op_idx = top;
+                continue;
+            }
             if let Some(limit_idx) = limited_streaming_prefix_limit_idx(ops, op_idx) {
                 let prefix_ops = &ops[op_idx..=limit_idx];
                 let expand_count = limited_streaming_prefix_expand_count(prefix_ops);
@@ -578,10 +682,21 @@ pub(crate) fn execute_ops_from<'a>(
                     value,
                     cmp,
                     property_projection: _,
-                    ordered_by_sort: _,
+                    ordered_by_sort,
                 } => {
-                    execute_index_scan(ctx, rows, variable.as_ref(), property.as_ref(), value, *cmp)
-                        .await?
+                    let order = ordered_by_sort
+                        .as_ref()
+                        .map_or(KeyOrder::Ascending, |delivery| delivery.order);
+                    execute_index_scan(
+                        ctx,
+                        rows,
+                        variable.as_ref(),
+                        property.as_ref(),
+                        value,
+                        *cmp,
+                        order,
+                    )
+                    .await?
                 }
                 PlanOp::ConditionalIndexScan {
                     candidates,
