@@ -83,6 +83,10 @@ const REMOTE_COPIES_APPLIED: MemoryId = MemoryId::new(24);
 /// The vertices of other shards that are gone (`DETACH DELETE`), so no late copy names them.
 const GONE_REMOTE_VERTICES: MemoryId = MemoryId::new(25);
 
+// --- Per-vertex edge index (ADR 0173) (1 memory) ---
+/// Each vertex's outgoing edges of a label, ordered by an edge property.
+const PER_VERTEX_EDGE_POSTINGS: MemoryId = MemoryId::new(26);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -183,6 +187,11 @@ pub(crate) fn gone_remote_vertices_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(GONE_REMOTE_VERTICES))
 }
 
+/// The memory of the per-vertex edge postings (ADR 0173).
+pub(crate) fn per_vertex_edge_postings_memory() -> Memory {
+    MEMORY_MANAGER.with(|m| m.borrow().get(PER_VERTEX_EDGE_POSTINGS))
+}
+
 /// The topology store's maintenance work list memory.
 pub(crate) fn work_list_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY_WORK_LIST))
@@ -223,6 +232,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("remote_copies_next", 23, REMOTE_COPIES_NEXT),
         ("remote_copies_applied", 24, REMOTE_COPIES_APPLIED),
         ("gone_remote_vertices", 25, GONE_REMOTE_VERTICES),
+        ("per_vertex_edge_postings", 26, PER_VERTEX_EDGE_POSTINGS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -554,13 +564,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 26);
+        assert_eq!(stats.regions.len(), 27);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((25, "gone_remote_vertices"))
+            Some((26, "per_vertex_edge_postings"))
         );
     }
 }

@@ -612,6 +612,7 @@ mod tests {
                 property_id: property.raw(),
                 direction,
                 field_path: String::new(),
+                placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
             }],
             ..Default::default()
         })
@@ -754,6 +755,7 @@ mod tests {
                         property_id: 55,
                         direction: EdgeIndexDirection::Any,
                         field_path: String::new(),
+                        placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
                     },
                     gleaph_graph_kernel::index::IndexedEdgeMembership {
                         physical_index_id: PhysicalIndexId::new(121).expect("physical id"),
@@ -763,6 +765,7 @@ mod tests {
                         property_id: INLINE_BACKFILL_PROPERTY_RAW,
                         direction: EdgeIndexDirection::Outgoing,
                         field_path: String::new(),
+                        placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
                     },
                 ],
                 ..Default::default()

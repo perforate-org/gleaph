@@ -11,7 +11,7 @@ Unlike ADR 0009's graph-wide edge postings, these postings stay on the graph sha
 stable memory, keyed `(physical index, owner, value, target, rank)` in a `PostingLists`
 (`gleaph-posting-lists`, the chunked set graph-index uses). They follow the home copy of an edge
 (ADR 0161), which holds its sidecar properties: the shard writes them in the same step as the edge
-and the property, from the same pending posting operations it sends graph-index for a graph-wide
+and the property, from the same posting operations it queues for graph-index for a graph-wide
 index, rank moves (ADR 0160) included. An edge without the property is posted with `NULL`, which
 orders above every value, so `ORDER BY r.at DESC` (NULLs first) and `ASC` (NULLs last) both read the
 index in its own order.

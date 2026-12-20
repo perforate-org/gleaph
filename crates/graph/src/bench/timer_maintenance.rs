@@ -68,6 +68,7 @@ fn seed_indexed_timer_maintenance_hub(
             property_id: property.raw(),
             direction: EdgeIndexDirection::Outgoing,
             field_path: String::new(),
+            placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
         }],
         ..Default::default()
     });

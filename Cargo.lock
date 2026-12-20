@@ -3794,6 +3794,7 @@ dependencies = [
  "gleaph-graph-kernel",
  "gleaph-instruction-budget",
  "gleaph-message-sizing",
+ "gleaph-posting-lists",
  "gleaph-prepared-runtime",
  "half 2.7.1",
  "ic-cdk",

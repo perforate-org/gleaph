@@ -3014,7 +3014,8 @@ mod tests {
         assert_ne!(ancestor.raw(), 0);
         assert_ne!(leaf.raw(), ancestor.raw());
 
-        let catalog = graph_stats_for(graph_id).to_active_indexed_property_catalog();
+        let catalog =
+            crate::facade::stable::indexed_catalog::load_active_indexed_property_catalog(graph_id);
         let [membership] = &catalog.vertex_indexes[..] else {
             panic!("exactly one vertex membership expected");
         };
@@ -3161,16 +3162,22 @@ mod tests {
             record.edge_direction,
             Some(gleaph_graph_kernel::index::EdgeIndexDirection::Outgoing)
         );
-        // Graph-wide edge lookups and shard maintenance of graph-index postings never see it.
+        // Graph-wide edge lookups never see it; shards learn it with its placement, so they
+        // write it beside the edges instead of sending it to graph-index.
         assert!(!graph_stats_for(graph_id).is_edge_property_indexed_for(
             Some("POSTED"),
             "at",
             EdgeDirection::PointingRight,
         ));
-        assert!(
+        let placements: Vec<_> =
             crate::facade::stable::indexed_catalog::load_indexed_property_catalog(graph_id)
                 .edge_indexes
-                .is_empty()
+                .iter()
+                .map(|membership| membership.placement)
+                .collect();
+        assert_eq!(
+            placements,
+            [gleaph_graph_kernel::index::EdgeIndexPlacement::PerVertex]
         );
 
         // A second per-vertex index on the same edges is a conflict; a graph-wide one is not.

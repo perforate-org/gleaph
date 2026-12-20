@@ -1688,6 +1688,7 @@ fn inline_posting_test_catalog(
             property_id: property_raw,
             direction: EdgeIndexDirection::Outgoing,
             field_path: field_path.to_owned(),
+            placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
         }],
         ..Default::default()
     })
@@ -2301,6 +2302,7 @@ mod rank_shifts {
                 property_id: property.raw(),
                 direction: gleaph_graph_kernel::index::EdgeIndexDirection::Outgoing,
                 field_path: String::new(),
+                placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
             }],
             ..Default::default()
         });

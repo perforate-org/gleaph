@@ -191,6 +191,7 @@ impl GraphStore {
             );
         }
         crate::index::edge_pending::push_moves(step.postings);
+        Self::rerank_unvalued_per_vertex(owner_vertex_id, moves);
         Ok(())
     }
 

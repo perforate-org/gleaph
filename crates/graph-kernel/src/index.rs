@@ -1263,6 +1263,17 @@ pub struct RegisterIndexedEdgeIndexArgs {
     pub direction: EdgeIndexDirection,
 }
 
+/// Where an edge index's postings live, and so which shard work maintains them.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize,
+)]
+pub enum EdgeIndexPlacement {
+    /// Graph-wide postings on the graph-index canister, sent after the write (ADR 0009).
+    GraphIndex,
+    /// Each owner's postings on the owner's shard, written with the edge (ADR 0173).
+    PerVertex,
+}
+
 /// One edge index membership `(label, property, direction)` in [`IndexedPropertyCatalog`].
 #[derive(Clone, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize)]
 pub struct IndexedEdgeMembership {
@@ -1275,6 +1286,8 @@ pub struct IndexedEdgeMembership {
     /// Empty for a scalar/top-level edge property; the canonical dotted path for an inline
     /// struct leaf otherwise (for example, `stats.score`).
     pub field_path: String,
+    /// Where the postings live.
+    pub placement: EdgeIndexPlacement,
 }
 
 /// One Router-sourced TEXT index definition for the graph DML dispatch gate (plan 0297).
