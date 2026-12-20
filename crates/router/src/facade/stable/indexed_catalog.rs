@@ -9,8 +9,8 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::{
-    EdgeIndexDirection, IndexMaintenancePhase, IndexedEdgeMembership, IndexedPropertyCatalog,
-    IndexedPropertyKind, IndexedVertexMembership, PhysicalIndexId,
+    EdgeIndexDirection, EdgeIndexPlacement, IndexMaintenancePhase, IndexedEdgeMembership,
+    IndexedPropertyCatalog, IndexedPropertyKind, IndexedVertexMembership, PhysicalIndexId,
 };
 use gleaph_migration_api::{
     MigrationFailureCode, ResolvedSchemaMigrationGraph, SchemaMigrationGraphSelector,
@@ -538,10 +538,7 @@ pub(crate) fn load_indexed_property_catalog(graph_id: GraphId) -> IndexedPropert
                         ancestor_property_id,
                     });
                 }
-                // Not a graph-wide edge membership: the shard-side store of ADR 0173 owns
-                // its maintenance, so it never enters the graph-index pending queue.
-                IndexedPropertyKind::PerVertexEdge => {}
-                IndexedPropertyKind::Edge => {
+                IndexedPropertyKind::Edge | IndexedPropertyKind::PerVertexEdge => {
                     let Some(direction) = def.edge_direction else {
                         continue;
                     };
@@ -557,6 +554,7 @@ pub(crate) fn load_indexed_property_catalog(graph_id: GraphId) -> IndexedPropert
                             .ok()
                             .filter(|name| name.contains('.'))
                             .unwrap_or_default(),
+                        placement: edge_placement(def.kind),
                     });
                 }
             }
@@ -591,7 +589,14 @@ pub(crate) fn load_indexed_property_catalog(graph_id: GraphId) -> IndexedPropert
 /// Build-only catalog projection used by explicit backfill APIs. Unlike the maintenance
 /// projection above, this intentionally exposes only Active namespaces.
 pub(crate) fn load_active_indexed_property_catalog(graph_id: GraphId) -> IndexedPropertyCatalog {
-    load_graph_stats(graph_id).to_active_indexed_property_catalog()
+    let mut catalog = load_indexed_property_catalog(graph_id);
+    catalog
+        .vertex_indexes
+        .retain(|membership| membership.phase.is_active());
+    catalog
+        .edge_indexes
+        .retain(|membership| membership.phase.is_active());
+    catalog
 }
 
 /// Subset the active indexed-property catalog to one ordered vertex batch's written properties
@@ -633,14 +638,42 @@ pub(crate) fn ordered_vertex_batch_catalog(
 /// dropped. Edges without a label can never carry an indexed edge property.
 pub(crate) fn edge_batch_indexed_property_catalog(
     graph_id: GraphId,
-    scopes: &std::collections::BTreeSet<(u16, u32)>,
+    scopes: &EdgeBatchScopes,
 ) -> IndexedPropertyCatalog {
     let mut catalog = load_active_indexed_property_catalog(graph_id);
     catalog.vertex_indexes.clear();
+    retain_edge_scopes(&mut catalog, scopes);
+    catalog
+}
+
+/// What an edge batch writes: the labels of its edges, and each `(label, property)` it sets.
+#[derive(Default)]
+pub(crate) struct EdgeBatchScopes {
+    labels: std::collections::BTreeSet<u16>,
+    written: std::collections::BTreeSet<(u16, u32)>,
+}
+
+impl EdgeBatchScopes {
+    /// Records an edge of `label` that sets `properties`.
+    fn add(&mut self, label: u16, properties: impl IntoIterator<Item = u32>) {
+        self.labels.insert(label);
+        self.written
+            .extend(properties.into_iter().map(|property| (label, property)));
+    }
+}
+
+/// Keeps the edge memberships a batch maintains: a graph-wide one when the batch writes its
+/// `(label, property)`, a per-vertex one when the batch writes any edge of its label, since an
+/// edge without the property is posted as `NULL` (ADR 0173).
+fn retain_edge_scopes(catalog: &mut IndexedPropertyCatalog, scopes: &EdgeBatchScopes) {
     catalog
         .edge_indexes
-        .retain(|membership| scopes.contains(&(membership.label_id, membership.property_id)));
-    catalog
+        .retain(|membership| match membership.placement {
+            EdgeIndexPlacement::GraphIndex => scopes
+                .written
+                .contains(&(membership.label_id, membership.property_id)),
+            EdgeIndexPlacement::PerVertex => scopes.labels.contains(&membership.label_id),
+        });
 }
 
 /// Subset the active indexed-property catalog to one ordered edge batch request's written
@@ -648,21 +681,17 @@ pub(crate) fn edge_batch_indexed_property_catalog(
 pub(crate) fn ordered_edge_batch_catalog(
     request: &gleaph_graph_kernel::plan_exec::OrderedEdgeBatchGraphRequestV1,
 ) -> IndexedPropertyCatalog {
-    let scopes = request
-        .items
-        .iter()
-        .filter_map(|item| {
-            let label = item
-                .catalog_edge_label_id
-                .map(gleaph_graph_kernel::entry::EdgeLabelId::raw)?;
-            Some(
+    let mut scopes = EdgeBatchScopes::default();
+    for item in &request.items {
+        if let Some(label) = item.catalog_edge_label_id {
+            scopes.add(
+                label.raw(),
                 item.resolved_initial_edge_properties
                     .iter()
-                    .map(move |property| (label, property.property_id.raw())),
-            )
-        })
-        .flatten()
-        .collect::<std::collections::BTreeSet<_>>();
+                    .map(|property| property.property_id.raw()),
+            );
+        }
+    }
     edge_batch_indexed_property_catalog(request.graph_id, &scopes)
 }
 
@@ -673,7 +702,7 @@ pub(crate) fn ordered_mixed_batch_catalog(
 ) -> IndexedPropertyCatalog {
     let mut catalog = load_active_indexed_property_catalog(request.graph_id);
     let mut vertex_properties = std::collections::BTreeSet::new();
-    let mut edge_scopes = std::collections::BTreeSet::new();
+    let mut edge_scopes = EdgeBatchScopes::default();
     for operation in &request.operations {
         match operation {
             gleaph_graph_kernel::plan_exec::OrderedMixedGraphOperationV1::Vertex(item) => {
@@ -688,19 +717,29 @@ pub(crate) fn ordered_mixed_batch_catalog(
                 else {
                     continue;
                 };
-                for property in &item.resolved_initial_edge_properties {
-                    edge_scopes.insert((label, property.property_id.raw()));
-                }
+                edge_scopes.add(
+                    label,
+                    item.resolved_initial_edge_properties
+                        .iter()
+                        .map(|property| property.property_id.raw()),
+                );
             }
         }
     }
     catalog
         .vertex_indexes
         .retain(|membership| vertex_properties.contains(&membership.property_id));
+    retain_edge_scopes(&mut catalog, &edge_scopes);
     catalog
-        .edge_indexes
-        .retain(|membership| edge_scopes.contains(&(membership.label_id, membership.property_id)));
-    catalog
+}
+
+/// Where an edge index kind's postings live; a shard maintains both kinds from the same
+/// writes (ADR 0173).
+const fn edge_placement(kind: IndexedPropertyKind) -> EdgeIndexPlacement {
+    match kind {
+        IndexedPropertyKind::PerVertexEdge => EdgeIndexPlacement::PerVertex,
+        IndexedPropertyKind::Vertex | IndexedPropertyKind::Edge => EdgeIndexPlacement::GraphIndex,
+    }
 }
 
 fn maintenance_phase(record: &IndexDefRecord) -> Option<(u64, IndexMaintenancePhase)> {
@@ -1370,6 +1409,39 @@ fn named_index_graph_upper(graph_id: GraphId) -> Bound<NamedIndexKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_batches_keep_per_vertex_indexes_of_every_label_they_write() {
+        let membership = |physical: u64, label_id: u16, placement| IndexedEdgeMembership {
+            physical_index_id: PhysicalIndexId::new(physical).expect("physical id"),
+            catalog_epoch: 1,
+            phase: IndexMaintenancePhase::Active,
+            label_id,
+            property_id: 9,
+            direction: EdgeIndexDirection::Outgoing,
+            field_path: String::new(),
+            placement,
+        };
+        let mut catalog = IndexedPropertyCatalog {
+            edge_indexes: vec![
+                membership(1, 5, EdgeIndexPlacement::GraphIndex),
+                membership(2, 5, EdgeIndexPlacement::PerVertex),
+                membership(3, 6, EdgeIndexPlacement::PerVertex),
+            ],
+            ..Default::default()
+        };
+        // The batch writes label 5 edges without property 9: the graph-wide index has nothing to
+        // post, the per-vertex one posts them as NULL, and label 6 is not written.
+        let mut scopes = EdgeBatchScopes::default();
+        scopes.add(5, [4]);
+        retain_edge_scopes(&mut catalog, &scopes);
+        let kept: Vec<u64> = catalog
+            .edge_indexes
+            .iter()
+            .map(|membership| membership.physical_index_id.raw())
+            .collect();
+        assert_eq!(kept, [2]);
+    }
     use candid::Principal;
     use gleaph_graph_kernel::index::EdgeIndexDirection;
     use ic_stable_structures::{BTreeMap, VectorMemory};
@@ -2053,15 +2125,9 @@ mod tests {
         let active_only = load_active_indexed_property_catalog(graph);
         assert_eq!(active_only.vertex_indexes.len(), 1);
         assert_eq!(active_only.edge_indexes.len(), 0);
-        assert!(
-            load_graph_stats(graph)
-                .to_active_indexed_property_catalog()
-                .vertex_indexes
-                .iter()
-                .all(|membership| {
-                    membership.physical_index_id.raw() == 101 && membership.catalog_epoch == 31
-                })
-        );
+        assert!(active_only.vertex_indexes.iter().all(|membership| {
+            membership.physical_index_id.raw() == 101 && membership.catalog_epoch == 31
+        }));
         purge_graph_indexes(graph);
     }
 

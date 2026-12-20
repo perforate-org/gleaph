@@ -6,9 +6,7 @@
 use std::collections::BTreeSet;
 
 use gleaph_graph_kernel::entry::{GraphId, PropertyId};
-use gleaph_graph_kernel::index::{
-    EdgeIndexDirection, IndexMaintenancePhase, IndexedPropertyKind, PhysicalIndexId,
-};
+use gleaph_graph_kernel::index::{EdgeIndexDirection, IndexedPropertyKind, PhysicalIndexId};
 use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::GraphStats;
 
@@ -110,42 +108,6 @@ impl RouterGraphStats {
             edge_property_ids,
             BTreeSet::new(),
         )
-    }
-
-    /// Export the active per-graph catalog in the wire form consumed by graph shards
-    /// (ADR 0023). Every membership carries its Router-allocated physical namespace;
-    /// logical property sets are not sufficient to maintain postings.
-    pub(crate) fn to_active_indexed_property_catalog(
-        &self,
-    ) -> gleaph_graph_kernel::index::IndexedPropertyCatalog {
-        gleaph_graph_kernel::index::IndexedPropertyCatalog {
-            vertex_indexes: self
-                .vertex_indexes
-                .iter()
-                .map(|m| gleaph_graph_kernel::index::IndexedVertexMembership {
-                    physical_index_id: m.physical_index_id,
-                    catalog_epoch: m.catalog_epoch,
-                    phase: IndexMaintenancePhase::Active,
-                    property_id: m.property_id.raw(),
-                    label_id: m.label_id,
-                    field_path: m.field_path.clone(),
-                    ancestor_property_id: m.ancestor_property_id,
-                })
-                .collect(),
-            edge_indexes: self
-                .edge_indexes
-                .iter()
-                .map(|m| gleaph_graph_kernel::index::IndexedEdgeMembership {
-                    physical_index_id: m.physical_index_id,
-                    catalog_epoch: m.catalog_epoch,
-                    phase: IndexMaintenancePhase::Active,
-                    label_id: m.label_id,
-                    property_id: m.property_id.raw(),
-                    direction: m.direction,
-                    field_path: m.field_path.clone(),
-                })
-                .collect(),
-        }
     }
 
     pub(crate) fn is_vertex_property_id_indexed(&self, property_id: PropertyId) -> bool {
@@ -637,7 +599,8 @@ mod tests {
             !stats.is_vertex_property_range_indexed("missing"),
             "unindexed range names stay fail-closed"
         );
-        let catalog = stats.to_active_indexed_property_catalog();
+        let catalog =
+            crate::facade::stable::indexed_catalog::load_active_indexed_property_catalog(graph_id);
         assert!(
             catalog
                 .vertex_indexes

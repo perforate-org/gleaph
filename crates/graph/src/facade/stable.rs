@@ -36,6 +36,7 @@ pub(crate) mod index_pending_floor;
 pub(crate) mod label_stats_delta;
 pub(crate) mod local_unique;
 pub(crate) mod metadata;
+pub(crate) mod per_vertex_edges;
 pub(crate) mod property_arena;
 pub(crate) mod property_buckets;
 pub(crate) mod property_catalog;
@@ -121,6 +122,13 @@ thread_local! {
     /// Default fills on this shard (ADR 0149).
     pub(crate) static DEFAULT_FILLS: RefCell<memory::StableDefaultFills> =
         RefCell::new(memory::init_default_fills());
+
+    /// Each vertex's outgoing edges of a label, ordered by an edge property (ADR 0173).
+    pub(crate) static PER_VERTEX_EDGE_POSTINGS: RefCell<
+        per_vertex_edges::PerVertexEdgePostings<memory::Memory>,
+    > = RefCell::new(per_vertex_edges::PerVertexEdgePostings::init(
+        memory::per_vertex_edge_postings_memory(),
+    ));
 
     /// The properties kept in vertex columns.
     pub(crate) static VERTEX_COLUMNS: RefCell<memory::StableVertexColumns> =

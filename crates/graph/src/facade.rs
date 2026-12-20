@@ -33,7 +33,8 @@ pub use store::{
     canonical_undirected_owner, catalog_edge_label_from_wire,
 };
 pub(crate) use store::{
-    ColumnRange, Comparison, FencedTransition, JournalDelta, PlannedBuildEnvelope, PropertyNames,
+    ColumnRange, Comparison, FencedTransition, JournalDelta, PerVertexPosting,
+    PlannedBuildEnvelope, PropertyNames,
 };
 
 #[expect(

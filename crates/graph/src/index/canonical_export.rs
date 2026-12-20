@@ -3346,6 +3346,7 @@ mod tests {
             property_id: property.raw(),
             direction: EdgeIndexDirection::Outgoing,
             field_path: String::new(),
+            placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
         };
         let catalog = catalog_context::enter(IndexedPropertyCatalog {
             edge_indexes: vec![membership.clone()],

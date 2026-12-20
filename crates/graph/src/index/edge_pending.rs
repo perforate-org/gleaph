@@ -1,12 +1,16 @@
 //! Pending federated edge property index postings (ADR 0009).
 
+use crate::facade::PerVertexPosting;
 use crate::facade::stable::edge_properties::PropertyEdge;
 use crate::facade::{GraphStore, RepairPostingOp};
+use crate::index::catalog_context::IndexMembershipRef;
 use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::PlanQueryError;
 use crate::property::PropertyIndexOp;
 use gleaph_graph_kernel::entry::{VertexId, VertexRef};
-use gleaph_graph_kernel::index::{IndexMaintenancePhase, IndexPostingMutation, PhysicalIndexId};
+use gleaph_graph_kernel::index::{
+    EdgeIndexPlacement, IndexMaintenancePhase, IndexPostingMutation, PhysicalIndexId,
+};
 use std::cell::RefCell;
 use std::ops::Range;
 
@@ -34,6 +38,13 @@ pub(crate) enum PendingEdgePostingOp {
         target: u32,
         slot_index: u32,
     },
+}
+
+/// Whether `membership` names a per-vertex index, whose postings this shard writes with the edge
+/// instead of queueing them for graph-index (ADR 0173).
+fn is_per_vertex(membership: IndexMembershipRef) -> bool {
+    crate::index::catalog_context::edge_index_placement(membership.physical_index_id)
+        == Some(EdgeIndexPlacement::PerVertex)
 }
 
 thread_local! {
@@ -273,7 +284,7 @@ pub(crate) struct PostingMove {
     pub(crate) target: VertexRef,
     pub(crate) from_slot: u32,
     pub(crate) to_slot: u32,
-    pub(crate) membership: crate::index::catalog_context::IndexMembershipRef,
+    pub(crate) membership: IndexMembershipRef,
     pub(crate) property_id: u32,
     pub(crate) payload_bytes: Vec<u8>,
 }
@@ -282,6 +293,28 @@ pub(crate) struct PostingMove {
 /// that the flush sends the pair as one move ([`to_index_mutations`]); the federation is checked
 /// once for them all.
 pub(crate) fn push_moves(moves: Vec<PostingMove>) {
+    let moves: Vec<PostingMove> = moves
+        .into_iter()
+        .filter_map(|moved| {
+            if !is_per_vertex(moved.membership) {
+                return Some(moved);
+            }
+            GraphStore::apply_per_vertex_posting(
+                moved.membership.physical_index_id,
+                PropertyEdge::new(
+                    moved.owner_vertex_id,
+                    moved.label_id,
+                    moved.target,
+                    moved.from_slot,
+                ),
+                PerVertexPosting::Rerank {
+                    value: moved.payload_bytes,
+                    to: moved.to_slot,
+                },
+            );
+            None
+        })
+        .collect();
     if moves.is_empty() || !GraphStore::new().federation_configured() {
         return;
     }
@@ -327,6 +360,14 @@ pub(crate) fn enqueue_removals_for_edge(edge: PropertyEdge) {
         if !membership.phase.is_active() {
             return;
         }
+        if is_per_vertex(membership) {
+            GraphStore::apply_per_vertex_posting(
+                membership.physical_index_id,
+                edge,
+                PerVertexPosting::Unpost(payload_bytes),
+            );
+            return;
+        }
         push(PendingEdgePostingOp::Remove {
             physical_index_id: membership.physical_index_id,
             catalog_epoch: membership.catalog_epoch,
@@ -346,9 +387,20 @@ pub(crate) fn push_edge_index_op(
     label_id: u16,
     target: VertexRef,
     slot_index: u32,
-    membership: crate::index::catalog_context::IndexMembershipRef,
+    membership: IndexMembershipRef,
     op: PropertyIndexOp,
 ) {
+    if is_per_vertex(membership) {
+        let edge = PropertyEdge::new(owner_vertex_id, label_id, target, slot_index);
+        let change = match op {
+            PropertyIndexOp::Insert { payload_bytes, .. } => PerVertexPosting::Post(payload_bytes),
+            PropertyIndexOp::Remove { payload_bytes, .. } => {
+                PerVertexPosting::Unpost(payload_bytes)
+            }
+        };
+        GraphStore::apply_per_vertex_posting(membership.physical_index_id, edge, change);
+        return;
+    }
     let owner_raw = u32::try_from(u64::from(owner_vertex_id)).unwrap_or(0);
     let pending = match op {
         PropertyIndexOp::Insert {

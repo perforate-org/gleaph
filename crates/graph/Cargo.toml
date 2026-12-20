@@ -52,6 +52,7 @@ gleaph-gql-ic.workspace = true
 leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-prepared-runtime.workspace = true
 gleaph-graph-kernel.workspace = true
+gleaph-posting-lists.workspace = true
 gleaph-instruction-budget = { workspace = true, features = ["ic-cdk"] }
 gleaph-message-sizing.workspace = true
 gleaph-gql-integration.workspace = true
@@ -74,6 +75,7 @@ sha2 = { version = "0.11", optional = true }
 canbench-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+gleaph-posting-lists = { workspace = true, features = ["testing"] }
 leaph-sql = { workspace = true, features = ["cypher"] }
 # The maintenance timer is armed in the canister build and in unit tests.
 ic-cdk-timers.workspace = true

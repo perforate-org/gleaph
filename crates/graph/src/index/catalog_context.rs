@@ -14,7 +14,8 @@ use gleaph_graph_kernel::entry::EdgeLabelId;
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::{
-    EdgeIndexDirection, IndexMaintenancePhase, IndexedPropertyCatalog, PhysicalIndexId,
+    EdgeIndexDirection, EdgeIndexPlacement, IndexMaintenancePhase, IndexedPropertyCatalog,
+    PhysicalIndexId,
 };
 use std::cell::RefCell;
 
@@ -303,6 +304,8 @@ pub(crate) fn edge_physical_index_ids(
         .collect()
 }
 
+/// Every Active graph-wide namespace for one edge storage label and property: what a backfill
+/// sends graph-index. Per-vertex namespaces stay on this shard (ADR 0173).
 pub(crate) fn active_edge_physical_index_ids(
     wire_label_id: u16,
     property_id: PropertyId,
@@ -310,8 +313,62 @@ pub(crate) fn active_edge_physical_index_ids(
     edge_index_memberships(wire_label_id, property_id)
         .into_iter()
         .filter(|membership| membership.phase.is_active())
+        .filter(|membership| {
+            edge_index_placement(membership.physical_index_id)
+                == Some(EdgeIndexPlacement::GraphIndex)
+        })
         .map(|membership| membership.physical_index_id)
         .collect()
+}
+
+/// Where the namespace `physical_index_id`'s postings live, when the catalog names it.
+pub(crate) fn edge_index_placement(
+    physical_index_id: PhysicalIndexId,
+) -> Option<EdgeIndexPlacement> {
+    with_catalog(
+        |catalog| {
+            catalog
+                .edge_indexes
+                .iter()
+                .find(|membership| membership.physical_index_id == physical_index_id)
+                .map(|membership| membership.placement)
+        },
+        None,
+    )
+}
+
+/// The per-vertex edge namespaces (ADR 0173) that hold every edge of one storage label, with or
+/// without the property, each with its indexed property.
+pub(crate) fn per_vertex_edge_memberships(
+    wire_label_id: u16,
+) -> Vec<(IndexMembershipRef, PropertyId)> {
+    with_catalog(
+        |catalog| {
+            catalog
+                .edge_indexes
+                .iter()
+                .filter(|membership| {
+                    membership.placement == EdgeIndexPlacement::PerVertex
+                        && edge_posting_matches_registration(
+                            wire_label_id,
+                            membership.label_id,
+                            membership.direction,
+                        )
+                })
+                .map(|membership| {
+                    (
+                        IndexMembershipRef {
+                            physical_index_id: membership.physical_index_id,
+                            catalog_epoch: membership.catalog_epoch,
+                            phase: membership.phase,
+                        },
+                        PropertyId::from_raw(membership.property_id),
+                    )
+                })
+                .collect()
+        },
+        Vec::new(),
+    )
 }
 
 /// Return every Active namespace whose membership names this CATALOG edge label directly.
@@ -333,6 +390,7 @@ pub(crate) fn active_edge_physical_index_ids_for_catalog_label(
                     membership.property_id == property_id.raw()
                         && membership.label_id == catalog_label_raw
                         && membership.phase.is_active()
+                        && membership.placement == EdgeIndexPlacement::GraphIndex
                 })
                 .map(|membership| membership.physical_index_id)
                 .collect()
@@ -380,7 +438,10 @@ pub(crate) fn edge_physical_index_ids_for_property(
             let mut ids = catalog
                 .edge_indexes
                 .iter()
-                .filter(|membership| membership.property_id == property_id.raw())
+                .filter(|membership| {
+                    membership.property_id == property_id.raw()
+                        && membership.placement == EdgeIndexPlacement::GraphIndex
+                })
                 .map(|membership| membership.physical_index_id)
                 .collect::<Vec<_>>();
             ids.sort_unstable();
@@ -400,7 +461,9 @@ pub(crate) fn active_edge_physical_index_ids_for_property(
                 .edge_indexes
                 .iter()
                 .filter(|membership| {
-                    membership.property_id == property_id.raw() && membership.phase.is_active()
+                    membership.property_id == property_id.raw()
+                        && membership.phase.is_active()
+                        && membership.placement == EdgeIndexPlacement::GraphIndex
                 })
                 .map(|membership| membership.physical_index_id)
                 .collect::<Vec<_>>()
@@ -495,7 +558,10 @@ pub(crate) fn active_indexed_edge_label_registrations() -> Vec<(u16, EdgeIndexDi
         |catalog| {
             let mut out: Vec<(u16, EdgeIndexDirection)> = Vec::new();
             for membership in &catalog.edge_indexes {
-                if !membership.phase.is_active() {
+                // A per-vertex namespace is built on its shard, not backfilled into graph-index.
+                if !membership.phase.is_active()
+                    || membership.placement != EdgeIndexPlacement::GraphIndex
+                {
                     continue;
                 }
                 let pair = (membership.label_id, membership.direction);
@@ -557,6 +623,7 @@ pub(crate) fn enter_edge_indexed_with_label(
                     property_id: property_id.raw(),
                     direction: EdgeIndexDirection::Any,
                     field_path: String::new(),
+                    placement: EdgeIndexPlacement::GraphIndex,
                 },
             )
             .collect(),
@@ -659,6 +726,7 @@ mod tests {
                 property_id: property.raw(),
                 direction: EdgeIndexDirection::Outgoing,
                 field_path: String::new(),
+                placement: EdgeIndexPlacement::GraphIndex,
             }],
             ..Default::default()
         });
@@ -731,6 +799,7 @@ mod tests {
                 property_id: 1,
                 direction: EdgeIndexDirection::Outgoing, // PointingRight: directed only
                 field_path: String::new(),
+                placement: EdgeIndexPlacement::GraphIndex,
             }],
             ..Default::default()
         });
@@ -783,6 +852,7 @@ mod tests {
                 property_id: field_property.raw(),
                 direction: EdgeIndexDirection::Outgoing,
                 field_path: "stats.score".into(),
+                placement: EdgeIndexPlacement::GraphIndex,
             }],
             ..Default::default()
         });

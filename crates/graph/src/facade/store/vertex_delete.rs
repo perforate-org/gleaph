@@ -466,6 +466,7 @@ mod tests {
                     property_id: property.raw(),
                     direction: EdgeIndexDirection::Any,
                     field_path: String::new(),
+                    placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
                 }],
                 ..Default::default()
             },
@@ -601,6 +602,7 @@ mod tests {
             property_id: property.raw(),
             direction: EdgeIndexDirection::Any,
             field_path: String::new(),
+            placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
         };
         let _catalog = crate::index::catalog_context::enter(
             gleaph_graph_kernel::index::IndexedPropertyCatalog {
@@ -711,6 +713,7 @@ mod tests {
                     property_id: property.raw(),
                     direction: EdgeIndexDirection::Any,
                     field_path: String::new(),
+                    placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
                 }],
                 ..Default::default()
             },

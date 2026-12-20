@@ -4146,6 +4146,7 @@ mod tests {
                     property_id: edge_property.raw(),
                     direction: gleaph_graph_kernel::index::EdgeIndexDirection::Any,
                     field_path: String::new(),
+                    placement: gleaph_graph_kernel::index::EdgeIndexPlacement::GraphIndex,
                 }],
             },
             request,

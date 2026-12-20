@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
-/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21), remote copies (22–24), gone remote vertices (25): 26 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
+/// retired watermark (16), default fills (17), vertex columns (18–19), proxies (20–21), remote copies (22–24), gone remote vertices (25), per-vertex edge postings (26): 27 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160 / ADR 0161.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -533,6 +533,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "topology",
             "GlobalVertexId -> (): the vertices of other shards whose DETACH DELETE reached this shard (ADR 0161), so a copy delivered late never writes an edge to them",
             RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "PER_VERTEX_EDGE_POSTINGS",
+            26,
+            StableMemoryClass::Derived,
+            "properties",
+            "(PhysicalIndexId, owner, value or NULL, target, rank) chunked postings: each vertex's outgoing edges of a label ordered by an edge property (ADR 0173), written with the edge",
+            RebuildPath::SyncCoUpdate,
             ProductionCompat::VersionedSurvivor,
         ),
     ],
@@ -1576,8 +1585,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 26);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(25));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 27);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(26));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1612,6 +1621,7 @@ mod tests {
                 "REMOTE_COPIES_NEXT",
                 "REMOTE_COPIES_APPLIED",
                 "GONE_REMOTE_VERTICES",
+                "PER_VERTEX_EDGE_POSTINGS",
             ]
         );
         assert_eq!(

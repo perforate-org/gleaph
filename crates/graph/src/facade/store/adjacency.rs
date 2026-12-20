@@ -153,6 +153,7 @@ impl GraphStore {
         // recoverable error may be returned past this point: the IC would keep the reserved
         // outbox admission while skipping the canonical edge insert. The inline decode re-decodes
         // the exact bytes the fence plan already decoded (deterministic).
+        Self::post_new_edge_per_vertex(spec.canonical.property_edge());
         for (membership, property_id, value) in
             inline_index_values(spec.canonical.label_id.raw(), spec.inline_property_bytes)
                 .map_err(|detail| GraphStoreError::FederatedExpandPayload { detail })
