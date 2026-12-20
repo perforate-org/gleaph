@@ -5,7 +5,7 @@
 
 use core::ops::ControlFlow;
 
-use lara_graph::low_level::{LabelEdges, LowLevel, LowLevelMut};
+use lara_graph::low_level::{LabelEdges, LowLevel, LowLevelMut, Order};
 use lara_graph::{Direction, NodeId};
 
 use super::{Bucket, Memory, Store};
@@ -57,9 +57,14 @@ impl Source<'_, '_> {
                 graph,
                 owner,
                 bucket,
-            } => {
-                LowLevel::new(graph).visit_ascending(owner, bucket.label, bucket.direction, from, f)
-            }
+            } => LowLevel::new(graph).visit_range(
+                owner,
+                bucket.label,
+                bucket.direction,
+                from..,
+                Order::Ascending,
+                f,
+            ),
             Self::Found { edges, .. } => edges.visit_ascending(from, f),
         }
     }
