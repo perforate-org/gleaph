@@ -391,37 +391,36 @@ pub(crate) fn has_incident_edges(vertex_id: VertexId) -> Result<bool, TopologyEr
 /// stopping once `cap` are there, and returns how many it appended. A hub's edges past the cap
 /// are not read. An edge to a vertex of another shard (a proxy, ADR 0161) is passed over: the
 /// walk stays on this shard.
+///
+/// Each bucket is read in storage order as its runs are read, with nothing gathered first: which
+/// of a hub's neighbours fall under the cap is not promised, so the order-keeping walk, which
+/// merges each leaf's recent edges, is not paid for.
 pub(crate) fn neighbors_capped(
     vertex_id: VertexId,
     cap: u32,
     out: &mut Vec<VertexId>,
 ) -> Result<u32, TopologyError> {
     let vertex = node(vertex_id);
-    Ok(with_graph(|graph| {
-        let mut read = 0u32;
-        let mut found = Vec::new();
+    let room = usize::try_from(cap).unwrap_or(usize::MAX);
+    let start = out.len();
+    with_graph(|graph| {
         for direction in ALL_SIDES {
-            LowLevel::new(graph).label_edges(vertex, direction, &mut found);
-            for edges in &found {
-                if read >= cap {
-                    return read;
+            for label in graph.edge_labels(vertex, direction) {
+                let left = room.saturating_sub(out.len().saturating_sub(start));
+                if left == 0 {
+                    return;
                 }
-                edges.visit_ascending(NodeId::new(0), |other, _| {
-                    if proxy::is_proxy(other) {
-                        return ControlFlow::Continue(());
-                    }
-                    out.push(vertex_of(other));
-                    read += 1;
-                    if read >= cap {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
-                });
+                out.extend(
+                    graph
+                        .iter_neighbors(vertex, label, direction)
+                        .filter(|&other| !proxy::is_proxy(other))
+                        .map(vertex_of)
+                        .take(left),
+                );
             }
         }
-        read
-    }))
+    });
+    Ok(u32::try_from(out.len().saturating_sub(start)).unwrap_or(u32::MAX))
 }
 
 /// The number of `vertex_id`'s edges on every side and label, read from bucket sizes in one
