@@ -10,8 +10,9 @@ mod streaming;
 
 pub(crate) use edge_index::{execute_edge_bind_endpoints, execute_edge_index_scan};
 pub(crate) use index::{
-    ScanFilter, execute_conditional_index_scan, execute_index_intersection, execute_index_scan,
-    execute_index_union, execute_node_scan, resolve_edge_equality_probe_payloads, union_arms_cover,
+    OrderedRange, ScanFilter, execute_conditional_index_scan, execute_index_intersection,
+    execute_index_scan, execute_index_union, execute_node_scan, ordered_range,
+    resolve_edge_equality_probe_payloads, union_arms_cover,
 };
 pub(crate) use streaming::{
     PageSource, execute_limited_streaming_prefix, execute_page_prefix,

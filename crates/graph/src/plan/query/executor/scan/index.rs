@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use gleaph_graph_kernel::index::{
-    IndexEqualSpec, IndexIntersectionRequest, MAX_INDEX_VALUE_KEY_BYTES, PostingRangeRequest,
-    validate_index_value_key_bytes,
+    IndexEqualSpec, IndexIntersectionRequest, LookupRangePageRequest, MAX_INDEX_VALUE_KEY_BYTES,
+    PostingRangeRequest, validate_index_value_key_bytes,
 };
 use leaph_gql::ValueIndexKeyError;
 use leaph_gql::ast::CmpOp;
@@ -313,7 +313,27 @@ async fn vertex_index_probe(
         .into_iter()
         .next()
         .ok_or_else(|| PlanQueryError::UnsupportedOp("IndexScan(range without bound)"))?;
-    match leaph_gql::value_index_key::range_bounds(&value, cmp) {
+    match range_interval(&value, cmp)? {
+        RangeInterval::Between(range) => Ok(ProbeHits::Hits(
+            ix.lookup_range(physical_index_id, pid, &range).await?,
+        )),
+        RangeInterval::Empty => Ok(ProbeHits::Hits(Vec::new())),
+        RangeInterval::NotPushedDown => Ok(ProbeHits::NotPushedDown),
+    }
+}
+
+/// The index interval of a one-sided range bound.
+enum RangeInterval {
+    Between(PostingRangeRequest),
+    /// The domain-clamped interval is empty: no posting can satisfy the comparison.
+    Empty,
+    /// Unsupported comparison domain (Bool/List/Record/Path/Extension/Duration): the plan's
+    /// residual filter enforces the predicate over a node scan.
+    NotPushedDown,
+}
+
+fn range_interval(value: &Value, cmp: CmpOp) -> Result<RangeInterval, PlanQueryError> {
+    match leaph_gql::value_index_key::range_bounds(value, cmp) {
         Ok((low, high)) if low < high => {
             for bound in [&low, &high] {
                 if bound.len() > MAX_INDEX_VALUE_KEY_BYTES {
@@ -322,24 +342,63 @@ async fn vertex_index_probe(
                     });
                 }
             }
-            Ok(ProbeHits::Hits(
-                ix.lookup_range(
-                    physical_index_id,
-                    pid,
-                    &PostingRangeRequest::Between { low, high },
-                )
-                .await?,
-            ))
+            Ok(RangeInterval::Between(PostingRangeRequest::Between {
+                low,
+                high,
+            }))
         }
-        // The domain-clamped interval is empty: no posting can satisfy the comparison.
-        Ok(_) => Ok(ProbeHits::Hits(Vec::new())),
-        // Unsupported comparison domain (Bool/List/Record/Path/Extension/Duration): do not
-        // push down; the plan's residual filter enforces the predicate over the node scan.
-        Err(ValueIndexKeyError::UnsupportedRangeDomain) => Ok(ProbeHits::NotPushedDown),
+        Ok(_) => Ok(RangeInterval::Empty),
+        Err(ValueIndexKeyError::UnsupportedRangeDomain) => Ok(RangeInterval::NotPushedDown),
         Err(err) => Err(PlanQueryError::InvalidExpressionValue {
             expression: format!("index scan range bound: {err}"),
         }),
     }
+}
+
+/// What a leading index scan reads when a `TopK` takes its rows in the scan's key order.
+pub(crate) enum OrderedRange {
+    /// The first page of the scan's one-sided range; later pages resume past its cursor.
+    Pages(LookupRangePageRequest),
+    /// No posting can satisfy the scan's bound.
+    Empty,
+    /// Not one range the index can page (an equality, an IN list, a prefix, a domain the index
+    /// cannot order): the scan reads everything as usual.
+    Whole,
+}
+
+/// The index range `IndexScan { property, value, cmp }` pages through, first `limit` hits at a
+/// time.
+pub(crate) fn ordered_range(
+    ctx: &ExecuteCtx<'_>,
+    property_name: &str,
+    scan_value: &ScanValue,
+    cmp: CmpOp,
+    limit: u32,
+) -> Result<OrderedRange, PlanQueryError> {
+    if cmp == CmpOp::Eq || matches!(scan_value, ScanValue::InList(_) | ScanValue::TextPrefix(_)) {
+        return Ok(OrderedRange::Whole);
+    }
+    let pid = property_id_for_scan(&ctx.execution, property_name)?;
+    let value = resolve_scan_bound_value(scan_value, ctx.parameters)?;
+    let range = match range_interval(&value, cmp)? {
+        RangeInterval::Between(range) => range,
+        RangeInterval::Empty => return Ok(OrderedRange::Empty),
+        RangeInterval::NotPushedDown => return Ok(OrderedRange::Whole),
+    };
+    let Some(physical_index_id) =
+        crate::index::catalog_context::unique_active_vertex_physical_index_id(
+            gleaph_graph_kernel::entry::PropertyId::from_raw(pid),
+        )
+    else {
+        return Ok(OrderedRange::Whole);
+    };
+    Ok(OrderedRange::Pages(LookupRangePageRequest {
+        physical_index_id,
+        property_id: pid,
+        range,
+        after: None,
+        limit,
+    }))
 }
 
 async fn text_prefix_probe(

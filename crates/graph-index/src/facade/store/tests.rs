@@ -2803,6 +2803,76 @@ fn lookup_range_page_walks_values_across_pages() {
 }
 
 #[test]
+fn lookup_range_page_descending_walks_down_from_the_top_across_pages() {
+    let store = IndexStore::new();
+    let router = init_test_store(&store);
+    let shard_a = Principal::from_slice(&[1]);
+    attach_shard_canister(&store, router, ShardId::new(0), shard_a);
+
+    for (property, vid, val) in [
+        (42, 100u32, vec![1u8]),
+        (42, 200, vec![2]),
+        (42, 300, vec![3]),
+        (42, 320, vec![3]),
+        (42, 400, vec![4]),
+        (42, 500, vec![5]),
+        // Another property's postings lie after the range and must not leak into it.
+        (43, 900, vec![0]),
+        (43, 910, vec![9]),
+    ] {
+        store
+            .test_posting_insert(shard_a, ShardId::new(0), property, val, vid)
+            .expect("insert");
+    }
+
+    let walk = |range: PostingRangeRequest, limit: u32| {
+        let mut seen = Vec::new();
+        let mut after = None;
+        loop {
+            let page = store
+                .lookup_range_page_descending(&LookupRangePageRequest {
+                    physical_index_id: TEST_PHYSICAL_INDEX_ID,
+                    property_id: 42,
+                    range: range.clone(),
+                    after,
+                    limit,
+                })
+                .expect("descending range page");
+            assert!(page.hits.len() <= limit as usize);
+            seen.extend(page.hits.iter().map(|h| h.vertex_id));
+            if page.done {
+                break;
+            }
+            after = page.next;
+        }
+        seen
+    };
+    for limit in [1, 2, 7] {
+        assert_eq!(
+            walk(PostingRangeRequest::Ge(vec![2]), limit),
+            vec![500, 400, 320, 300, 200],
+            "Ge, pages of {limit}"
+        );
+        assert_eq!(
+            walk(
+                PostingRangeRequest::Between {
+                    low: vec![2],
+                    high: vec![4],
+                },
+                limit,
+            ),
+            vec![320, 300, 200],
+            "Between, pages of {limit}"
+        );
+        assert_eq!(
+            walk(PostingRangeRequest::Lt(vec![3]), limit),
+            vec![200, 100],
+            "Lt, pages of {limit}"
+        );
+    }
+}
+
+#[test]
 fn lookup_edge_equal_page_paginates_and_resumes() {
     let store = IndexStore::new();
     let router = init_test_store(&store);

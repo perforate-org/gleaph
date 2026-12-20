@@ -5,9 +5,10 @@ use async_trait::async_trait;
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{
     EdgePostingHit, IndexBuildDmlRequest, IndexIntersectionRequest, IndexIntersectionResult,
-    IndexPostingBatchProgress, IndexPostingMutation, PhysicalIndexId, PostingHit,
-    PostingRangeRequest,
+    IndexPostingBatchProgress, IndexPostingMutation, LookupRangePageRequest, PhysicalIndexId,
+    PostingHit, PostingHitPage, PostingRangeRequest,
 };
+use leaph_gql_planner::plan::KeyOrder;
 
 #[async_trait(?Send)]
 #[allow(
@@ -180,6 +181,29 @@ pub trait PropertyIndexLookup {
         property_id: u32,
         req: &PostingRangeRequest,
     ) -> Result<Vec<PostingHit>, PlanQueryError>;
+
+    /// One page of `req`'s range walked in `order`: at most `req.limit` hits, resuming past
+    /// `req.after`.
+    ///
+    /// The default reads the whole range with [`Self::lookup_range`] as one last page, so a client
+    /// without paged reads still answers in order; production clients read one page per call.
+    async fn lookup_range_page(
+        &self,
+        req: &LookupRangePageRequest,
+        order: KeyOrder,
+    ) -> Result<PostingHitPage, PlanQueryError> {
+        let mut hits = self
+            .lookup_range(req.physical_index_id, req.property_id, &req.range)
+            .await?;
+        if order == KeyOrder::Descending {
+            hits.reverse();
+        }
+        Ok(PostingHitPage {
+            hits,
+            next: None,
+            done: true,
+        })
+    }
 
     async fn lookup_intersection(
         &self,

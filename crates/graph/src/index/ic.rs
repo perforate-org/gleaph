@@ -13,6 +13,7 @@ use gleaph_graph_kernel::index::{
 };
 use ic_cdk::call::Call;
 use ic_cdk::call::CallFailed;
+use leaph_gql_planner::plan::KeyOrder;
 
 /// Page size for paginated property / edge equality exports. Bounds per-message materialization on
 /// the index canister so query reads never build a full bucket in heap.
@@ -188,6 +189,23 @@ impl PropertyIndexLookup for IcPropertyIndexClient {
             after = page.next;
         }
         Ok(hits)
+    }
+
+    async fn lookup_range_page(
+        &self,
+        req: &LookupRangePageRequest,
+        order: KeyOrder,
+    ) -> Result<PostingHitPage, PlanQueryError> {
+        let method = match order {
+            KeyOrder::Ascending => "lookup_range_page",
+            KeyOrder::Descending => "lookup_range_page_descending",
+        };
+        Call::bounded_wait(self.index_principal, method)
+            .with_args(&(req,))
+            .await
+            .map_err(|e| ic_wait_err(method, e))?
+            .candid()
+            .map_err(|_| ic_candid_decode_err(method))
     }
 
     async fn lookup_intersection(

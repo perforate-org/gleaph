@@ -307,6 +307,11 @@ fn lookup_range_page(req: LookupRangePageRequest) -> PostingHitPage {
 }
 
 #[query(guard = "guard_router_or_attached_shard_canister")]
+fn lookup_range_page_descending(req: LookupRangePageRequest) -> PostingHitPage {
+    canister::lookup_range_page_descending(req)
+}
+
+#[query(guard = "guard_router_or_attached_shard_canister")]
 fn lookup_range_page_for_label(req: LookupRangePageForLabelRequest) -> PostingHitPage {
     canister::lookup_range_page_for_label(req)
 }

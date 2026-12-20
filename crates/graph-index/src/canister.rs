@@ -447,6 +447,15 @@ pub(crate) fn lookup_range_page(req: LookupRangePageRequest) -> PostingHitPage {
         })
 }
 
+pub(crate) fn lookup_range_page_descending(req: LookupRangePageRequest) -> PostingHitPage {
+    IndexStore::new()
+        .lookup_range_page_descending(&req)
+        .unwrap_or_else(|e| {
+            trap_err(e);
+            unreachable!()
+        })
+}
+
 pub(crate) fn lookup_range_page_for_label(req: LookupRangePageForLabelRequest) -> PostingHitPage {
     IndexStore::new()
         .lookup_range_page_for_label(&req)
