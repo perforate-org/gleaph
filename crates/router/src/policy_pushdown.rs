@@ -1099,6 +1099,7 @@ fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) ->
         // Reverse expansion: an outgoing original hop is probed through incoming edges
         // and vice versa; undirected hops stay undirected.
         ops.push(PlanOp::ExpandFilter {
+            ordered_by: None,
             src: Str::from(current.as_str()),
             edge: Str::from(format!("__chain_r{}", index + 1)),
             dst: Str::from(target_var.as_str()),
@@ -1183,6 +1184,7 @@ fn semi_apply_parts(
             );
         }
         sub_plan.push(PlanOp::ExpandFilter {
+            ordered_by: None,
             src: Str::from(current.as_str()),
             edge: Str::from(format!("__chain_e{}", index + 1)),
             dst: Str::from(hop.dst_variable.as_str()),

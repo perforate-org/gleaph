@@ -764,6 +764,7 @@ fn expand_filter_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::ExpandFilter {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),
@@ -1387,6 +1388,7 @@ fn expand_filter_10pct_plan() -> PhysicalPlan {
             property_projection: None,
         },
         PlanOp::ExpandFilter {
+            ordered_by: None,
             src: "h".into(),
             edge: "e".into(),
             dst: "b".into(),

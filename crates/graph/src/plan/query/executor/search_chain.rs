@@ -396,6 +396,7 @@ mod tests {
                 property_projection: None,
             },
             PlanOp::ExpandFilter {
+                ordered_by: None,
                 src: Str::from("a"),
                 edge: Str::from("__receipt_e1"),
                 dst: Str::from("d"),
