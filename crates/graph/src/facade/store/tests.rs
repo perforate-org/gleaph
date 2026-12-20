@@ -2366,3 +2366,47 @@ mod rank_shifts {
         store.set_federation_routing(None).expect("clear routing");
     }
 }
+
+/// A capped neighbour read hands out only the vertex's own neighbours, over every side and
+/// label, each edge once, and stops at the cap however large the hub.
+#[test]
+fn capped_neighbors_stop_at_the_cap_and_cover_every_side() {
+    use crate::facade::topology::read::neighbors_capped;
+    use std::collections::BTreeSet;
+
+    let store = GraphStore::new();
+    let hub = store.insert_vertex().expect("hub");
+    let follows = crate::test_labels::edge_label_id_for_name("CappedFollows");
+    let likes = crate::test_labels::edge_label_id_for_name("CappedLikes");
+    let mut expected = BTreeSet::new();
+    for index in 0..600 {
+        let other = store.insert_vertex().expect("neighbour");
+        match index % 3 {
+            0 => store.insert_directed_edge(hub, other, Some(follows)),
+            1 => store.insert_directed_edge(other, hub, Some(likes)),
+            _ => store.insert_undirected_edge(hub, other, Some(likes)),
+        }
+        .expect("edge");
+        expected.insert(other);
+    }
+
+    let mut all = Vec::new();
+    let read = neighbors_capped(hub, u32::MAX, &mut all).expect("every neighbour");
+    assert_eq!(read, 600, "an uncapped read returns every edge");
+    assert_eq!(
+        all.iter().copied().collect::<BTreeSet<_>>(),
+        expected,
+        "every side and label is read, each neighbour once"
+    );
+
+    let mut some = vec![hub];
+    let read = neighbors_capped(hub, 250, &mut some).expect("capped neighbours");
+    assert_eq!(read, 250, "the read stops at the cap");
+    assert_eq!(some.len(), 251, "what was in `out` stays, the read appends");
+    assert!(
+        some.iter()
+            .skip(1)
+            .all(|neighbor| expected.contains(neighbor)),
+        "a capped read returns only neighbours"
+    );
+}
