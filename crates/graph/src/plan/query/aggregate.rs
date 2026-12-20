@@ -5,6 +5,7 @@ use super::error::PlanQueryError;
 use super::executor::{PlanBinding, PlanRow};
 use super::sort_keys::compare_sort_keys;
 use crate::plan::expr_evaluator::{eval_binary_expr, truthy};
+use gleaph_gql_integration::sort_order::try_sort_by;
 use leaph_gql::Value;
 use leaph_gql::ast::{AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause};
 use leaph_gql::value::cmp::compare_values;
@@ -664,21 +665,13 @@ impl AggState {
                 seen: _,
             } => {
                 if let Some(ob) = order_by.as_ref() {
-                    for i in 0..entries.len() {
-                        for j in (i + 1)..entries.len() {
-                            let a = entries[i].sort_keys.as_ref().expect("order_by keys");
-                            let b = entries[j].sort_keys.as_ref().expect("order_by keys");
-                            compare_sort_keys(a, b, ob)?;
-                        }
-                    }
-                    entries.sort_by(|a, b| {
+                    entries = try_sort_by(entries, |a, b| {
                         compare_sort_keys(
-                            a.sort_keys.as_ref().expect("keys"),
-                            b.sort_keys.as_ref().expect("keys"),
+                            a.sort_keys.as_deref().unwrap_or_default(),
+                            b.sort_keys.as_deref().unwrap_or_default(),
                             ob,
                         )
-                        .expect("prevalidated")
-                    });
+                    })?;
                 }
                 let values: Vec<Value> = entries.into_iter().map(|e| e.value).collect();
                 Ok(Value::List(values))
@@ -720,21 +713,13 @@ impl AggState {
                     expression: "aggregate: percentile fraction missing".to_owned(),
                 })?;
                 if let Some(ob) = order_by.as_ref() {
-                    for i in 0..samples.len() {
-                        for j in (i + 1)..samples.len() {
-                            let a = samples[i].sort_keys.as_ref().expect("order_by keys");
-                            let b = samples[j].sort_keys.as_ref().expect("order_by keys");
-                            compare_sort_keys(a, b, ob)?;
-                        }
-                    }
-                    samples.sort_by(|a, b| {
+                    samples = try_sort_by(samples, |a, b| {
                         compare_sort_keys(
-                            a.sort_keys.as_ref().expect("keys"),
-                            b.sort_keys.as_ref().expect("keys"),
+                            a.sort_keys.as_deref().unwrap_or_default(),
+                            b.sort_keys.as_deref().unwrap_or_default(),
                             ob,
                         )
-                        .expect("prevalidated")
-                    });
+                    })?;
                 } else {
                     samples.sort_by(|a, b| {
                         a.numeric.partial_cmp(&b.numeric).unwrap_or(Ordering::Equal)

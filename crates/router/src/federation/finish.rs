@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gleaph_gql_ic::{GqlWireRow, GqlWireRows, GqlWireValue};
 use gleaph_gql_integration::column_name::project_column_name;
-use gleaph_gql_integration::sort_order::compare_sort_values;
+use gleaph_gql_integration::sort_order::{Incomparable, compare_sort_values, try_sort_by};
 use gleaph_graph_kernel::plan_exec::ExecutePlanResult;
 use leaph_gql::Value;
 use leaph_gql::ast::{
@@ -769,26 +769,21 @@ impl Finish {
                 .collect::<Result<Vec<Value>, String>>()?;
             keyed.push((keys, row));
         }
-        let mut failure = None;
-        keyed.sort_by(|(left, _), (right, _)| {
+        let keyed = try_sort_by(keyed, |(left, _), (right, _)| {
             for ((left, right), key) in left.iter().zip(right).zip(&self.order) {
-                match compare_sort_values(left, right, key.direction, key.null_order) {
-                    Ok(std::cmp::Ordering::Equal) => {}
-                    Ok(ordering) => return ordering,
-                    Err(incomparable) => {
-                        failure.get_or_insert(incomparable);
-                        return std::cmp::Ordering::Equal;
-                    }
+                match compare_sort_values(left, right, key.direction, key.null_order)? {
+                    std::cmp::Ordering::Equal => {}
+                    ordering => return Ok(ordering),
                 }
             }
-            std::cmp::Ordering::Equal
-        });
-        if let Some(incomparable) = failure {
-            return Err(format!(
+            Ok(std::cmp::Ordering::Equal)
+        })
+        .map_err(|incomparable: Incomparable| {
+            format!(
                 "ORDER BY cannot compare {:?} with {:?}",
                 incomparable.left, incomparable.right
-            ));
-        }
+            )
+        })?;
         Ok(keyed.into_iter().map(|(_, row)| row).collect())
     }
 }

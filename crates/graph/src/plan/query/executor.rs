@@ -48,6 +48,7 @@ use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::expr_evaluator::truthy;
 use candid::Principal;
 use context::{ExecuteCtx, QueryExprEvaluator};
+use gleaph_gql_integration::sort_order::try_sort_by;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
 use gleaph_graph_kernel::plan_exec::SearchChainReceiptRecord;
@@ -631,7 +632,7 @@ pub(crate) fn sort_rows(
     rows: Vec<PlanRow>,
     order_by: &OrderByClause,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
-    let mut keyed_rows = rows
+    let keyed_rows = rows
         .into_iter()
         .map(|row| {
             let keys = order_by
@@ -643,16 +644,9 @@ pub(crate) fn sort_rows(
         })
         .collect::<Result<Vec<_>, PlanQueryError>>()?;
 
-    for left_idx in 0..keyed_rows.len() {
-        for right_idx in (left_idx + 1)..keyed_rows.len() {
-            compare_sort_keys(&keyed_rows[left_idx].0, &keyed_rows[right_idx].0, order_by)?;
-        }
-    }
-
-    keyed_rows.sort_by(|(left_keys, _), (right_keys, _)| {
+    let keyed_rows = try_sort_by(keyed_rows, |(left_keys, _), (right_keys, _)| {
         compare_sort_keys(left_keys, right_keys, order_by)
-            .expect("sort keys are pre-validated before sorting")
-    });
+    })?;
 
     Ok(keyed_rows.into_iter().map(|(_, row)| row).collect())
 }
