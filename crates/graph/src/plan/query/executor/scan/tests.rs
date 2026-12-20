@@ -4588,12 +4588,95 @@ fn ordered_delivery_without_limit_elides_sort_and_streams_scan_order() {
     );
 }
 
+/// Runs `input` against the ordered-delivery fixture (scores `min_score..=50` in the index)
+/// and returns the `score` column in row order.
+fn ordered_delivery_scores(input: &str, min_score: i64) -> (PhysicalPlan, Vec<Value>) {
+    let plan = plan_query_with_table_stats(input, &ordered_delivery_stats());
+    let (store, index) = ordered_delivery_fixture(min_score);
+    let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[
+        crate::test_labels::property_id_for_name("score"),
+    ]);
+    let result = pollster::block_on(execute_plan_query(
+        &store,
+        &plan,
+        &params(),
+        Some(&index),
+        GqlExecutionContext::default(),
+    ))
+    .expect("ordered delivery execution");
+    let scores = result
+        .rows
+        .iter()
+        .map(|row| row.get("score").cloned().expect("score"))
+        .collect();
+    (plan, scores)
+}
+
+/// `ORDER BY ... DESC` without a limit elides the Sort too: the scan hands its hits over from
+/// the largest key down.
+#[test]
+fn descending_delivery_without_limit_streams_largest_first() {
+    let (plan, scores) = ordered_delivery_scores(
+        "MATCH (v:OrdDel) WHERE v.score >= 20 RETURN v.score AS score ORDER BY score DESC",
+        20,
+    );
+    assert!(
+        matches!(
+            plan.ops().first(),
+            Some(PlanOp::IndexScan {
+                ordered_by_sort: Some(leaph_gql_planner::plan::Delivery {
+                    order: leaph_gql_planner::plan::KeyOrder::Descending,
+                    ..
+                }),
+                ..
+            })
+        ),
+        "descending intent must be recorded: {:?}",
+        plan.ops()
+    );
+    assert!(
+        !plan
+            .ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::Sort { .. })),
+        "Sort must be elided for the no-limit shape: {:?}",
+        plan.ops()
+    );
+    assert_eq!(
+        scores,
+        vec![
+            Value::Int64(50),
+            Value::Int64(40),
+            Value::Int64(30),
+            Value::Int64(20)
+        ]
+    );
+}
+
+/// `ORDER BY ... DESC LIMIT n`: the top-k over the reversed scan returns the n largest keys,
+/// largest first.
+#[test]
+fn descending_delivery_with_limit_returns_the_largest_first() {
+    let (plan, scores) = ordered_delivery_scores(
+        "MATCH (v:OrdDel) WHERE v.score >= 10 RETURN v.score AS score ORDER BY score DESC LIMIT 2",
+        10,
+    );
+    assert!(
+        plan.ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::TopK { .. })),
+        "Sort+Limit must fuse into TopK: {:?}",
+        plan.ops()
+    );
+    assert_eq!(scores, vec![Value::Int64(50), Value::Int64(40)]);
+}
+
 fn scan_intent_of(plan: &PhysicalPlan) -> Option<String> {
     match plan.ops().first() {
         Some(PlanOp::IndexScan {
-            ordered_by_sort: Some(prop),
+            ordered_by_sort: Some(delivery),
             ..
-        }) => Some(prop.to_string()),
+        }) => Some(delivery.property.to_string()),
         _ => None,
     }
 }
@@ -4660,7 +4743,13 @@ fn topk_gate_routes_between_ordered_and_fallback_paths() {
     {
         *ordered_by_sort = None;
     }
-    mark_leading_index_scan_ordered(plan.ops_mut(), "score".into());
+    mark_leading_index_scan_ordered(
+        plan.ops_mut(),
+        leaph_gql_planner::plan::Delivery {
+            property: "score".into(),
+            order: leaph_gql_planner::plan::KeyOrder::Ascending,
+        },
+    );
 
     let (_store, index) = ordered_delivery_fixture(10);
     let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[

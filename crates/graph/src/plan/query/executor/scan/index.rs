@@ -7,7 +7,7 @@ use gleaph_graph_kernel::index::{
 use leaph_gql::ValueIndexKeyError;
 use leaph_gql::ast::CmpOp;
 use leaph_gql::{Value, value_to_index_key_bytes};
-use leaph_gql_planner::plan::{ConditionalScanCandidate, IndexScanSpec, ScanValue, Str};
+use leaph_gql_planner::plan::{ConditionalScanCandidate, IndexScanSpec, KeyOrder, ScanValue, Str};
 
 use crate::facade::GraphStore;
 use crate::federation::FederationPort;
@@ -114,14 +114,22 @@ pub(crate) async fn execute_index_scan(
     property_name: &str,
     scan_value: &ScanValue,
     cmp: CmpOp,
+    order: KeyOrder,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
     let Some(ix) = ctx.index else {
         return Err(PlanQueryError::UnsupportedOp("IndexScan(no index client)"));
     };
     match vertex_index_probe(ctx, ix, property_name, scan_value, cmp).await? {
-        ProbeHits::Hits(hits) => Ok(ctx
-            .federation
-            .bind_index_hits(ctx.store, &rows, variable, &hits)),
+        ProbeHits::Hits(mut hits) => {
+            // The index answers in ascending key order; a scan the planner asked to deliver
+            // descending rows hands them over from the largest key down.
+            if order == KeyOrder::Descending {
+                hits.reverse();
+            }
+            Ok(ctx
+                .federation
+                .bind_index_hits(ctx.store, &rows, variable, &hits))
+        }
         ProbeHits::NotPushedDown => node_scan_for_residual(ctx, rows, variable),
     }
 }

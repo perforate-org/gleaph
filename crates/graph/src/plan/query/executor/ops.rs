@@ -7,7 +7,7 @@ use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::ResolvedSearchWire;
 use gleaph_graph_kernel::vector_index::MAX_VECTOR_SEARCH_TOP_K;
 use leaph_gql::Value;
-use leaph_gql_planner::plan::{InlineProcedureScope, PhysicalPlan, PlanOp};
+use leaph_gql_planner::plan::{InlineProcedureScope, KeyOrder, PhysicalPlan, PlanOp};
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 use canbench_rs::bench_scope;
@@ -578,10 +578,21 @@ pub(crate) fn execute_ops_from<'a>(
                     value,
                     cmp,
                     property_projection: _,
-                    ordered_by_sort: _,
+                    ordered_by_sort,
                 } => {
-                    execute_index_scan(ctx, rows, variable.as_ref(), property.as_ref(), value, *cmp)
-                        .await?
+                    let order = ordered_by_sort
+                        .as_ref()
+                        .map_or(KeyOrder::Ascending, |delivery| delivery.order);
+                    execute_index_scan(
+                        ctx,
+                        rows,
+                        variable.as_ref(),
+                        property.as_ref(),
+                        value,
+                        *cmp,
+                        order,
+                    )
+                    .await?
                 }
                 PlanOp::ConditionalIndexScan {
                     candidates,
