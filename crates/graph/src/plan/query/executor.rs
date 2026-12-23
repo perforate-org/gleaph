@@ -14,7 +14,6 @@ mod set_operation;
 mod walk;
 mod wcoj;
 
-pub(crate) use super::sort_keys::compare_sort_keys;
 pub use bindings::EdgeBinding;
 pub use carried::CarriedElement;
 pub use eval::ElementNames;
@@ -41,20 +40,19 @@ pub(crate) use expand::Trail;
 pub(crate) use expand::edge_binding_for_expand;
 
 use super::error::PlanQueryError;
-use super::sort_keys::compare_sort_values;
 use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::index::lookup::PropertyIndexLookup;
-use crate::plan::expr_evaluator::truthy;
 use candid::Principal;
 use context::{ExecuteCtx, QueryExprEvaluator};
-use gleaph_gql_integration::sort_order::try_sort_by;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
 use gleaph_graph_kernel::plan_exec::SearchChainReceiptRecord;
 use leaph_gql::Value;
 use leaph_gql::ast::{Expr, OrderByClause};
 use leaph_gql::types::EdgeDirection;
+use leaph_gql_eval::scalar::truthy;
+use leaph_gql_eval::sort_order::{SortKey, compare_sort_keys, try_sort_by};
 use leaph_gql_planner::OutputSchema;
 use leaph_gql_planner::collect_expr_variables;
 use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, Str};
@@ -644,8 +642,9 @@ pub(crate) fn sort_rows(
         })
         .collect::<Result<Vec<_>, PlanQueryError>>()?;
 
+    let order: Vec<SortKey> = order_by.items.iter().map(SortKey::from).collect();
     let keyed_rows = try_sort_by(keyed_rows, |(left_keys, _), (right_keys, _)| {
-        compare_sort_keys(left_keys, right_keys, order_by)
+        compare_sort_keys(left_keys, right_keys, &order)
     })?;
 
     Ok(keyed_rows.into_iter().map(|(_, row)| row).collect())
@@ -676,6 +675,7 @@ pub(crate) fn topk_ordered_input(
             "TopK(ordered input requires exactly one sort item)",
         ));
     };
+    let order = SortKey::from(item);
 
     let mut survivors: Vec<(Value, PlanRow)> = Vec::with_capacity(cap.min(rows.len()));
     let mut boundary: Option<Value> = None;
@@ -692,8 +692,7 @@ pub(crate) fn topk_ordered_input(
         }
         let key = eval_sort_expr(evaluator, &row, &item.expr)?;
         if let Some(prev) = &prev_accepted
-            && compare_sort_values(&key, prev, item.direction, item.null_order)?
-                == std::cmp::Ordering::Less
+            && order.compare(&key, prev)? == std::cmp::Ordering::Less
         {
             unordered_tail.push(row);
             continue;
@@ -707,7 +706,7 @@ pub(crate) fn topk_ordered_input(
             }
             continue;
         };
-        match compare_sort_values(&key, boundary_key, item.direction, item.null_order)? {
+        match order.compare(&key, boundary_key)? {
             // Strictly greater than the boundary survivor: the tie group has closed
             // and every later row can only be larger, so stop consuming.
             std::cmp::Ordering::Greater => break,

@@ -35,6 +35,7 @@ sql-compat = ["leaph-gql/sql-compat", "leaph-gql-planner/sql-compat"]
 # Kept as a named feature so it can be toggled independently of `gql-parse`/`plan-wire`.
 cypher = [
     "leaph-gql/cypher",
+    "leaph-gql-eval/cypher",
     "leaph-gql-planner/cypher",
     "gleaph-gql-integration/cypher",
 ]
@@ -49,6 +50,7 @@ async-trait = "0.1"
 candid.workspace = true
 leaph-gql = { workspace = true, features = ["f128", "f256"] }
 gleaph-gql-ic.workspace = true
+leaph-gql-eval.workspace = true
 leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-prepared-runtime.workspace = true
 gleaph-graph-kernel.workspace = true

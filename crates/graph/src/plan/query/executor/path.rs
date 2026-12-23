@@ -2,7 +2,6 @@
 
 use super::path::search::PathQuery;
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use leaph_gql::Value;
@@ -223,7 +222,7 @@ pub(crate) async fn execute_shortest_path(
         });
         let path_only_layout = path_only_rows.then(|| {
             let path_key = path_key.as_ref().expect("path_only_rows implies path_key");
-            Rc::new(BindingLayout::single(Str::from(path_key.as_str())))
+            Arc::new(BindingLayout::single(Str::from(path_key.as_str())))
         });
         if mode.emits_path_group() {
             if found.is_empty() {
@@ -245,7 +244,7 @@ pub(crate) async fn execute_shortest_path(
             let row = if path_only_rows {
                 let path_key = path_key.as_ref().expect("path_only_rows implies path_key");
                 PlanRow::with_layout_and_binding(
-                    Rc::clone(path_only_layout.as_ref().expect("path_only_layout")),
+                    Arc::clone(path_only_layout.as_ref().expect("path_only_layout")),
                     path_key,
                     path_group_binding,
                 )
@@ -280,7 +279,7 @@ pub(crate) async fn execute_shortest_path(
             let row = if path_only_rows {
                 let path_key = path_key.as_ref().expect("path_only_rows implies path_key");
                 PlanRow::with_layout_and_binding(
-                    Rc::clone(path_only_layout.as_ref().expect("path_only_layout")),
+                    Arc::clone(path_only_layout.as_ref().expect("path_only_layout")),
                     path_key,
                     path_binding,
                 )

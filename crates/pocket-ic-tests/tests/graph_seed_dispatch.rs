@@ -14,13 +14,13 @@ use leaph_gql::Value;
 use leaph_gql::ast::{CmpOp, Expr};
 use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ScanValue};
 use leaph_gql_planner::wire::{decode_plan_bundle, encode_block_plans};
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn index_scan_project_plan() -> PhysicalPlan {
     PhysicalPlan::from_ops(vec![
         PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("age"),
+            variable: Arc::from("n"),
+            property: Arc::from("age"),
             value: ScanValue::Literal(Value::Int64(5)),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -29,7 +29,7 @@ fn index_scan_project_plan() -> PhysicalPlan {
         PlanOp::Project {
             columns: vec![ProjectColumn {
                 expr: Expr::var("n"),
-                alias: Some(Rc::from("n")),
+                alias: Some(Arc::from("n")),
             }],
             distinct: false,
         },

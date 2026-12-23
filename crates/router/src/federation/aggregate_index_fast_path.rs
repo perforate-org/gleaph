@@ -642,7 +642,7 @@ fn compare_group_key_rows(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
     use leaph_gql_planner::plan::{
@@ -763,8 +763,8 @@ mod tests {
         let (store, graph_id) = store_with_country_and_region();
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["country"]);
         let mut ops = vec![PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("region"),
+            variable: Arc::from("n"),
+            property: Arc::from("region"),
             value: ScanValue::Literal(Value::Text("US".into())),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -798,7 +798,7 @@ mod tests {
         });
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },
@@ -846,13 +846,13 @@ mod tests {
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["country", "region"]);
         let mut ops = vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("region"),
+                variable: Arc::from("n"),
+                property: Arc::from("region"),
                 value: ScanValue::Literal(Value::Text("US".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -890,8 +890,8 @@ mod tests {
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["country", "region"]);
         let mut ops = vec![
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("region"),
+                variable: Arc::from("n"),
+                property: Arc::from("region"),
                 value: ScanValue::Literal(Value::Text("US".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -938,7 +938,7 @@ mod tests {
         );
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },

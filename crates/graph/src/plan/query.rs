@@ -7,7 +7,6 @@ mod executor;
 mod live_vars;
 mod materialize;
 mod row;
-mod sort_keys;
 
 #[cfg(test)]
 pub(crate) use executor::test_support::{MockPropertyIndex, configure_test_index};

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey;
 use candid::{Encode, Principal};
@@ -237,7 +238,7 @@ pub(crate) fn specialize_plan_for_caller(
     }
     // Collect every unconstrained NodeScan variable. If none, the plan is already
     // labeled-bounded and the executor's per-label filter suffices.
-    let unconstrained_vars: Vec<Rc<str>> = plan
+    let unconstrained_vars: Vec<Arc<str>> = plan
         .ops()
         .iter()
         .filter_map(|op| match op {
@@ -245,7 +246,7 @@ pub(crate) fn specialize_plan_for_caller(
                 variable,
                 label: None,
                 ..
-            } => Some(Rc::clone(variable)),
+            } => Some(Arc::clone(variable)),
             _ => None,
         })
         .collect();
@@ -328,7 +329,7 @@ pub(crate) fn specialize_plan_for_caller(
 /// `unconstrained_vars.len()` ops of the original are replaced by the expansion.
 fn expand_unconstrained_scans(
     ops: &[PlanOp],
-    unconstrained_vars: &[Rc<str>],
+    unconstrained_vars: &[Arc<str>],
     granted_names: &[String],
 ) -> Vec<PlanOp> {
     // Split ops at the boundary: the leading slice holds the unconstrained NodeScans
@@ -370,9 +371,9 @@ fn expand_unconstrained_scans(
                     // planner's own `property_projection` field.
                     let name = label_iter.next().cloned().unwrap_or_default();
                     PlanOp::NodeScan {
-                        variable: Rc::clone(variable),
+                        variable: Arc::clone(variable),
                         label: Some(NodeLabelRef::new(name)),
-                        property_projection: Some(Rc::from([] as [Rc<str>; 0])),
+                        property_projection: Some(Arc::from([] as [Arc<str>; 0])),
                     }
                 }
                 other => other.clone(),
@@ -7475,6 +7476,7 @@ mod tests {
     use std::future::Future;
     use std::pin::Pin;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use crate::federation::SeedHits;
     use crate::index_lookup::IndexLookup;
@@ -10563,7 +10565,7 @@ mod tests {
 
         PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(NodeLabelRef::from("Person")),
                 property_projection: None,
             },
@@ -10578,7 +10580,7 @@ mod tests {
             PlanOp::Project {
                 columns: vec![ProjectColumn {
                     expr: Expr::var("n"),
-                    alias: Some(Rc::from("n")),
+                    alias: Some(Arc::from("n")),
                 }],
                 distinct: false,
             },
@@ -10807,13 +10809,13 @@ mod tests {
     fn compound_label_property_read_plan() -> PhysicalPlan {
         PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("region"),
+                variable: Arc::from("n"),
+                property: Arc::from("region"),
                 value: ScanValue::Literal(Value::Text("US".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -10862,15 +10864,15 @@ mod tests {
     fn seeded_dml_plan() -> PhysicalPlan {
         PhysicalPlan::from_ops(vec![
             PlanOp::IndexScan {
-                variable: Rc::from("u"),
-                property: Rc::from("uid"),
+                variable: Arc::from("u"),
+                property: Arc::from("uid"),
                 value: ScanValue::Literal(Value::Text("alice".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
                 ordered_by_sort: None,
             },
             PlanOp::InsertVertex {
-                variable: Some(Rc::from("n")),
+                variable: Some(Arc::from("n")),
                 labels: vec![NodeLabelRef::from("Person")],
                 properties: vec![],
             },
@@ -11647,8 +11649,8 @@ mod tests {
 
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::IndexScan {
-                variable: Rc::from("u"),
-                property: Rc::from("uid"),
+                variable: Arc::from("u"),
+                property: Arc::from("uid"),
                 value: ScanValue::Literal(Value::Text("alice".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -11657,7 +11659,7 @@ mod tests {
             PlanOp::Project {
                 columns: vec![ProjectColumn {
                     expr: Expr::var("u"),
-                    alias: Some(Rc::from("u")),
+                    alias: Some(Arc::from("u")),
                 }],
                 distinct: false,
             },
@@ -11981,7 +11983,7 @@ mod tests {
             .expect("email interned");
 
         let plan = PhysicalPlan::from_ops(vec![PlanOp::InsertVertex {
-            variable: Some(Rc::from("n")),
+            variable: Some(Arc::from("n")),
             labels: vec![NodeLabelRef::from("User")],
             properties: vec![PropertyAssignment {
                 name: "email".into(),
@@ -12519,7 +12521,7 @@ mod tests {
     #[derive(Default)]
     struct RangeRecordingIndex {
         ranges: Rc<RefCell<Vec<gleaph_graph_kernel::index::PostingRangeRequest>>>,
-        edge_ranges: Rc<
+        edge_ranges: Arc<
             RefCell<
                 Vec<(
                     u32,
@@ -13031,16 +13033,16 @@ mod chunk_budget_tests {
 mod specialize_plan_tests {
     use super::*;
     use leaph_gql_planner::plan::NodeLabelRef;
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     /// ADR 0089: a plan with no unconstrained vertex scans needs no rewrite.
     #[test]
     fn specialize_plan_no_op_when_all_scans_labeled() {
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("a"),
+                variable: Arc::from("a"),
                 label: Some(NodeLabelRef::new("Person")),
-                property_projection: Some(Rc::from([] as [Rc<str>; 0])),
+                property_projection: Some(Arc::from([] as [Arc<str>; 0])),
             },
             PlanOp::Filter {
                 condition: Expr::new(ExprKind::Literal(Value::Bool(true))),

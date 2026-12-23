@@ -5,11 +5,6 @@
 
 use super::error::PlanMutationError;
 use crate::gql_execution_context::try_eval_runtime_function_call;
-use crate::plan::expr_evaluator::{
-    ExprEvaluationError, compare_property_values, eval_and_expr, eval_binary_expr,
-    eval_compare_expr, eval_concat_expr, eval_not_expr, eval_or_expr, eval_unary_expr,
-    eval_xor_expr,
-};
 use crate::plan::time::{
     current_date_value, current_datetime_value, current_local_datetime_value,
     current_local_time_value, current_time_value,
@@ -17,6 +12,11 @@ use crate::plan::time::{
 use candid::Principal;
 use leaph_gql::Value;
 use leaph_gql::ast::{Expr, ExprKind, TruthValue};
+use leaph_gql_eval::scalar::{
+    ExprEvaluationError, compare_property_values, eval_and_expr, eval_binary_expr,
+    eval_compare_expr, eval_concat_expr, eval_not_expr, eval_or_expr, eval_unary_expr,
+    eval_xor_expr,
+};
 use leaph_gql_planner::plan::PropertyAssignment;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;

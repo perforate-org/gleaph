@@ -1,7 +1,9 @@
 use crate::facade::GraphStoreError;
 use crate::gql_execution_context::RuntimeFunctionError;
-use crate::plan::expr_evaluator::ExprEvaluationError;
 use leaph_gql::types::EdgeDirection;
+use leaph_gql_eval::aggregate::AggregateError;
+use leaph_gql_eval::scalar::ExprEvaluationError;
+use leaph_gql_eval::sort_order::Incomparable;
 use std::fmt;
 
 /// Why a plan query (read) failed.
@@ -78,7 +80,7 @@ pub enum PlanQueryError {
     ExpressionDivisionByZero,
     /// An expression overflowed its numeric type.
     ExpressionNumericOverflow {
-        /// The overflowing aggregate (`"COUNT(DISTINCT)"`, `"AVG(DISTINCT)"`), or `"query"` when
+        /// `"COUNT"` for an aggregate over too many rows, or `"query"` when
         /// converted from an [`ExprEvaluationError`], which carries no context.
         expression: String,
     },
@@ -222,10 +224,37 @@ impl From<ExprEvaluationError> for PlanQueryError {
     }
 }
 
+impl From<Incomparable> for PlanQueryError {
+    fn from(Incomparable { left, right }: Incomparable) -> Self {
+        Self::IncomparableSortValues { left, right }
+    }
+}
+
+impl From<AggregateError> for PlanQueryError {
+    fn from(value: AggregateError) -> Self {
+        match value {
+            AggregateError::Arithmetic(error) => error.into(),
+            AggregateError::Incomparable(error) => error.into(),
+            AggregateError::NotNumeric
+            | AggregateError::FractionNotFinite
+            | AggregateError::FractionOutOfRange => Self::InvalidExpressionValue {
+                expression: value.to_string(),
+            },
+            AggregateError::FractionVaries => Self::UnsupportedExpression {
+                expression: value.to_string(),
+            },
+            AggregateError::TooManyRows => Self::ExpressionNumericOverflow {
+                expression: "COUNT".to_owned(),
+            },
+            AggregateError::OrderByNotSupported(_) => Self::UnsupportedOp("Aggregate.order_by"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::expr_evaluator::ExprEvaluationError;
+    use leaph_gql_eval::scalar::ExprEvaluationError;
 
     #[test]
     fn expr_precision_overflow_maps_to_plan_query_error() {

@@ -85,7 +85,7 @@ mod tests {
     use super::*;
     use gleaph_graph_kernel::entry::VertexId;
     use leaph_gql_planner::BindingLayout;
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use super::super::executor::PlanBinding;
 
@@ -94,7 +94,7 @@ mod tests {
         QueryArena::with(|arena| {
             arena.reset();
             let row = PlanRow::with_layout_and_binding(
-                Rc::new(BindingLayout::single("a".into())),
+                Arc::new(BindingLayout::single("a".into())),
                 "a",
                 PlanBinding::Vertex(VertexId::from(1)),
             );
@@ -108,7 +108,7 @@ mod tests {
         QueryArena::with(|arena| {
             arena.reset();
             let row = PlanRow::with_layout_and_binding(
-                Rc::new(BindingLayout::single("a".into())),
+                Arc::new(BindingLayout::single("a".into())),
                 "a",
                 PlanBinding::Vertex(VertexId::from(1)),
             );

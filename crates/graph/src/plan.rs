@@ -2,7 +2,6 @@
 
 #[cfg(feature = "cypher")]
 mod cypher_function;
-mod expr_evaluator;
 mod ic_wire;
 /// Mutation operators (`INSERT`, `SET`, `REMOVE`, `DELETE`, procedure calls) and their errors.
 pub mod mutation;

@@ -291,11 +291,11 @@ mod tests {
     /// always plans — as a synthetic physical plan for `SeedAnchorSet::from_plans`.
     fn two_labeled_scan_plan() -> leaph_gql_planner::PhysicalPlan {
         use leaph_gql_planner::plan::PlanOp;
-        use std::rc::Rc;
+        use std::sync::Arc;
         let labeled_scan = |variable: &str| PlanOp::NodeScan {
-            variable: Rc::from(variable),
+            variable: Arc::from(variable),
             label: Some(leaph_gql_planner::NodeLabelRef {
-                name: Rc::from("Person"),
+                name: Arc::from("Person"),
             }),
             property_projection: None,
         };
@@ -382,9 +382,9 @@ mod tests {
         // Single-variable label-only prefixes are unaffected by the topology gate.
         let single = leaph_gql_planner::PhysicalPlan::from_ops(vec![
             leaph_gql_planner::plan::PlanOp::NodeScan {
-                variable: std::rc::Rc::from("a"),
+                variable: std::sync::Arc::from("a"),
                 label: Some(leaph_gql_planner::NodeLabelRef {
-                    name: std::rc::Rc::from("Person"),
+                    name: std::sync::Arc::from("Person"),
                 }),
                 property_projection: None,
             },

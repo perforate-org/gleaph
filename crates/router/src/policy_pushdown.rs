@@ -31,7 +31,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use candid::Principal;
 
@@ -899,7 +899,7 @@ fn node_scan_property_only(
 
 /// Adds `names` to whichever hydration lists this binding site carries.
 fn hydrate_site(op: &mut PlanOp, names: &[String]) {
-    fn extend(list: &mut Option<Rc<[Str]>>, names: &[String]) {
+    fn extend(list: &mut Option<Arc<[Str]>>, names: &[String]) {
         if let Some(existing) = list {
             let mut updated = existing.to_vec();
             for name in names {
@@ -946,7 +946,7 @@ fn hydrate_site(op: &mut PlanOp, names: &[String]) {
 
 /// The node-projection list carried by a scan operator, for preservation across
 /// anchor replacement.
-fn site_projection(op: &PlanOp) -> Option<Rc<[Str]>> {
+fn site_projection(op: &PlanOp) -> Option<Arc<[Str]>> {
     match op {
         PlanOp::NodeScan {
             property_projection,
@@ -1471,7 +1471,7 @@ mod tests {
         conjuncts: Vec<PredicateComparison>,
         expires_at_ns: Option<u64>,
     ) {
-        let predicate = Rc::new(CompiledPredicate {
+        let predicate = std::rc::Rc::new(CompiledPredicate {
             label: label_id,
             conjuncts,
             // Property-only fixtures carry no EXISTS chain.
@@ -1816,7 +1816,7 @@ mod tests {
         conjuncts: Vec<PredicateComparison>,
         chain: Option<PredicateChain>,
     ) {
-        let predicate = Rc::new(CompiledPredicate {
+        let predicate = std::rc::Rc::new(CompiledPredicate {
             label: label_id,
             conjuncts,
             chain,
