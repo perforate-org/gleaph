@@ -10,8 +10,6 @@ use jiff::Unit;
 use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar;
 #[cfg(feature = "cypher")]
 use crate::plan::cypher_function::eval_cypher_function;
-#[cfg(feature = "cypher")]
-use crate::plan::expr_evaluator::truthy;
 use gleaph_gql_integration::column_name::{expression_name, project_column_name};
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId, VertexLabelId};
@@ -25,6 +23,8 @@ use leaph_gql::ast::CypherFunction;
 use leaph_gql::ast::ListQuantifier;
 use leaph_gql::ast::{CmpOp, DurationQualifier, Expr, ExprKind, ObjectName, TruthValue};
 use leaph_gql::types::LabelExpr;
+#[cfg(feature = "cypher")]
+use leaph_gql_eval::scalar::truthy;
 use leaph_gql_planner::plan::{ProjectColumn, Str};
 
 use super::super::error::PlanQueryError;
@@ -41,9 +41,13 @@ use super::path::{
 };
 use crate::facade::{GraphStore, PropertyNames};
 use crate::gql_execution_context::try_eval_runtime_function_call;
+use crate::plan::time::{
+    current_date_value, current_datetime_value, current_local_datetime_value,
+    current_local_time_value, current_time_value,
+};
 #[cfg(feature = "cypher")]
-use crate::plan::expr_evaluator::eval_string_predicate_expr;
-use crate::plan::expr_evaluator::{
+use leaph_gql_eval::scalar::eval_string_predicate_expr;
+use leaph_gql_eval::scalar::{
     SearchedCaseWhenOutcome, eval_abs_expr, eval_acos_expr, eval_and_expr, eval_asin_expr,
     eval_atan_expr, eval_binary_expr, eval_cast_expr, eval_ceil_expr, eval_compare_expr,
     eval_concat_expr, eval_cos_expr, eval_cosh_expr, eval_cot_expr, eval_degrees_expr,
@@ -51,10 +55,6 @@ use crate::plan::expr_evaluator::{
     eval_log10_expr, eval_mod_expr, eval_not_expr, eval_or_expr, eval_power_expr,
     eval_radians_expr, eval_sin_expr, eval_sinh_expr, eval_sqrt_expr, eval_tan_expr,
     eval_tanh_expr, eval_unary_expr, eval_xor_expr, searched_case_when_outcome,
-};
-use crate::plan::time::{
-    current_date_value, current_datetime_value, current_local_datetime_value,
-    current_local_time_value, current_time_value,
 };
 
 pub(crate) fn eval_sort_expr(
@@ -1986,14 +1986,14 @@ mod tests {
         use crate::plan::query::row::PlanRow;
         use gleaph_graph_kernel::federation::ElementIdEncodingKey;
         use leaph_gql_planner::BindingLayout;
-        use std::rc::Rc;
+        use std::sync::Arc;
 
         let store = GraphStore::new();
         let key = ElementIdEncodingKey::host_test_fixture();
         let properties = super::VertexProperties::default();
-        let layout = Rc::new(BindingLayout::single("slot".into()));
+        let layout = Arc::new(BindingLayout::single("slot".into()));
 
-        let empty = PlanRow::with_layout(Rc::clone(&layout));
+        let empty = PlanRow::with_layout(Arc::clone(&layout));
         let values = super::value_row_with(
             &store,
             &key,
@@ -2004,7 +2004,7 @@ mod tests {
         .expect("values");
         assert!(values.is_empty());
 
-        let mut unbound_slot = PlanRow::with_layout(Rc::clone(&layout));
+        let mut unbound_slot = PlanRow::with_layout(Arc::clone(&layout));
         unbound_slot
             .introduce("extra".into(), PlanBinding::Value(Value::Int64(1)))
             .expect("introduce");

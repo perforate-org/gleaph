@@ -1,7 +1,7 @@
 //! Column-oriented plan row storage using [`leaph_gql_planner::BindingLayout`].
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use leaph_gql_planner::{BindingLayout, PhysicalPlan};
 
@@ -13,7 +13,7 @@ pub fn empty_row_for_plan(plan: &PhysicalPlan) -> PlanRow {
     if plan.binding_layout().is_empty() {
         PlanRow::new()
     } else {
-        PlanRow::with_layout(Rc::new(plan.binding_layout().clone()))
+        PlanRow::with_layout(Arc::new(plan.binding_layout().clone()))
     }
 }
 
@@ -24,7 +24,7 @@ pub(crate) fn empty_row_for_plan_with_arena(
     if plan.binding_layout().is_empty() {
         PlanRow::new()
     } else {
-        let layout = Rc::new(plan.binding_layout().clone());
+        let layout = Arc::new(plan.binding_layout().clone());
         let len = layout.len();
         let mut slots = arena.checkout_slots(len);
         if slots.len() < len {
@@ -81,7 +81,7 @@ impl From<PlanBinding> for Bound {
 /// One executor row: dense slots when a [`BindingLayout`] is present, else a map.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanRow {
-    layout: Option<Rc<BindingLayout>>,
+    layout: Option<Arc<BindingLayout>>,
     slots: Vec<Option<PlanBinding>>,
     spill: BTreeMap<String, PlanBinding>,
 }
@@ -95,7 +95,7 @@ impl PlanRow {
 
     /// An empty row with one unbound slot per variable of `layout`.
     #[must_use]
-    pub fn with_layout(layout: Rc<BindingLayout>) -> Self {
+    pub fn with_layout(layout: Arc<BindingLayout>) -> Self {
         let len = layout.len();
         Self {
             layout: Some(layout),
@@ -114,7 +114,7 @@ impl PlanRow {
     /// A row over `layout` holding one binding; a `name` outside the layout is kept in the map.
     #[must_use]
     pub fn with_layout_and_binding(
-        layout: Rc<BindingLayout>,
+        layout: Arc<BindingLayout>,
         name: &str,
         binding: PlanBinding,
     ) -> Self {
@@ -157,11 +157,11 @@ impl PlanRow {
     }
 
     /// A shared handle to the row's binding layout, or `None` for a map row.
-    pub fn shared_layout(&self) -> Option<Rc<BindingLayout>> {
-        self.layout.as_ref().map(Rc::clone)
+    pub fn shared_layout(&self) -> Option<Arc<BindingLayout>> {
+        self.layout.as_ref().map(Arc::clone)
     }
 
-    pub(crate) fn layout(&self) -> Option<&Rc<BindingLayout>> {
+    pub(crate) fn layout(&self) -> Option<&Arc<BindingLayout>> {
         self.layout.as_ref()
     }
 
@@ -280,7 +280,7 @@ impl PlanRow {
     ) -> Option<Self> {
         let mut out = match &self.layout {
             Some(layout) if arena.has_pooled_slots() => Self {
-                layout: Some(Rc::clone(layout)),
+                layout: Some(Arc::clone(layout)),
                 slots: arena.copy_slots_from(&self.slots),
                 spill: self.spill.clone(),
             },
@@ -324,7 +324,7 @@ impl PlanRow {
     #[must_use]
     pub fn try_merge_skip_one(&self, right: &Self, skip_name: &str) -> Option<Self> {
         if let (Some(left_layout), Some(right_layout)) = (&self.layout, &right.layout)
-            && (Rc::ptr_eq(left_layout, right_layout)
+            && (Arc::ptr_eq(left_layout, right_layout)
                 || left_layout.as_ref() == right_layout.as_ref())
         {
             return self.try_merge_indexed_skip(right, left_layout, &[skip_name]);
@@ -334,7 +334,7 @@ impl PlanRow {
 
     fn try_merge_skip_many(&self, right: &Self, skip_names: &[&str]) -> Option<Self> {
         if let (Some(left_layout), Some(right_layout)) = (&self.layout, &right.layout)
-            && (Rc::ptr_eq(left_layout, right_layout)
+            && (Arc::ptr_eq(left_layout, right_layout)
                 || left_layout.as_ref() == right_layout.as_ref())
         {
             return self.try_merge_indexed_skip(right, left_layout, skip_names);
@@ -345,7 +345,7 @@ impl PlanRow {
     fn try_merge_indexed_skip(
         &self,
         right: &Self,
-        layout: &Rc<BindingLayout>,
+        layout: &Arc<BindingLayout>,
         skip_names: &[&str],
     ) -> Option<Self> {
         let mut slots = self.slots.clone();
@@ -364,7 +364,7 @@ impl PlanRow {
             skip_names,
         )?;
         Some(Self {
-            layout: Some(Rc::clone(layout)),
+            layout: Some(Arc::clone(layout)),
             slots,
             spill,
         })
@@ -436,7 +436,7 @@ impl PlanRow {
 
     /// Row containing only the listed variables (used after shortest-path narrowing).
     #[must_use]
-    pub fn retain_only(layout: Rc<BindingLayout>, source: &Self, keep: &[&str]) -> Self {
+    pub fn retain_only(layout: Arc<BindingLayout>, source: &Self, keep: &[&str]) -> Self {
         let mut out = Self::with_layout(layout);
         for name in keep {
             if let Some(binding) = source.get(name) {
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn singleton_binding_detects_single_slot() {
-        let layout = Rc::new(BindingLayout::single("p".into()));
+        let layout = Arc::new(BindingLayout::single("p".into()));
         let row = PlanRow::with_layout_and_binding(
             layout,
             "p",
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn try_merge_indexed_rows_combine_disjoint_slots() {
         use leaph_gql_planner::{PlanOp, derive_binding_layout};
-        let layout = Rc::new(derive_binding_layout(&[
+        let layout = Arc::new(derive_binding_layout(&[
             PlanOp::NodeScan {
                 variable: "a".into(),
                 label: None,
@@ -551,11 +551,11 @@ mod tests {
                 property_projection: None,
             },
         ]));
-        let mut left = PlanRow::with_layout(Rc::clone(&layout));
+        let mut left = PlanRow::with_layout(Arc::clone(&layout));
         left.insert("a".into(), PlanBinding::Vertex(VertexId::from(1)));
         left.insert("b".into(), PlanBinding::Vertex(VertexId::from(2)));
 
-        let mut right = PlanRow::with_layout(Rc::clone(&layout));
+        let mut right = PlanRow::with_layout(Arc::clone(&layout));
         right.insert("a".into(), PlanBinding::Vertex(VertexId::from(1)));
         right.insert("c".into(), PlanBinding::Vertex(VertexId::from(3)));
 
@@ -578,9 +578,9 @@ mod tests {
 
     #[test]
     fn try_merge_indexed_rows_reject_conflicting_slots() {
-        let layout = Rc::new(BindingLayout::single("a".into()));
+        let layout = Arc::new(BindingLayout::single("a".into()));
         let left = PlanRow::with_layout_and_binding(
-            Rc::clone(&layout),
+            Arc::clone(&layout),
             "a",
             PlanBinding::Vertex(VertexId::from(1)),
         );
@@ -598,7 +598,7 @@ mod tests {
 
     fn bound_a(vertex: u32) -> PlanRow {
         PlanRow::with_layout_and_binding(
-            Rc::new(BindingLayout::single("a".into())),
+            Arc::new(BindingLayout::single("a".into())),
             "a",
             PlanBinding::Vertex(VertexId::from(vertex)),
         )
@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn bind_sets_an_unbound_variable_in_its_layout_slot() {
-        let row = PlanRow::with_layout(Rc::new(BindingLayout::single("a".into())));
+        let row = PlanRow::with_layout(Arc::new(BindingLayout::single("a".into())));
         let out = row
             .bind([("a", PlanBinding::Vertex(VertexId::from(2)).into())])
             .expect("unbound variable binds");
@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn bind_rejects_two_different_vertices_for_one_variable_in_one_call() {
-        let row = PlanRow::with_layout(Rc::new(BindingLayout::single("a".into())));
+        let row = PlanRow::with_layout(Arc::new(BindingLayout::single("a".into())));
         assert!(
             row.bind([
                 ("a", PlanBinding::Vertex(VertexId::from(1)).into()),
@@ -729,10 +729,10 @@ mod tests {
     fn bind_with_arena_unifies_like_bind() {
         use super::super::arena::QueryArena;
 
-        let layout = Rc::new(BindingLayout::single("a".into()));
+        let layout = Arc::new(BindingLayout::single("a".into()));
         QueryArena::with(|arena| {
             arena.reset();
-            let row = PlanRow::with_layout(Rc::clone(&layout));
+            let row = PlanRow::with_layout(Arc::clone(&layout));
             let bound = row
                 .bind_with_arena(
                     arena,

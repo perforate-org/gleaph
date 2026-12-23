@@ -289,7 +289,7 @@ pub(crate) fn expand_accepts_remote_dst(
     dst_only_prefilter: bool,
     dst_property_projection: Option<&[Str]>,
 ) -> bool {
-    !dst_only_prefilter && dst_property_projection.is_none_or(<[std::rc::Rc<str>]>::is_empty)
+    !dst_only_prefilter && dst_property_projection.is_none_or(<[std::sync::Arc<str>]>::is_empty)
 }
 
 /// What an expand does with a row whose destination lives on another shard.

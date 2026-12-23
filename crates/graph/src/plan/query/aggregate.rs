@@ -3,14 +3,12 @@
 
 use super::error::PlanQueryError;
 use super::executor::{PlanBinding, PlanRow};
-use super::sort_keys::compare_sort_keys;
-use crate::plan::expr_evaluator::{eval_binary_expr, truthy};
-use gleaph_gql_integration::sort_order::try_sort_by;
 use leaph_gql::Value;
-use leaph_gql::ast::{AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause};
-use leaph_gql::value::cmp::compare_values;
+use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+use leaph_gql_eval::aggregate::{Accumulator, Duplicates, Operands};
+use leaph_gql_eval::scalar::truthy;
+use leaph_gql_eval::sort_order::SortKey;
 use leaph_gql_planner::plan::AggregateSpec;
-use std::cmp::Ordering;
 
 /// Row expression evaluation used while updating aggregate accumulators.
 pub(crate) trait PlanRowExprEval {
@@ -188,8 +186,6 @@ pub(crate) fn resolve_aggregate_from_row(
     }
 }
 
-const P_FRAC_EPSILON: f64 = 1e-9;
-
 fn passes_aggregate_filter<E: PlanRowExprEval>(
     eval: &E,
     row: &PlanRow,
@@ -203,559 +199,85 @@ fn passes_aggregate_filter<E: PlanRowExprEval>(
     }
 }
 
-fn numeric_scalar_for_agg(v: &Value) -> Result<f64, PlanQueryError> {
-    if v == &Value::Null {
-        return Ok(f64::NAN);
+/// One row as one aggregate reads it.
+struct RowOperands<'a, E> {
+    eval: &'a E,
+    row: &'a PlanRow,
+    spec: &'a AggregateSpec,
+}
+
+impl<E: PlanRowExprEval> RowOperands<'_, E> {
+    fn read(&self, operand: Option<&Expr>) -> Result<Value, PlanQueryError> {
+        let expr = operand.ok_or(PlanQueryError::UnsupportedOp("Aggregate.missing_operand"))?;
+        self.eval.eval_expr_for_row(self.row, expr)
     }
-    v.as_f64()
-        .ok_or_else(|| PlanQueryError::InvalidExpressionValue {
-            expression: "aggregate: expected numeric value".to_owned(),
-        })
 }
 
-fn percentile_fraction_from_value(v: &Value) -> Result<f64, PlanQueryError> {
-    let p = numeric_scalar_for_agg(v)?;
-    if !p.is_finite() {
-        return Err(PlanQueryError::InvalidExpressionValue {
-            expression: "aggregate: percentile fraction must be finite".to_owned(),
-        });
-    }
-    let allowed = (0.0 - P_FRAC_EPSILON)..=(1.0 + P_FRAC_EPSILON);
-    if !allowed.contains(&p) {
-        return Err(PlanQueryError::InvalidExpressionValue {
-            expression: "aggregate: percentile fraction must be in [0, 1]".to_owned(),
-        });
-    }
-    Ok(p.clamp(0.0, 1.0))
-}
+impl<E: PlanRowExprEval> Operands for RowOperands<'_, E> {
+    type Error = PlanQueryError;
 
-#[derive(Clone, Debug)]
-struct CollectEntry {
-    value: Value,
-    sort_keys: Option<Vec<Value>>,
-}
-
-#[derive(Clone, Debug)]
-struct PercentileSample {
-    value: Value,
-    numeric: f64,
-    sort_keys: Option<Vec<Value>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PercentileKind {
-    Cont,
-    Disc,
-}
-
-#[derive(Clone, Debug)]
-struct Welford {
-    count: i64,
-    mean: f64,
-    m2: f64,
-}
-
-impl Welford {
-    fn new() -> Self {
-        Self {
-            count: 0,
-            mean: 0.0,
-            m2: 0.0,
+    fn value(&self) -> Result<Value, PlanQueryError> {
+        if self.spec.func == AggregateFunc::Sum
+            && let Some(expr) = &self.spec.expr
+            && let Some(value) = self.eval.try_eval_horizontal_sum_operand(self.row, expr)?
+        {
+            return Ok(value);
         }
+        self.read(self.spec.expr.as_ref())
     }
 
-    fn merge(&mut self, x: f64) {
-        self.count += 1;
-        let n = self.count as f64;
-        let delta = x - self.mean;
-        self.mean += delta / n;
-        let delta2 = x - self.mean;
-        self.m2 += delta * delta2;
-    }
-}
-
-enum AggState {
-    CountStar {
-        n: i64,
-    },
-    Count {
-        distinct: bool,
-        n: i64,
-        seen: Vec<Value>,
-    },
-    Sum {
-        distinct: bool,
-        acc: Option<Value>,
-        seen: Vec<Value>,
-    },
-    Min {
-        best: Option<Value>,
-    },
-    Max {
-        best: Option<Value>,
-    },
-    Avg {
-        distinct: bool,
-        sum: Option<Value>,
-        count: i64,
-        seen: Vec<Value>,
-    },
-    Collect {
-        distinct: bool,
-        entries: Vec<CollectEntry>,
-        order_by: Option<OrderByClause>,
-        seen: Vec<Value>,
-    },
-    Stddev {
-        sample: bool,
-        distinct: bool,
-        w: Welford,
-        seen: Vec<Value>,
-    },
-    Percentile {
-        kind: PercentileKind,
-        distinct: bool,
-        samples: Vec<PercentileSample>,
-        order_by: Option<OrderByClause>,
-        p: Option<f64>,
-    },
-}
-
-impl AggState {
-    fn new(spec: &AggregateSpec) -> Result<Self, PlanQueryError> {
-        Ok(match spec.func {
-            AggregateFunc::CountStar => Self::CountStar { n: 0 },
-            AggregateFunc::Count => Self::Count {
-                distinct: spec.distinct,
-                n: 0,
-                seen: Vec::new(),
-            },
-            AggregateFunc::Sum => Self::Sum {
-                distinct: spec.distinct,
-                acc: None,
-                seen: Vec::new(),
-            },
-            AggregateFunc::Min => Self::Min { best: None },
-            AggregateFunc::Max => Self::Max { best: None },
-            AggregateFunc::Avg => Self::Avg {
-                distinct: spec.distinct,
-                sum: None,
-                count: 0,
-                seen: Vec::new(),
-            },
-            AggregateFunc::Collect => Self::Collect {
-                distinct: spec.distinct,
-                entries: Vec::new(),
-                order_by: spec.order_by.clone(),
-                seen: Vec::new(),
-            },
-            AggregateFunc::StddevPop => Self::Stddev {
-                sample: false,
-                distinct: spec.distinct,
-                w: Welford::new(),
-                seen: Vec::new(),
-            },
-            AggregateFunc::StddevSamp => Self::Stddev {
-                sample: true,
-                distinct: spec.distinct,
-                w: Welford::new(),
-                seen: Vec::new(),
-            },
-            AggregateFunc::PercentileCont => Self::Percentile {
-                kind: PercentileKind::Cont,
-                distinct: spec.distinct,
-                samples: Vec::new(),
-                order_by: spec.order_by.clone(),
-                p: None,
-            },
-            AggregateFunc::PercentileDisc => Self::Percentile {
-                kind: PercentileKind::Disc,
-                distinct: spec.distinct,
-                samples: Vec::new(),
-                order_by: spec.order_by.clone(),
-                p: None,
-            },
-        })
+    fn fraction(&self) -> Result<Value, PlanQueryError> {
+        self.read(self.spec.expr2.as_ref())
     }
 
-    fn sort_keys_for_row<E: PlanRowExprEval>(
-        eval: &E,
-        row: &PlanRow,
-        order_by: &OrderByClause,
-    ) -> Result<Vec<Value>, PlanQueryError> {
-        order_by
-            .items
+    fn sort_keys(&self) -> Result<Vec<Value>, PlanQueryError> {
+        self.spec
+            .order_by
             .iter()
-            .map(|item| eval.eval_sort_key_for_row(row, &item.expr))
+            .flat_map(|order_by| &order_by.items)
+            .map(|item| self.eval.eval_sort_key_for_row(self.row, &item.expr))
             .collect()
     }
+}
 
-    fn update<E: PlanRowExprEval>(
-        &mut self,
-        row: &PlanRow,
-        evaluator: &E,
-        spec: &AggregateSpec,
-    ) -> Result<(), PlanQueryError> {
-        if !passes_aggregate_filter(evaluator, row, spec)? {
-            return Ok(());
-        }
+fn accumulators(specs: &[AggregateSpec]) -> Result<Vec<Accumulator>, PlanQueryError> {
+    specs
+        .iter()
+        .map(|spec| {
+            let duplicates = if spec.distinct {
+                Duplicates::Drop
+            } else {
+                Duplicates::Keep
+            };
+            let order = spec
+                .order_by
+                .iter()
+                .flat_map(|order_by| &order_by.items)
+                .map(SortKey::from)
+                .collect();
+            Ok(Accumulator::new(spec.func, duplicates, order)?)
+        })
+        .collect()
+}
 
-        match self {
-            Self::CountStar { n } => {
-                *n += 1;
-            }
-            Self::Count { distinct, n, seen } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                if *distinct {
-                    if !seen.iter().any(|x| x == &v) {
-                        seen.push(v);
-                    }
-                } else {
-                    *n += 1;
-                }
-            }
-            Self::Sum {
-                distinct,
-                acc,
-                seen,
-            } => {
-                let inner = spec.expr.as_ref().expect("validated aggregate expr");
-                let v = if let Some(v) = evaluator.try_eval_horizontal_sum_operand(row, inner)? {
-                    v
-                } else {
-                    evaluator.eval_expr_for_row(row, inner)?
-                };
-                if v == Value::Null {
-                    return Ok(());
-                }
-                if *distinct {
-                    if seen.iter().any(|x| x == &v) {
-                        return Ok(());
-                    }
-                    seen.push(v.clone());
-                }
-                match acc {
-                    None => *acc = Some(v),
-                    Some(cur) => {
-                        *acc = Some(
-                            eval_binary_expr(cur.clone(), BinaryOp::Add, v)
-                                .map_err(PlanQueryError::from)?,
-                        );
-                    }
-                }
-            }
-            Self::Min { best } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                match best {
-                    None => *best = Some(v),
-                    Some(cur) => {
-                        if compare_values(&v, cur) == Some(Ordering::Less) {
-                            *best = Some(v);
-                        }
-                    }
-                }
-            }
-            Self::Max { best } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                match best {
-                    None => *best = Some(v),
-                    Some(cur) => {
-                        if compare_values(&v, cur) == Some(Ordering::Greater) {
-                            *best = Some(v);
-                        }
-                    }
-                }
-            }
-            Self::Avg {
-                distinct,
-                sum,
-                count,
-                seen,
-            } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                if *distinct {
-                    if seen.iter().any(|x| x == &v) {
-                        return Ok(());
-                    }
-                    seen.push(v.clone());
-                }
-                match sum {
-                    None => {
-                        *sum = Some(v.clone());
-                        *count = 1;
-                    }
-                    Some(cur) => {
-                        *sum = Some(
-                            eval_binary_expr(cur.clone(), BinaryOp::Add, v)
-                                .map_err(PlanQueryError::from)?,
-                        );
-                        *count += 1;
-                    }
-                }
-            }
-            Self::Collect {
-                distinct,
-                entries,
-                order_by,
-                seen,
-            } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if *distinct {
-                    if seen.iter().any(|x| x == &v) {
-                        return Ok(());
-                    }
-                    seen.push(v.clone());
-                }
-                let sort_keys = if let Some(ob) = order_by {
-                    Some(Self::sort_keys_for_row(evaluator, row, ob)?)
-                } else {
-                    None
-                };
-                entries.push(CollectEntry {
-                    value: v,
-                    sort_keys,
-                });
-            }
-            Self::Stddev {
-                sample: _,
-                distinct,
-                w,
-                seen,
-            } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                let x = numeric_scalar_for_agg(&v)?;
-                if *distinct {
-                    if seen.iter().any(|x| x == &v) {
-                        return Ok(());
-                    }
-                    seen.push(v.clone());
-                }
-                w.merge(x);
-            }
-            Self::Percentile {
-                kind: _,
-                distinct,
-                samples,
-                order_by,
-                p,
-            } => {
-                let v = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr.as_ref().expect("validated aggregate expr"),
-                )?;
-                if v == Value::Null {
-                    return Ok(());
-                }
-                let num = numeric_scalar_for_agg(&v)?;
-                let p_row = evaluator.eval_expr_for_row(
-                    row,
-                    spec.expr2.as_ref().expect("validated percentile expr2"),
-                )?;
-                let p_val = percentile_fraction_from_value(&p_row)?;
-                match p {
-                    None => *p = Some(p_val),
-                    Some(existing) => {
-                        if (*existing - p_val).abs() > P_FRAC_EPSILON {
-                            return Err(PlanQueryError::UnsupportedExpression {
-                                expression:
-                                    "aggregate: percentile fraction must be constant per group"
-                                        .to_owned(),
-                            });
-                        }
-                    }
-                }
-                if *distinct && samples.iter().any(|s| s.value == v) {
-                    return Ok(());
-                }
-                let sort_keys = if let Some(ob) = order_by {
-                    Some(Self::sort_keys_for_row(evaluator, row, ob)?)
-                } else {
-                    None
-                };
-                samples.push(PercentileSample {
-                    value: v,
-                    numeric: num,
-                    sort_keys,
-                });
-            }
-        }
-        Ok(())
-    }
-
-    fn finalize(self, _spec: &AggregateSpec) -> Result<Value, PlanQueryError> {
-        match self {
-            Self::CountStar { n } => Ok(Value::Int64(n)),
-            Self::Count { distinct, n, seen } => {
-                if distinct {
-                    Ok(Value::Int64(i64::try_from(seen.len()).map_err(|_| {
-                        PlanQueryError::ExpressionNumericOverflow {
-                            expression: "COUNT(DISTINCT)".to_owned(),
-                        }
-                    })?))
-                } else {
-                    Ok(Value::Int64(n))
-                }
-            }
-            Self::Sum { acc, .. } => Ok(acc.unwrap_or(Value::Null)),
-            Self::Min { best } => Ok(best.unwrap_or(Value::Null)),
-            Self::Max { best } => Ok(best.unwrap_or(Value::Null)),
-            Self::Avg {
-                distinct,
-                sum,
-                count,
-                seen,
-            } => {
-                if distinct {
-                    let len = seen.len();
-                    if len == 0 {
-                        return Ok(Value::Null);
-                    }
-                    let total = sum.expect("non-empty distinct implies sum");
-                    let denom = Value::Int64(i64::try_from(len).map_err(|_| {
-                        PlanQueryError::ExpressionNumericOverflow {
-                            expression: "AVG(DISTINCT)".to_owned(),
-                        }
-                    })?);
-                    eval_binary_expr(total, BinaryOp::Div, denom).map_err(PlanQueryError::from)
-                } else if count == 0 {
-                    Ok(Value::Null)
-                } else {
-                    let sum = sum.expect("count > 0 implies sum");
-                    let denom = Value::Int64(count);
-                    eval_binary_expr(sum, BinaryOp::Div, denom).map_err(PlanQueryError::from)
-                }
-            }
-            Self::Collect {
-                distinct: _,
-                mut entries,
-                order_by,
-                seen: _,
-            } => {
-                if let Some(ob) = order_by.as_ref() {
-                    entries = try_sort_by(entries, |a, b| {
-                        compare_sort_keys(
-                            a.sort_keys.as_deref().unwrap_or_default(),
-                            b.sort_keys.as_deref().unwrap_or_default(),
-                            ob,
-                        )
-                    })?;
-                }
-                let values: Vec<Value> = entries.into_iter().map(|e| e.value).collect();
-                Ok(Value::List(values))
-            }
-            Self::Stddev {
-                sample,
-                distinct: _,
-                w,
-                seen: _,
-            } => {
-                let n = w.count;
-                if n == 0 {
-                    return Ok(Value::Null);
-                }
-                if sample && n < 2 {
-                    return Ok(Value::Null);
-                }
-                let var = if sample {
-                    w.m2 / (n - 1) as f64
-                } else {
-                    w.m2 / n as f64
-                };
-                if var < 0.0 || !var.is_finite() {
-                    return Ok(Value::Null);
-                }
-                Ok(Value::Float64(var.sqrt()))
-            }
-            Self::Percentile {
-                kind,
-                distinct: _,
-                mut samples,
-                order_by,
-                p,
-            } => {
-                if samples.is_empty() {
-                    return Ok(Value::Null);
-                }
-                let p = p.ok_or_else(|| PlanQueryError::UnsupportedExpression {
-                    expression: "aggregate: percentile fraction missing".to_owned(),
-                })?;
-                if let Some(ob) = order_by.as_ref() {
-                    samples = try_sort_by(samples, |a, b| {
-                        compare_sort_keys(
-                            a.sort_keys.as_deref().unwrap_or_default(),
-                            b.sort_keys.as_deref().unwrap_or_default(),
-                            ob,
-                        )
-                    })?;
-                } else {
-                    samples.sort_by(|a, b| {
-                        a.numeric.partial_cmp(&b.numeric).unwrap_or(Ordering::Equal)
-                    });
-                }
-                let nums: Vec<f64> = samples.iter().map(|s| s.numeric).collect();
-                let values: Vec<Value> = samples.iter().map(|s| s.value.clone()).collect();
-                let n = nums.len();
-                match kind {
-                    PercentileKind::Disc => {
-                        let mut idx = (p * n as f64).ceil() as i64 - 1;
-                        idx = idx.clamp(0, n as i64 - 1);
-                        Ok(values[idx as usize].clone())
-                    }
-                    PercentileKind::Cont => {
-                        if n == 1 {
-                            return Ok(Value::Float64(nums[0]));
-                        }
-                        let x = p * (n - 1) as f64;
-                        let i = x.floor() as usize;
-                        let j = x.ceil() as usize;
-                        let lo = nums[i];
-                        let hi = nums[j];
-                        let t = x - i as f64;
-                        Ok(Value::Float64(lo + t * (hi - lo)))
-                    }
-                }
-            }
+fn fold_row<E: PlanRowExprEval>(
+    accumulators: &mut [Accumulator],
+    specs: &[AggregateSpec],
+    eval: &E,
+    row: &PlanRow,
+) -> Result<(), PlanQueryError> {
+    for (accumulator, spec) in accumulators.iter_mut().zip(specs) {
+        if passes_aggregate_filter(eval, row, spec)? {
+            accumulator.update(&RowOperands { eval, row, spec })?;
         }
     }
+    Ok(())
 }
 
 struct GroupBucket {
     key: Vec<Value>,
     rep_row: PlanRow,
-    states: Vec<AggState>,
+    accumulators: Vec<Accumulator>,
 }
 
 pub(crate) fn execute_aggregate<E: PlanRowExprEval>(
@@ -778,62 +300,43 @@ pub(crate) fn execute_aggregate<E: PlanRowExprEval>(
             .map(|e| eval.eval_expr_for_row(&row, e))
             .collect::<Result<Vec<_>, _>>()?;
 
-        if let Some(idx) = groups.iter().position(|g| g.key == key) {
-            for (j, spec) in aggregates.iter().enumerate() {
-                groups[idx].states[j].update(&row, eval, spec)?;
-            }
+        if let Some(group) = groups.iter_mut().find(|group| group.key == key) {
+            fold_row(&mut group.accumulators, aggregates, eval, &row)?;
         } else {
-            let mut states: Vec<AggState> = aggregates
-                .iter()
-                .map(AggState::new)
-                .collect::<Result<Vec<_>, _>>()?;
-            for (j, spec) in aggregates.iter().enumerate() {
-                states[j].update(&row, eval, spec)?;
-            }
+            let mut accumulators = accumulators(aggregates)?;
+            fold_row(&mut accumulators, aggregates, eval, &row)?;
             groups.push(GroupBucket {
                 key,
                 rep_row: row,
-                states,
+                accumulators,
             });
         }
     }
 
-    groups
-        .into_iter()
-        .map(|g| finalize_aggregate_row(g, aggregates))
-        .collect()
+    groups.into_iter().map(finalize_aggregate_row).collect()
 }
 
 fn execute_aggregate_empty_global(
     aggregates: &[AggregateSpec],
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
-    validate_aggregate_specs(aggregates)?;
-    let states: Vec<AggState> = aggregates
-        .iter()
-        .map(AggState::new)
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut out_row = PlanRow::new();
-    for (i, (state, spec)) in states.into_iter().zip(aggregates.iter()).enumerate() {
-        let v = state.finalize(spec)?;
-        out_row.introduce(aggregate_slot_key(i), PlanBinding::Value(v))?;
-    }
-    Ok(vec![out_row])
+    let row = finalize_aggregate_row(GroupBucket {
+        key: Vec::new(),
+        rep_row: PlanRow::new(),
+        accumulators: accumulators(aggregates)?,
+    })?;
+    Ok(vec![row])
 }
 
-fn finalize_aggregate_row(
-    bucket: GroupBucket,
-    specs: &[AggregateSpec],
-) -> Result<PlanRow, PlanQueryError> {
+fn finalize_aggregate_row(bucket: GroupBucket) -> Result<PlanRow, PlanQueryError> {
     let GroupBucket {
         mut rep_row,
-        states,
+        accumulators,
         ..
     } = bucket;
 
-    for (i, (state, spec)) in states.into_iter().zip(specs.iter()).enumerate() {
-        let v = state.finalize(spec)?;
-        rep_row.introduce(aggregate_slot_key(i), PlanBinding::Value(v))?;
+    for (index, accumulator) in accumulators.into_iter().enumerate() {
+        let value = accumulator.finish()?;
+        rep_row.introduce(aggregate_slot_key(index), PlanBinding::Value(value))?;
     }
     Ok(rep_row)
 }
@@ -841,9 +344,11 @@ fn finalize_aggregate_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::expr_evaluator::eval_compare_expr;
-    use leaph_gql::ast::{AggregateFunc, CmpOp, SortDirection};
+    use leaph_gql::ast::{AggregateFunc, CmpOp, OrderByClause, SortDirection};
     use leaph_gql::token::Span;
+    use leaph_gql::value::cmp::compare_values;
+    use leaph_gql_eval::scalar::eval_compare_expr;
+    use std::cmp::Ordering;
     use std::collections::BTreeMap;
 
     /// Minimal row evaluator for unit tests: `Variable` and `PropertyAccess` on

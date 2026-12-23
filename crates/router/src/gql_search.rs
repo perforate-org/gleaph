@@ -21,7 +21,7 @@
 use gleaph_gql_ic_wire::{GqlWirePathElement, GqlWireValue, decode_rows_blob, encode_rows_blob};
 use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::planner_stats::RouterGraphStats;
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
@@ -2941,7 +2941,7 @@ fn rewrite_bound_anchor_plan(
                     .filter(|property| property.as_ref() != "embedding")
                     .cloned()
                     .collect();
-                *projection = Rc::from(kept);
+                *projection = Arc::from(kept);
             }
             PlanOp::Search {
                 provider: SearchProviderPlan::VectorIndex { query: source, .. },
@@ -4620,7 +4620,7 @@ mod tests {
     use leaph_gql::ast::{Expr, ExprKind};
     use leaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
     use std::collections::BTreeMap;
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     /// The vector path end to end: hits converted by the metric, then seeded.
     fn seeds_from_hits(
@@ -4680,7 +4680,7 @@ mod tests {
     ) {
         let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count_clone = count.clone();
-        let hits = std::rc::Rc::new(hits);
+        let hits = std::sync::Arc::new(hits);
         let mock = move |_target, _req: VectorSearchRequest| {
             count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             std::future::ready(Ok(VectorSearchResult {
@@ -4697,7 +4697,7 @@ mod tests {
                     PlanOp::NodeScan {
                         variable: "anchor".into(),
                         label: Some("Film".into()),
-                        property_projection: Some(Rc::from(vec![
+                        property_projection: Some(Arc::from(vec![
                             Str::from("embedding"),
                             Str::from("qid"),
                         ])),

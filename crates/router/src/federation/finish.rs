@@ -14,14 +14,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gleaph_gql_ic::{GqlWireRow, GqlWireRows, GqlWireValue};
 use gleaph_gql_integration::column_name::project_column_name;
-use gleaph_gql_integration::sort_order::{Incomparable, compare_sort_values, try_sort_by};
 use gleaph_graph_kernel::plan_exec::ExecutePlanResult;
 use leaph_gql::Value;
 use leaph_gql::ast::{
-    AggregateFunc, BinaryOp, Expr, ExprKind, NullOrder, OrderByClause, SortDirection, SortItem,
+    AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause, SortDirection, SortItem,
 };
 use leaph_gql::numeric_ops::eval_binary_numeric;
 use leaph_gql::token::Span;
+use leaph_gql_eval::sort_order::{Incomparable, SortKey, try_sort_by};
 use leaph_gql_planner::expr_children::for_each_immediate_child_expr;
 use leaph_gql_planner::plan::{AggregateSpec, KeyOrder, PhysicalPlan, PlanOp, ProjectColumn};
 
@@ -77,8 +77,7 @@ enum Distinct {
 #[derive(Clone, Debug, PartialEq)]
 struct OrderKey {
     column: String,
-    direction: Option<SortDirection>,
-    null_order: Option<NullOrder>,
+    key: SortKey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,8 +369,7 @@ fn finish_rows(
         };
         order.push(OrderKey {
             column,
-            direction: item.direction,
-            null_order: item.null_order,
+            key: SortKey::from(item),
         });
     }
     let end = tail.window.end();
@@ -551,8 +549,7 @@ fn finish_aggregate(
             })?;
         order.push(OrderKey {
             column,
-            direction: item.direction,
-            null_order: item.null_order,
+            key: SortKey::from(item),
         });
     }
     let mut ops: Vec<PlanOp> = plan.ops().get(..tail.start).unwrap_or_default().to_vec();
@@ -770,8 +767,8 @@ impl Finish {
             keyed.push((keys, row));
         }
         let keyed = try_sort_by(keyed, |(left, _), (right, _)| {
-            for ((left, right), key) in left.iter().zip(right).zip(&self.order) {
-                match compare_sort_values(left, right, key.direction, key.null_order)? {
+            for ((left, right), order) in left.iter().zip(right).zip(&self.order) {
+                match order.key.compare(left, right)? {
                     std::cmp::Ordering::Equal => {}
                     ordering => return Ok(ordering),
                 }

@@ -22,13 +22,13 @@ use leaph_gql::Value;
 use leaph_gql::ast::CmpOp;
 use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ScanValue};
 use leaph_gql_planner::wire::encode_block_plans;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn probe_plan_blob() -> Vec<u8> {
     let plan = PhysicalPlan::from_ops(vec![
         PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("probe_key"),
+            variable: Arc::from("n"),
+            property: Arc::from("probe_key"),
             value: ScanValue::Literal(Value::Int64(1)),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -37,7 +37,7 @@ fn probe_plan_blob() -> Vec<u8> {
         PlanOp::Project {
             columns: vec![ProjectColumn {
                 expr: leaph_gql::ast::Expr::var("n"),
-                alias: Some(Rc::from("n")),
+                alias: Some(Arc::from("n")),
             }],
             distinct: false,
         },

@@ -30,7 +30,6 @@
     clippy::iter_without_into_iter,
     clippy::large_futures,
     clippy::manual_let_else,
-    clippy::many_single_char_names,
     clippy::match_same_arms,
     clippy::missing_panics_doc,
     clippy::needless_continue,

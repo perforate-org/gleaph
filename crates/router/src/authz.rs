@@ -57,7 +57,7 @@
 //!   grants enumerate labels, so a wildcard read is not expressible as a grant.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use candid::{CandidType, Principal};
 use gleaph_auth::{
@@ -380,7 +380,7 @@ fn edge_row(graph: u32, operation: GraphOperation, label_id: u32) -> Privilege {
 /// values, to serve them. Such variables are *topology-only* and the unconstrained
 /// scan that binds them takes the marker + per-bucket path, not the tenancy-only
 /// full-map path.
-fn collect_property_reading_vars(plan: &PhysicalPlan) -> BTreeSet<Rc<str>> {
+fn collect_property_reading_vars(plan: &PhysicalPlan) -> BTreeSet<Arc<str>> {
     let mut out = BTreeSet::new();
     for op in plan.ops() {
         collect_property_reading_vars_in_op(op, &mut out);
@@ -388,7 +388,7 @@ fn collect_property_reading_vars(plan: &PhysicalPlan) -> BTreeSet<Rc<str>> {
     out
 }
 
-fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut BTreeSet<Rc<str>>) {
+fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut BTreeSet<Arc<str>>) {
     match op {
         PlanOp::Filter { condition } => {
             if expr_reads_vertex_property(condition) {
@@ -416,7 +416,7 @@ fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut BTreeSet<Rc<str>>)
                 if col_has_vertex_hydration(col)
                     && let Some(var) = project_column_var(col)
                 {
-                    out.insert(Rc::from(var.as_str()));
+                    out.insert(Arc::from(var.as_str()));
                 }
                 mark_expr_vars_as_reading(&col.expr, out);
             }
@@ -498,9 +498,9 @@ fn expr_contains_property_access(expr: &Expr) -> bool {
 /// property-reading sub-expression. A bare `Variable(v)` reference does NOT
 /// automatically mark `v` here — the caller decides via [`col_has_vertex_hydration`]
 /// for `Project` columns whether the variable is being hydrated as a vertex record.
-fn mark_expr_vars_as_reading(expr: &Expr, out: &mut BTreeSet<Rc<str>>) {
+fn mark_expr_vars_as_reading(expr: &Expr, out: &mut BTreeSet<Arc<str>>) {
     if let Some(root) = property_access_root(expr) {
-        out.insert(Rc::from(root.as_str()));
+        out.insert(Arc::from(root.as_str()));
     }
 }
 
@@ -544,9 +544,9 @@ fn project_column_var(col: &leaph_gql_planner::plan::ProjectColumn) -> Option<St
 struct Scope {
     graph: GraphId,
     /// Vertex variable → label-name set seen at binding or `IS LABELED` sites.
-    var_labels: BTreeMap<Rc<str>, BTreeSet<String>>,
+    var_labels: BTreeMap<Arc<str>, BTreeSet<String>>,
     /// Edge variable → edge-label-name set seen at binding sites.
-    edge_labels: BTreeMap<Rc<str>, BTreeSet<String>>,
+    edge_labels: BTreeMap<Arc<str>, BTreeSet<String>>,
     /// Reads deferred to scope end, when label facts are complete.
     pending: Vec<PendingRead>,
     /// Vertex variables whose physical properties are read by some downstream
@@ -555,23 +555,26 @@ struct Scope {
     /// not the full property map. The unconstrained scan that binds such a variable takes
     /// the marker + per-bucket path; scans that bind a property-reading variable stay
     /// tenancy-only.
-    property_reading_vars: BTreeSet<Rc<str>>,
+    property_reading_vars: BTreeSet<Arc<str>>,
     /// Every graph-element variable an op of this scope binds, by what it holds
     /// ([`note_bound_variables`] is the single writer). A variable bound more than once
     /// keeps the most restrictive kind.
-    bound: BTreeMap<Rc<str>, BoundKind>,
+    bound: BTreeMap<Arc<str>, BoundKind>,
 }
 
 enum PendingRead {
     /// A vertex-property value read through `variable`.
-    VertexProperty { variable: Rc<str>, property: String },
+    VertexProperty {
+        variable: Arc<str>,
+        property: String,
+    },
     /// An edge-inline-property read through the edge `variable`; covered by the edge
     /// label's traversal row once that label is known.
-    EdgeProperty { variable: Rc<str> },
+    EdgeProperty { variable: Arc<str> },
     /// A use of `variable` as a whole value (`RETURN v`, `collect(v)`, `LET x = v`, a list
     /// or record member, a function argument). What it demands depends on what the
     /// variable holds, which is only known once every op of the scope has been walked.
-    WholeValue { variable: Rc<str> },
+    WholeValue { variable: Arc<str> },
 }
 
 /// What a plan variable holds, for the whole-value rule. A variable no op binds as one
@@ -617,7 +620,7 @@ impl Scope {
     }
 
     fn note_bound(&mut self, variable: &str, kind: BoundKind) {
-        let slot = self.bound.entry(Rc::from(variable)).or_insert(kind);
+        let slot = self.bound.entry(Arc::from(variable)).or_insert(kind);
         // Opaque wins over everything, and a name bound both as a vertex and as an edge
         // cannot be attributed either.
         if *slot != kind {
@@ -631,21 +634,21 @@ impl Scope {
         });
         if !already_pending {
             self.pending.push(PendingRead::WholeValue {
-                variable: Rc::from(variable),
+                variable: Arc::from(variable),
             });
         }
     }
 
     fn note_vertex_label(&mut self, variable: &str, label: &str) {
         self.var_labels
-            .entry(Rc::from(variable))
+            .entry(Arc::from(variable))
             .or_default()
             .insert(label.to_owned());
     }
 
     fn note_edge_label(&mut self, variable: &str, label: &str) {
         self.edge_labels
-            .entry(Rc::from(variable))
+            .entry(Arc::from(variable))
             .or_default()
             .insert(label.to_owned());
     }
@@ -682,14 +685,14 @@ impl Scope {
             return;
         }
         self.pending.push(PendingRead::VertexProperty {
-            variable: Rc::from(variable),
+            variable: Arc::from(variable),
             property: property.to_owned(),
         });
     }
 
     fn defer_edge_property(&mut self, variable: &str) {
         self.pending.push(PendingRead::EdgeProperty {
-            variable: Rc::from(variable),
+            variable: Arc::from(variable),
         });
     }
 }
@@ -886,7 +889,7 @@ fn require_vertex_scan_rows(
     graph: GraphId,
     catalog: &dyn PlanCatalogView,
     label: Option<&NodeLabelRef>,
-    property_projection: Option<&[Rc<str>]>,
+    property_projection: Option<&[Arc<str>]>,
     variable: &str,
     scope: &Scope,
 ) {
@@ -1070,7 +1073,7 @@ fn require_edge_deletion_on_variable(
 }
 
 /// Record an expand hop's destination binding and deferred destination projections.
-fn note_expand_dst(scope: &mut Scope, dst: &str, dst_property_projection: Option<&[Rc<str>]>) {
+fn note_expand_dst(scope: &mut Scope, dst: &str, dst_property_projection: Option<&[Arc<str>]>) {
     for name in dst_property_projection.iter().flat_map(|p| p.iter()) {
         scope.defer_vertex_property(dst, name);
     }
@@ -1686,7 +1689,7 @@ fn walk_op(
 
 /// Resolve a `USE GRAPH` segment target; `None` marks the segment unattributable.
 fn use_graph_target(
-    graph_name: &[Rc<str>],
+    graph_name: &[Arc<str>],
     current: GraphId,
     catalog: &dyn PlanCatalogView,
 ) -> Option<GraphId> {
@@ -3122,8 +3125,8 @@ mod tests {
         extract_resolved(ops, &catalog())
     }
 
-    fn projection(keys: &[&str]) -> Option<Rc<[Str]>> {
-        Some(keys.iter().map(|k| Rc::from(*k)).collect())
+    fn projection(keys: &[&str]) -> Option<Arc<[Str]>> {
+        Some(keys.iter().map(|k| Arc::from(*k)).collect())
     }
 
     /// Scan with an explicit (possibly empty) hydration list.
@@ -3134,8 +3137,8 @@ mod tests {
             property_projection: Some(
                 projection_keys
                     .iter()
-                    .map(|k| Rc::from(*k))
-                    .collect::<Rc<[Str]>>(),
+                    .map(|k| Arc::from(*k))
+                    .collect::<Arc<[Str]>>(),
             ),
         }
     }
@@ -3993,7 +3996,7 @@ mod tests {
             value: leaph_gql_planner::plan::ScanValue::Parameter("p".into()),
             cmp: leaph_gql::ast::CmpOp::Eq,
             property_projection: projection_keys
-                .map(|keys| keys.iter().map(|k| Rc::from(*k)).collect::<Rc<[Str]>>()),
+                .map(|keys| keys.iter().map(|k| Arc::from(*k)).collect::<Arc<[Str]>>()),
             ordered_by_sort: None,
         }
     }

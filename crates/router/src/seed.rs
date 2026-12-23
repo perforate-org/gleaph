@@ -1947,7 +1947,7 @@ pub fn seeds_for_local_shard_edges(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use gleaph_graph_kernel::entry::GraphId;
     use gleaph_graph_kernel::federation::ShardId;
@@ -1985,8 +1985,8 @@ mod tests {
 
     fn index_scan_plan(property: &str, value: Value) -> PhysicalPlan {
         PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("u"),
-            property: Rc::from(property),
+            variable: Arc::from("u"),
+            property: Arc::from(property),
             value: ScanValue::Literal(value),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -2007,15 +2007,15 @@ mod tests {
             &store, graph_id, 0, "email",
         );
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexIntersection {
-            variable: Rc::from("n"),
+            variable: Arc::from("n"),
             scans: vec![
                 IndexScanSpec {
-                    property: Rc::from("uid"),
+                    property: Arc::from("uid"),
                     value: ScanValue::Literal(Value::Text("alice".into())),
                     cmp: CmpOp::Eq,
                 },
                 IndexScanSpec {
-                    property: Rc::from("email"),
+                    property: Arc::from("email"),
                     value: ScanValue::Literal(Value::Text("alice@example.com".into())),
                     cmp: CmpOp::Eq,
                 },
@@ -2066,9 +2066,9 @@ mod tests {
 
         params.insert("x".into(), Value::Text("alice".into()));
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("u"),
-            property: Rc::from("uid"),
-            value: ScanValue::Parameter(Rc::from("$x")),
+            variable: Arc::from("u"),
+            property: Arc::from("uid"),
+            value: ScanValue::Parameter(Arc::from("$x")),
             cmp: CmpOp::Eq,
             property_projection: None,
             ordered_by_sort: None,
@@ -2098,7 +2098,7 @@ mod tests {
             .expect("intern Employee");
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(NodeLabelRef::from("Person")),
                 property_projection: None,
             },
@@ -2150,13 +2150,13 @@ mod tests {
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["region"]);
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
-                variable: Rc::from("n"),
+                variable: Arc::from("n"),
                 label: Some(NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("region"),
+                variable: Arc::from("n"),
+                property: Arc::from("region"),
                 value: ScanValue::Literal(Value::Text("US".into())),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -2214,13 +2214,13 @@ mod tests {
         );
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["region"]);
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("region"),
+            variable: Arc::from("n"),
+            property: Arc::from("region"),
             value: ScanValue::InList(vec![
                 ScanValue::Literal(Value::Text("US".into())),
                 // A Null can never satisfy equality: no probe for it.
                 ScanValue::Literal(Value::Null),
-                ScanValue::Parameter(Rc::from("$rest")),
+                ScanValue::Parameter(Arc::from("$rest")),
             ]),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -2273,8 +2273,8 @@ mod tests {
         let (store, graph_id) = prefix_seed_setup();
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["name"]);
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("name"),
+            variable: Arc::from("n"),
+            property: Arc::from("name"),
             value: ScanValue::TextPrefix(Box::new(ScanValue::Literal(Value::Text("Str".into())))),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -2315,9 +2315,9 @@ mod tests {
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["name"]);
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("name"),
-                value: ScanValue::TextPrefix(Box::new(ScanValue::Parameter(Rc::from("$pre")))),
+                variable: Arc::from("n"),
+                property: Arc::from("name"),
+                value: ScanValue::TextPrefix(Box::new(ScanValue::Parameter(Arc::from("$pre")))),
                 cmp: CmpOp::Eq,
                 property_projection: None,
                 ordered_by_sort: None,
@@ -2351,8 +2351,8 @@ mod tests {
         let (store, graph_id) = prefix_seed_setup();
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["name"]);
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("n"),
-            property: Rc::from("name"),
+            variable: Arc::from("n"),
+            property: Arc::from("name"),
             value: ScanValue::TextPrefix(Box::new(ScanValue::Literal(Value::Null))),
             cmp: CmpOp::Eq,
             property_projection: None,
@@ -2407,8 +2407,8 @@ mod tests {
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["region"]);
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::IndexScan {
-                variable: Rc::from("n"),
-                property: Rc::from("region"),
+                variable: Arc::from("n"),
+                property: Arc::from("region"),
                 value: ScanValue::InList(vec![ScanValue::Literal(Value::Text("US".into()))]),
                 cmp: CmpOp::Eq,
                 property_projection: None,
@@ -2471,16 +2471,16 @@ mod tests {
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::CartesianProduct {
                 left: vec![PlanOp::IndexScan {
-                    variable: Rc::from("a"),
-                    property: Rc::from("demo_id"),
+                    variable: Arc::from("a"),
+                    property: Arc::from("demo_id"),
                     value: ScanValue::Literal(Value::Text("post-demo".into())),
                     cmp: CmpOp::Eq,
                     property_projection: None,
                     ordered_by_sort: None,
                 }],
                 right: vec![PlanOp::IndexScan {
-                    variable: Rc::from("b"),
-                    property: Rc::from("demo_id"),
+                    variable: Arc::from("b"),
+                    property: Arc::from("demo_id"),
                     value: ScanValue::Literal(Value::Text("topic-gql".into())),
                     cmp: CmpOp::Eq,
                     property_projection: None,
@@ -2508,15 +2508,15 @@ mod tests {
     /// second. Shared by the leading-index-then-labels tests.
     fn index_then_label_plan(index_first: bool) -> PhysicalPlan {
         let index_arm = vec![PlanOp::IndexScan {
-            variable: Rc::from("a"),
-            property: Rc::from("demo_id"),
+            variable: Arc::from("a"),
+            property: Arc::from("demo_id"),
             value: ScanValue::Literal(Value::Text("post-demo".into())),
             cmp: CmpOp::Eq,
             property_projection: None,
             ordered_by_sort: None,
         }];
         let label_arm = vec![PlanOp::NodeScan {
-            variable: Rc::from("f"),
+            variable: Arc::from("f"),
             label: Some(NodeLabelRef::from("Post")),
             property_projection: None,
         }];
@@ -2645,7 +2645,7 @@ mod tests {
             )
             .expect("intern Person");
         let plan = PhysicalPlan::from_ops(vec![PlanOp::NodeScan {
-            variable: Rc::from("n"),
+            variable: Arc::from("n"),
             label: Some(NodeLabelRef::from("Person")),
             property_projection: None,
         }]);
@@ -2724,16 +2724,16 @@ mod tests {
         );
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::EdgeIndexScan {
-                variable: Rc::from("e"),
-                property: Rc::from("weight"),
+                variable: Arc::from("e"),
+                property: Arc::from("weight"),
                 value: ScanValue::Literal(Value::Int64(5)),
                 cmp: CmpOp::Eq,
                 property_projection: None,
             },
             PlanOp::EdgeBindEndpoints {
-                edge: Rc::from("e"),
-                near: Rc::from("a"),
-                far: Rc::from("b"),
+                edge: Arc::from("e"),
+                near: Arc::from("a"),
+                far: Arc::from("b"),
                 direction: EdgeDirection::PointingRight,
                 label: Some(EdgeLabelRef::from("KNOWS")),
                 near_property_projection: None,
@@ -2806,21 +2806,21 @@ mod tests {
         );
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::EdgeIndexScan {
-                variable: Rc::from("e"),
-                property: Rc::from("weight"),
+                variable: Arc::from("e"),
+                property: Arc::from("weight"),
                 value: ScanValue::InList(vec![
                     ScanValue::Literal(Value::Int64(5)),
                     // A Null can never satisfy equality: no probe for it.
                     ScanValue::Literal(Value::Null),
-                    ScanValue::Parameter(Rc::from("$rest")),
+                    ScanValue::Parameter(Arc::from("$rest")),
                 ]),
                 cmp: CmpOp::Eq,
                 property_projection: None,
             },
             PlanOp::EdgeBindEndpoints {
-                edge: Rc::from("e"),
-                near: Rc::from("a"),
-                far: Rc::from("b"),
+                edge: Arc::from("e"),
+                near: Arc::from("a"),
+                far: Arc::from("b"),
                 direction: EdgeDirection::PointingRight,
                 label: Some(EdgeLabelRef::from("KNOWS")),
                 near_property_projection: None,
@@ -2894,16 +2894,16 @@ mod tests {
         );
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::EdgeIndexScan {
-                variable: Rc::from("e"),
-                property: Rc::from("weight"),
+                variable: Arc::from("e"),
+                property: Arc::from("weight"),
                 value: ScanValue::Literal(Value::Int64(3)),
                 cmp: CmpOp::Gt,
                 property_projection: None,
             },
             PlanOp::EdgeBindEndpoints {
-                edge: Rc::from("e"),
-                near: Rc::from("a"),
-                far: Rc::from("b"),
+                edge: Arc::from("e"),
+                near: Arc::from("a"),
+                far: Arc::from("b"),
                 direction: EdgeDirection::PointingRight,
                 label: Some(EdgeLabelRef::from("KNOWS")),
                 near_property_projection: None,
@@ -2970,16 +2970,16 @@ mod tests {
         let prefix_plan = |pattern: ScanValue| {
             PhysicalPlan::from_ops(vec![
                 PlanOp::EdgeIndexScan {
-                    variable: Rc::from("e"),
-                    property: Rc::from("name"),
+                    variable: Arc::from("e"),
+                    property: Arc::from("name"),
                     value: pattern,
                     cmp: CmpOp::Eq,
                     property_projection: None,
                 },
                 PlanOp::EdgeBindEndpoints {
-                    edge: Rc::from("e"),
-                    near: Rc::from("a"),
-                    far: Rc::from("b"),
+                    edge: Arc::from("e"),
+                    near: Arc::from("a"),
+                    far: Arc::from("b"),
                     direction: EdgeDirection::PointingRight,
                     label: Some(EdgeLabelRef::from("KNOWS")),
                     near_property_projection: None,
@@ -3082,8 +3082,8 @@ mod tests {
     fn vertex_range_anchor_resolves_nested_leaf_property() {
         let (store, graph_id) = test_store_with_nested_leaf();
         let plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
-            variable: Rc::from("u"),
-            property: Rc::from("stats.score"),
+            variable: Arc::from("u"),
+            property: Arc::from("stats.score"),
             value: ScanValue::Literal(Value::Int64(18)),
             cmp: CmpOp::Ge,
             property_projection: None,
@@ -3137,16 +3137,16 @@ mod tests {
         // query falls back to non-seeded execution and the residual filter decides.
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::EdgeIndexScan {
-                variable: Rc::from("e"),
-                property: Rc::from("flag"),
+                variable: Arc::from("e"),
+                property: Arc::from("flag"),
                 value: ScanValue::Literal(Value::Bool(true)),
                 cmp: CmpOp::Gt,
                 property_projection: None,
             },
             PlanOp::EdgeBindEndpoints {
-                edge: Rc::from("e"),
-                near: Rc::from("a"),
-                far: Rc::from("b"),
+                edge: Arc::from("e"),
+                near: Arc::from("a"),
+                far: Arc::from("b"),
                 direction: EdgeDirection::PointingRight,
                 label: Some(EdgeLabelRef::from("KNOWS")),
                 near_property_projection: None,

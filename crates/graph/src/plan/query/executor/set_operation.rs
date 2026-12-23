@@ -181,7 +181,7 @@ mod tests {
     use leaph_gql::ast::{Expr, ExprKind};
     use leaph_gql_planner::plan::{PlanOp, ProjectColumn, Str};
     use leaph_gql_planner::{BindingLayout, PhysicalPlan};
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use super::super::PlanBinding;
     use super::super::test_support::params;
@@ -197,7 +197,7 @@ mod tests {
 
     fn indexed_scalar_row(name: &str, value: i64) -> PlanRow {
         PlanRow::with_layout_and_binding(
-            Rc::new(BindingLayout::single(name.into())),
+            Arc::new(BindingLayout::single(name.into())),
             name,
             PlanBinding::Value(Value::Int64(value)),
         )

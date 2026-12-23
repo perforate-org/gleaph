@@ -59,7 +59,7 @@ pub use leaph_gql_planner::plan::{
     VarLenSpec,
 };
 pub use std::collections::{BTreeMap, BTreeSet};
-pub use std::rc::Rc;
+pub use std::sync::Arc;
 
 #[derive(Default)]
 pub struct MockPropertyIndex {
