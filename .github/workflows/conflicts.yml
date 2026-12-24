@@ -1,0 +1,21 @@
+name: merge conflicts
+
+# Tells a pull request that it no longer merges. GitHub does not, and starts
+# no CI run for one either. What it does is defined once, in oleaph.
+on:
+  push:
+    branches: [main]
+  # A `pull_request` run does not start on a conflict, and this one does. It
+  # never checks out the pull request's code.
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tell:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: perforate-org/oleaph/.github/workflows/conflicts.yml@main
