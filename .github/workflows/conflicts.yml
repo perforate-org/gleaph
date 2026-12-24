@@ -5,10 +5,10 @@ name: merge conflicts
 on:
   push:
     branches: [main]
-  # A `pull_request` run does not start on a conflict, and this one does. It
-  # never checks out the pull request's code.
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  # A pull request can also be opened or pushed to in conflict, and no event
+  # tells of that.
+  schedule:
+    - cron: "32 */3 * * *"
   workflow_dispatch:
 
 permissions: {}
