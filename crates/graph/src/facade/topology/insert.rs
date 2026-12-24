@@ -3,7 +3,7 @@
 //!
 //! The label's width is declared the first time a value of it is stored (Decision 7).
 
-use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
+use gleaph_graph_kernel::entry::{MAX_EDGE_INLINE_PROPERTY_BYTES, TaggedEdgeLabelId, VertexId};
 use lara_graph::low_level::{LowLevel, LowLevelMut, Width};
 use lara_graph::{Direction, EdgeLabel, MAX_WIDTH};
 
@@ -19,14 +19,14 @@ pub(crate) enum EdgeEnds {
     Undirected { a: VertexId, b: VertexId },
 }
 
-/// Gives `label` inline values of `width` bytes, if it has none yet; a different width already
-/// declared fails with [`TopologyError::WidthConflict`]. Directed and undirected edges of a
-/// catalog label share its width.
 const _: () = assert!(
-    gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES == MAX_WIDTH as usize,
+    MAX_EDGE_INLINE_PROPERTY_BYTES <= MAX_WIDTH as usize,
     "the schema refuses the inline values the store cannot hold"
 );
 
+/// Gives `label` inline values of `width` bytes, if it has none yet; a different width already
+/// declared fails with [`TopologyError::WidthConflict`]. Directed and undirected edges of a
+/// catalog label share its width.
 pub(crate) fn ensure_value_width(
     label: TaggedEdgeLabelId,
     width: u16,
@@ -46,15 +46,15 @@ fn declare(graph: &mut Store, label: EdgeLabel, width: u16) -> Result<(), Topolo
         label: label.id(),
         declared,
     };
-    let width =
-        u8::try_from(width)
-            .ok()
-            .and_then(Width::new)
-            .ok_or(TopologyError::WrongValueLength {
-                label: label.id(),
-                expected: u16::from(MAX_WIDTH),
-                actual: usize::from(width),
-            })?;
+    let width = u8::try_from(width)
+        .ok()
+        .filter(|&width| usize::from(width) <= MAX_EDGE_INLINE_PROPERTY_BYTES)
+        .and_then(Width::new)
+        .ok_or(TopologyError::WrongValueLength {
+            label: label.id(),
+            expected: MAX_EDGE_INLINE_PROPERTY_BYTES as u16,
+            actual: usize::from(width),
+        })?;
     if declared != 0 {
         return Err(conflict);
     }
