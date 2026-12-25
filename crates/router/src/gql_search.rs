@@ -5228,6 +5228,7 @@ mod tests {
                 chain_survivors: 1,
             }]),
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(
             search_chain_receipt_totals(&with_receipt).expect("receipt"),
@@ -5262,6 +5263,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         cap_result_rows(&mut result, 4).expect("cap");
         assert_eq!(result.row_count, 4);
@@ -5281,6 +5283,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         let mut passthrough = exact.clone();
         cap_result_rows(&mut passthrough, 4).expect("cap");
@@ -5295,6 +5298,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         cap_result_rows(&mut count_only, 4).expect("cap");
         assert_eq!(count_only.row_count, 9);
@@ -5531,6 +5535,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         }
         .with_truncated(true);
         assert_eq!(truncated.truncated, Some(true));

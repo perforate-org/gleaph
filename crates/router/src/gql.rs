@@ -9,6 +9,7 @@ use crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey;
 use candid::{Encode, Principal};
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_gql_ic::decode_gql_params_blob;
+use gleaph_gql_ic_wire::DecimalScale;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::entry::VertexLabelId;
 use gleaph_graph_kernel::federation::{
@@ -148,6 +149,7 @@ impl PrepareInstrLogger {
 use nohash_hasher::IntSet;
 use std::collections::{HashMap, HashSet};
 
+use crate::decimal_scales::decimal_scales;
 use crate::execution_path::{QueryLanguage, check_adhoc_execution_path};
 use crate::facade::stable::label_stats::RouterMutationShardV1;
 use crate::facade::stable::label_stats::{
@@ -601,6 +603,8 @@ pub(crate) struct CachedPlanDispatch {
     dispatch: crate::use_graph::UseGraphV2Dispatch,
     /// The encoded plan blob ready to send to a Graph shard.
     plan_blob: Vec<u8>,
+    /// The digits after the point that the result's columns of decimals are written with.
+    decimal_scales: Vec<DecimalScale>,
 }
 
 /// Preflight context shared across one internal GQL plan-batch ingress.
@@ -656,18 +660,11 @@ impl PreflightContext {
         caller: Principal,
         graph_id: GraphId,
         query: String,
-        dispatch_graph_id: GraphId,
-        dispatch: crate::use_graph::UseGraphV2Dispatch,
-        plan_blob: Vec<u8>,
+        cached: CachedPlanDispatch,
     ) {
-        self.plan_cache.borrow_mut().insert(
-            (caller, graph_id, query),
-            CachedPlanDispatch {
-                dispatch_graph_id,
-                dispatch,
-                plan_blob,
-            },
-        );
+        self.plan_cache
+            .borrow_mut()
+            .insert((caller, graph_id, query), cached);
     }
 
     /// Return cached resolved labels for this plan shape, if present.
@@ -3785,6 +3782,7 @@ fn execute_explain_authorization(
         truncated: None,
         search_chain_receipt: None,
         next_page: None,
+        decimal_scales: None,
     })
 }
 
@@ -3939,7 +3937,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     {
         let pmap = decode_gql_params_blob(params)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-        return match entry.dispatch {
+        let result = match entry.dispatch {
             crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
                 // Cached plans re-enforce plan-time authorization for this caller before
                 // dispatch (the cache never widens what a caller may run), then lower
@@ -4001,7 +3999,8 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
             _ => Err(RouterError::InvalidArgument(
                 "cached plan dispatch variant not supported".into(),
             )),
-        };
+        }?;
+        return Ok(result.with_decimal_scales(entry.decimal_scales));
     }
 
     let tx = program
@@ -4041,6 +4040,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         &mut typed,
     )?;
     let plan = build_router_block_plan(&dispatch.plan_block, schema, &stats)?;
+    let decimal_scales = decimal_scales(&dispatch.plan_block, schema);
     // ADR 0089: rewrite unconstrained vertex scans into per-label scans restricted
     // to the caller's effective `MATCH`-granted vertex labels. The plan cache is keyed
     // by `(caller, graph_id, query)` so per-caller specialization stays per-caller.
@@ -4313,11 +4313,14 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                         caller,
                         resolved.graph_id(),
                         cache_key.to_string(),
-                        dispatch.dispatch_graph_id,
-                        crate::use_graph::UseGraphV2Dispatch::EffectiveGraph {
-                            plan: cached_plan.clone(),
+                        CachedPlanDispatch {
+                            dispatch_graph_id: dispatch.dispatch_graph_id,
+                            dispatch: crate::use_graph::UseGraphV2Dispatch::EffectiveGraph {
+                                plan: cached_plan.clone(),
+                            },
+                            plan_blob: plan_blob.clone(),
+                            decimal_scales: decimal_scales.clone(),
                         },
-                        plan_blob.clone(),
                     );
                 }
                 dispatch_plan_blob_with_batch(DispatchRequest {
@@ -4341,12 +4344,15 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                         caller,
                         resolved.graph_id(),
                         cache_key.to_string(),
-                        graph_id,
-                        crate::use_graph::UseGraphV2Dispatch::Single {
-                            graph_id,
-                            plan: cached_plan.clone(),
+                        CachedPlanDispatch {
+                            dispatch_graph_id: graph_id,
+                            dispatch: crate::use_graph::UseGraphV2Dispatch::Single {
+                                graph_id,
+                                plan: cached_plan.clone(),
+                            },
+                            plan_blob: plan_blob.clone(),
+                            decimal_scales: decimal_scales.clone(),
                         },
-                        plan_blob.clone(),
                     );
                 }
                 dispatch_plan_blob_with_batch(DispatchRequest {
@@ -4416,7 +4422,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
             )
             .await?;
     }
-    Ok(result)
+    Ok(result.with_decimal_scales(decimal_scales))
 }
 
 /// ADR 0158: what the Router can tell before dispatch about a paged read. A page resumes one
@@ -4589,6 +4595,7 @@ async fn dispatch_use_graph_join(
                 .map_err(|e| RouterError::InvalidArgument(e.to_string()))?,
         ),
         next_page: None,
+        decimal_scales: None,
     })
 }
 
@@ -7538,6 +7545,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         // Between the two ceilings: a query reply fits, an update reply does not.
         let between = result_with_rows(MAX_REPLICATED_REPLY_BYTES + 64 * 1024);

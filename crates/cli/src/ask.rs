@@ -1499,8 +1499,9 @@ fn answer_json(answer: &gleaph_sdk::routing::Answer) -> Result<serde_json::Value
         if let Some(blob) = &rows.rows_blob {
             let wire = prepared::decode_rows_blob(blob)
                 .map_err(|error| AskError::Answer(error.to_string()))?;
-            let values = prepared::wire_rows_json(&wire)
-                .map_err(|error| AskError::Answer(error.to_string()))?;
+            let values =
+                prepared::wire_rows_json(&wire, rows.decimal_scales.as_deref().unwrap_or_default())
+                    .map_err(|error| AskError::Answer(error.to_string()))?;
             rows_object["rows"] = serde_json::Value::Array(values);
         }
         object["rows"] = rows_object;
@@ -1558,14 +1559,13 @@ fn print_answer(
             let operation = answer.interpretation.operation.as_deref().unwrap_or("?");
             let row_count = answer.rows.as_ref().map_or(0, |rows| rows.row_count);
             println!("answer: {operation} ({row_count} rows)");
-            if let Some(blob) = answer
-                .rows
-                .as_ref()
-                .and_then(|rows| rows.rows_blob.as_deref())
+            if let Some(rows) = &answer.rows
+                && let Some(blob) = &rows.rows_blob
             {
                 let wire = prepared::decode_rows_blob(blob)
                     .map_err(|error| AskError::Answer(error.to_string()))?;
-                let table = prepared::render_wire_rows_table(&wire)
+                let scales = rows.decimal_scales.as_deref().unwrap_or_default();
+                let table = prepared::render_wire_rows_table(&wire, scales)
                     .map_err(|error| AskError::Answer(error.to_string()))?;
                 if !table.is_empty() {
                     println!("{table}");
@@ -2359,6 +2359,7 @@ mod tests {
             rows: Some(gleaph_sdk::routing::AnswerRows {
                 row_count: 1,
                 rows_blob: Some(rows),
+                decimal_scales: None,
             }),
             failure: None,
             candidates: Vec::new(),

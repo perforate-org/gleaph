@@ -9,6 +9,7 @@ use std::num::NonZeroUsize;
 
 use crate::gql::build_router_block_plan;
 use gleaph_gql_ic::decode_gql_params_blob;
+use gleaph_gql_ic_wire::DecimalScale;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
 use gleaph_graph_kernel::plan_exec::{GqlExecutionMode, GqlQueryResult, ReadMode};
@@ -23,6 +24,7 @@ use leaph_gql_planner::PhysicalPlan;
 use leaph_gql_planner::plan::PlanOp;
 use leaph_gql_planner::wire::encode_block_plans;
 
+use crate::decimal_scales::decimal_scales;
 use crate::execution_path::check_prepared_execution_path;
 use crate::facade::stable::ROUTER_PREPARED_PLANS;
 use crate::facade::stable::graph_catalog;
@@ -58,6 +60,8 @@ pub(crate) struct PreparedQueryCache {
     _comments: Vec<leaph_gql::token::Comment>,
     pub(crate) plan: PhysicalPlan,
     pub(crate) plan_blob: Vec<u8>,
+    /// The digits after the point that the result's columns of decimals are written with.
+    decimal_scales: Vec<DecimalScale>,
     requires_write_path: bool,
 }
 
@@ -118,14 +122,23 @@ pub(crate) fn plan_prepared_query(
 ) -> Result<(PhysicalPlan, GraphId, bool), RouterError> {
     let parsed =
         parse_prepared_source(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-    plan_prepared_program(&parsed.program, caller, None)
+    let planned = plan_prepared_program(&parsed.program, caller, None)?;
+    Ok((planned.plan, planned.graph_id, planned.requires_write_path))
+}
+
+/// A prepared program planned for the one graph it runs on.
+struct PlannedPrepared {
+    plan: PhysicalPlan,
+    graph_id: GraphId,
+    requires_write_path: bool,
+    decimal_scales: Vec<DecimalScale>,
 }
 
 fn plan_prepared_program(
     program: &leaph_gql::ast::GqlProgram,
     caller: Principal,
     forced_graph_id: Option<GraphId>,
-) -> Result<(PhysicalPlan, GraphId, bool), RouterError> {
+) -> Result<PlannedPrepared, RouterError> {
     let store = RouterStore::new();
     let resolved = match forced_graph_id {
         Some(graph_id) => graph_context::ResolvedGraphContext::for_bound_graph(graph_id),
@@ -163,6 +176,7 @@ fn plan_prepared_program(
         &mut typed,
     )?;
     let plan = build_router_block_plan(&dispatch.plan_block, schema, &stats)?;
+    let decimal_scales = decimal_scales(&dispatch.plan_block, schema);
     let requires_write_path = plan.has_dml();
     let classified = classify_program(program).requires_write_path();
     if requires_write_path != classified {
@@ -192,7 +206,12 @@ fn plan_prepared_program(
             ));
         }
     };
-    Ok((plan, graph_id, requires_write_path))
+    Ok(PlannedPrepared {
+        plan,
+        graph_id,
+        requires_write_path,
+        decimal_scales,
+    })
 }
 
 /// Leading-seed-prefix op classification, mirroring the graph executor's
@@ -532,8 +551,12 @@ pub(crate) fn build_prepared_cache(
 ) -> Result<(PreparedQueryCache, GraphId), RouterError> {
     let parsed =
         parse_prepared_source(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-    let (plan, graph_id, requires_write_path) =
-        plan_prepared_program(&parsed.program, caller, forced_graph_id)?;
+    let PlannedPrepared {
+        plan,
+        graph_id,
+        requires_write_path,
+        decimal_scales,
+    } = plan_prepared_program(&parsed.program, caller, forced_graph_id)?;
     let plan_blob = encode_block_plans(std::slice::from_ref(&plan), requires_write_path)
         .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
     Ok((
@@ -542,6 +565,7 @@ pub(crate) fn build_prepared_cache(
             _comments: parsed.comments,
             plan,
             plan_blob,
+            decimal_scales,
             requires_write_path,
         },
         graph_id,
@@ -896,7 +920,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
         )
         .await?
     {
-        return Ok(result);
+        return Ok(result.with_decimal_scales(cache.decimal_scales));
     }
 
     // Plan 0297: prepared queries that contain a covered TEXT `SEARCH` shape are resolved through
@@ -921,7 +945,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
         )
         .await?
     {
-        return Ok(result);
+        return Ok(result.with_decimal_scales(cache.decimal_scales));
     }
 
     // ADR 0029: federated multi-DML bundles are rejected at upsert (the AST is
@@ -929,7 +953,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
     // bundle. The contract 1/2 multi-DML admission (anchored single-shard and roll-forward fan-out)
     // applies to ad-hoc execution only; prepared multi-DML on a federated graph stays rejected at
     // upsert, where the runtime shard count is not yet known.
-    dispatch_plan_blob(DispatchRequest {
+    let result = dispatch_plan_blob(DispatchRequest {
         graph_id,
         plan_blob: &plan_blob,
         plans: &plans,
@@ -941,7 +965,8 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
         preflight: None,
         page: None,
     })
-    .await
+    .await?;
+    Ok(result.with_decimal_scales(cache.decimal_scales))
 }
 
 /// Lowers conditional policies for one prepared execution ([ADR 0075]).
@@ -1184,8 +1209,12 @@ pub(crate) fn prepare_sorted_cache(
         }
     }
 
-    let (plan, planned_graph_id, requires_write_path) =
-        plan_prepared_program(&program, caller, Some(graph_id))?;
+    let PlannedPrepared {
+        plan,
+        graph_id: planned_graph_id,
+        requires_write_path,
+        decimal_scales,
+    } = plan_prepared_program(&program, caller, Some(graph_id))?;
     if planned_graph_id != graph_id {
         return Err(RouterError::InvalidArgument(
             "prepared sort changed the resolved graph".into(),
@@ -1198,6 +1227,7 @@ pub(crate) fn prepare_sorted_cache(
         _comments: base._comments.clone(),
         plan,
         plan_blob,
+        decimal_scales,
         requires_write_path,
     })
 }

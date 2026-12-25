@@ -10,7 +10,7 @@ use jiff::Unit;
 use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar;
 #[cfg(feature = "cypher")]
 use crate::plan::cypher_function::eval_cypher_function;
-use gleaph_gql_integration::column_name::{expression_name, project_column_name};
+use gleaph_gql_integration::column_name::project_column_name;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
@@ -66,7 +66,7 @@ pub(crate) fn eval_sort_expr(
     match evaluator.eval_expr(row, expr) {
         Ok(value) => Ok(value),
         Err(PlanQueryError::MissingBinding { .. }) => {
-            let projected_name = expression_name(expr);
+            let projected_name = expr.column_name();
             match row.get(&projected_name) {
                 Some(PlanBinding::Value(value)) => Ok(value.clone()),
                 Some(binding) => binding_to_value(

@@ -1408,6 +1408,7 @@ async fn execute_candidate_text_scan(
         truncated: Some(false),
         search_chain_receipt: None,
         next_page: None,
+        decimal_scales: None,
     })
 }
 

@@ -289,6 +289,14 @@ export function decimalToWireBytes(value: GqlDecimal): Uint8Array {
   return Uint8Array.of(head, ...scaleByte, ...magnitude);
 }
 
+/**
+ * `value` as text with at least `scale` digits after the point, as its column declares them: the
+ * column's entry in a result's `decimal_scales`, which is absent where nobody declared one.
+ */
+export function decimalText(value: GqlDecimal, scale: number | undefined): string {
+  return value.toFixed(Math.max(scale ?? 0, value.decimalPlaces()));
+}
+
 /** Decode the value bytes of a decimal. */
 export function decimalFromWireBytes(bytes: Uint8Array): GqlDecimal {
   const [head = 0, next = 0] = bytes;

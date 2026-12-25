@@ -216,6 +216,7 @@ mod tests {
                 rows: Some(gleaph_router_wire::AnswerRows {
                     row_count: 2,
                     rows_blob: None,
+                    decimal_scales: None,
                 }),
                 failure: None,
                 candidates: Vec::new(),

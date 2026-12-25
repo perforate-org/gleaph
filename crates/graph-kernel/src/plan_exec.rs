@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+use gleaph_gql_ic_wire::DecimalScale;
 use gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
 
 use crate::entry::{
@@ -1321,6 +1322,10 @@ pub struct GqlQueryResult {
     /// `gql_query_page` (ADR 0158): the cursor to pass for the next page, `None` once the query
     /// has no more rows. `None` for every other call.
     pub next_page: Option<Vec<u8>>,
+    /// How many digits after the point each column of decimals is written with, where the
+    /// column's type declares it (`DECIMAL(10, 2)` and sums and products of such). `None` when
+    /// no column has one or there are no rows.
+    pub decimal_scales: Option<Vec<DecimalScale>>,
 }
 
 /// ADR 0092: one shard's chain-survivor counts for one deepening round.
@@ -1349,6 +1354,7 @@ impl GqlQueryResult {
             truncated: None,
             search_chain_receipt: merged.search_chain_receipt.clone(),
             next_page: merged.next_page.clone(),
+            decimal_scales: None,
         }
     }
 
@@ -1362,7 +1368,16 @@ impl GqlQueryResult {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         }
+    }
+
+    /// Name how many digits after the point the columns of decimals are written with. A result
+    /// without rows has nothing to write.
+    #[must_use]
+    pub fn with_decimal_scales(mut self, scales: Vec<DecimalScale>) -> Self {
+        self.decimal_scales = (self.rows_blob.is_some() && !scales.is_empty()).then_some(scales);
+        self
     }
 
     /// Attach a federated mutation lifecycle phase (ADR 0029).
@@ -2761,6 +2776,7 @@ mod tests {
             truncated: Some(false),
             search_chain_receipt: Some(receipt.clone()),
             next_page: None,
+            decimal_scales: None,
         };
         let bytes = Encode!(&result).expect("encode search receipt");
         let decoded: GqlQueryResult =

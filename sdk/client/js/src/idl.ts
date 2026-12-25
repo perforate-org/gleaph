@@ -82,11 +82,15 @@ const ReadMode = IDL.Variant({
   AtLeast: MutationToken,
 });
 
+/** How many digits after the point the decimals of one result column are written with. */
+const DecimalScale = IDL.Record({ column: IDL.Text, scale: IDL.Nat32 });
+
 export const GqlQueryResult = IDL.Record({
   row_count: IDL.Nat64,
   rows_blob: IDL.Opt(IDL.Vec(IDL.Nat8)),
   phase: IDL.Opt(MutationLifecyclePhase),
   token: IDL.Opt(MutationToken),
+  decimal_scales: IDL.Opt(IDL.Vec(DecimalScale)),
 });
 
 export const GqlQueryRows = IcWirePlanQueryResult;
@@ -468,6 +472,7 @@ const AskFailure = IDL.Record({
 const AnswerRows = IDL.Record({
   row_count: IDL.Nat64,
   rows_blob: IDL.Opt(IDL.Vec(IDL.Nat8)),
+  decimal_scales: IDL.Opt(IDL.Vec(DecimalScale)),
 });
 
 const AskCandidate = IDL.Record({

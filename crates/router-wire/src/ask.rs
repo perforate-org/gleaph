@@ -5,6 +5,7 @@
 //! model versions do not appear here; they live on the controller-only debug surface.
 
 use candid::{CandidType, Deserialize};
+use gleaph_gql_ic_wire::DecimalScale;
 
 /// Terminal state of an [`Interpretation`] or [`Answer`].
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +91,9 @@ pub struct AnswerRows {
     pub row_count: u64,
     /// Compact Candid rows blob, when rows were materialized.
     pub rows_blob: Option<Vec<u8>>,
+    /// The digits after the point that each column of decimals is written with, as in
+    /// [`GqlQueryResult::decimal_scales`](crate::GqlQueryResult::decimal_scales).
+    pub decimal_scales: Option<Vec<DecimalScale>>,
 }
 
 /// One typed slot in a [`DebugInterpretation`].

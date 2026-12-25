@@ -93,16 +93,16 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f43
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 # The GQL front end shared with Oleaph (perforate-org/leaph).
-leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3" }
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3" }
-leaph-gql-eval = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3" }
-leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3" }
-leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3", default-features = false }
-leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "4000764a0d314f11555b1128994e2466d8e5ffd3" }
+leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed" }
+leaph-gql-eval = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed" }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "45baf18f3da662be5e80257c8a4113c1a2410fed" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-posting-lists = { path = "crates/posting-lists" }

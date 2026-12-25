@@ -712,6 +712,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         let bytes = candid::encode_one(&result).expect("encode result");
         let decoded: GqlQueryResult = candid::decode_one(&bytes).expect("decode result");
@@ -730,6 +731,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         });
         let bytes = candid::encode_one(&ok).expect("encode ok envelope");
         let decoded: Result<GqlQueryResult, RouterError> =
@@ -949,6 +951,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(response.decode_rows().unwrap(), Some(rows));
     }
@@ -988,6 +991,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(
             response.decode_serde_rows::<SerdeRow>().unwrap(),
@@ -1009,6 +1013,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(
             response.decode_typed_rows::<TypedRow>().unwrap(),

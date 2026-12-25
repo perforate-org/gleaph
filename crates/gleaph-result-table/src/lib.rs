@@ -22,7 +22,7 @@
     )
 )]
 
-use gleaph_sdk::GqlQueryResult;
+use gleaph_sdk::{DecimalScale, GqlQueryResult};
 
 /// A query result flattened into columns and display strings.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -47,6 +47,7 @@ impl ResultTable {
             .rows
             .first()
             .map_or_default(|row| row.columns.iter().map(|(name, _)| name.clone()).collect());
+        let scales = result.decimal_scales();
         let rows = wire_rows
             .rows
             .into_iter()
@@ -59,7 +60,10 @@ impl ResultTable {
                             .find(|(name, _)| name == column)
                             .map_or_else(
                                 || "<missing>".to_owned(),
-                                |(_, value)| display(value.clone()),
+                                |(_, value)| {
+                                    DecimalScale::shown(scales, column, value)
+                                        .unwrap_or_else(|| display(value.clone()))
+                                },
                             )
                     })
                     .collect()
@@ -156,6 +160,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         ResultTable::from_result(&result).expect("table builds")
     }
@@ -177,6 +182,40 @@ mod tests {
         assert_eq!(table.row(0).unwrap(), ["Alice", "28"]);
         assert_eq!(table.row(1).unwrap(), ["Bob", "41"]);
         assert!(table.row(2).is_none());
+    }
+
+    #[test]
+    fn decimals_show_the_digits_their_column_declares() {
+        let decimal = |text: &str| {
+            GqlWireValue::try_from(gleaph_sdk::GqlValue::Decimal(
+                text.parse().expect("decimal"),
+            ))
+            .expect("wire value")
+        };
+        let wire = GqlWireRows {
+            rows: vec![GqlWireRow {
+                columns: vec![
+                    ("price".to_owned(), decimal("2.5")),
+                    ("ratio".to_owned(), decimal("2.5")),
+                    ("gone".to_owned(), GqlWireValue::Null),
+                ],
+            }],
+        };
+        let scale = |column: &str| DecimalScale {
+            column: column.to_owned(),
+            scale: 2,
+        };
+        let result = GqlQueryResult {
+            row_count: 1,
+            rows_blob: Some(encode_rows_blob(&wire).expect("rows encode")),
+            phase: None,
+            token: None,
+            truncated: None,
+            next_page: None,
+            decimal_scales: Some(vec![scale("price"), scale("gone")]),
+        };
+        let table = ResultTable::from_result(&result).expect("table builds");
+        assert_eq!(table.row(0).expect("a row"), ["2.50", "2.5", "NULL"]);
     }
 
     #[test]
@@ -238,6 +277,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         };
         let table = ResultTable::from_result(&result).expect("no rows is not an error");
         assert!(table.is_empty());

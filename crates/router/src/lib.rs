@@ -79,6 +79,7 @@ mod bulk_ingest_finalize;
 mod bulk_load;
 mod constraint_ddl;
 mod constraint_drop;
+mod decimal_scales;
 mod deepening;
 mod default_fill;
 mod edge_backfill;

@@ -28,6 +28,7 @@ export type {
   ApiValue,
   ApiValueHint,
   ApiPathElement,
+  DecimalScales,
   GqlQueryResult,
   GqlMutationResult,
   GqlZonedTime,
@@ -123,6 +124,7 @@ export type {
   CandidOption,
 } from "./atomic.ts";
 export {
+  decimalText,
   f16BitsToNumber,
   f16NumberToBits,
   fromApiValue,
