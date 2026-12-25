@@ -2,6 +2,8 @@
 
 use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
+use std::ops::Range;
 
 #[cfg(test)]
 use std::cell::Cell;
@@ -291,6 +293,10 @@ const BATCH_DRAIN_BUDGET_ESTIMATE: u64 = 500_000_000;
 /// operation in the batch has been measured.
 const MIN_OP_INSTRUCTION_ESTIMATE: u64 = 50_000_000;
 
+/// The most edges a `Resumable` batch writes at once: 64 together cost as little each as 1,024
+/// do.
+const EDGE_PORTION: NonZeroUsize = NonZeroUsize::new(64).unwrap();
+
 fn ensure_execute_plan_result_payload(
     result: &ExecutePlanResult,
     entrypoint: &str,
@@ -468,25 +474,16 @@ async fn execute_ordered_edge_batch_impl(
     let labels =
         LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?;
     refuse_unconnectable_batch_edges(&store, &labels, &edges)?;
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(labels));
+    let bound_labels = crate::edge_inline_property_schema::enter_resolved_labels(labels);
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
     store
-        .classify_batch_edge_insertion(&edges)
-        .map_err(|error| format!("ordered Graph batch classification failed: {error}"))?;
-    // Every edge takes the scalar path. The clean-slab batch this used to select is a measured loss
-    // on the only shape it can serve (6.01 M against 4.23 M for 128 edges in one message) and it
-    // declines the shape it could amortize, so the planner selection is gone with it. The
-    // classification above stays for validation.
-    let result = Ok::<_, String>(store.execute_ordered_edge_batch_scalar_fallback(
-        args.mutation_id,
-        identity,
-        &edges,
-    ));
-    crate::edge_inline_property_schema::clear_execution_resolved_labels();
+        .validate_batch_edges(&edges)
+        .map_err(|error| format!("ordered Graph batch validation failed: {error}"))?;
+    let result = store.execute_ordered_edge_batch(args.mutation_id, identity, &edges);
+    drop(bound_labels);
     flush_ordered_batch_postings(args.mutation_id.raw())
         .await
         .map_err(|error| error.to_string())?;
-    let result = result?;
     #[cfg(feature = "pocket-ic-e2e")]
     if crate::test_fault::inject_ordered_response_loss() {
         return Err("pocket-ic-e2e ordered response loss after commit".into());
@@ -524,7 +521,7 @@ async fn flush_ordered_batch_postings(mutation_id: u64) -> Result<(), PlanQueryE
 }
 
 /// `Resumable` ordered edge execution (ADR 0060): commit the largest budget-fitting prefix of the
-/// candidate request through the scalar owner boundary as one atomic journal entry.
+/// candidate request as one atomic journal entry.
 async fn execute_ordered_edge_batch_resumable(
     args: &OrderedEdgeBatchGraphArgsV1,
     instruction_source: impl FnMut() -> u64,
@@ -574,12 +571,18 @@ async fn execute_ordered_edge_batch_resumable(
     let labels =
         LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?;
     refuse_unconnectable_batch_edges(&store, &labels, &edges)?;
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(labels));
+    let bound_labels = crate::edge_inline_property_schema::enter_resolved_labels(labels);
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
-    let committed = resumable_prefix_len(request.items.len(), instruction_source, |index| {
-        store.execute_ordered_scalar_edges(&edges[index..=index], args.mutation_id);
-    });
-    crate::edge_inline_property_schema::clear_execution_resolved_labels();
+    store
+        .validate_batch_edges(&edges)
+        .map_err(|error| format!("ordered Graph batch validation failed: {error}"))?;
+    let committed = resumable_prefix_len(
+        request.items.len(),
+        EDGE_PORTION,
+        instruction_source,
+        |portion| store.execute_ordered_edges(&edges[portion], args.mutation_id),
+    );
+    drop(bound_labels);
     let logical_item_count = u32::try_from(committed)
         .map_err(|_| "resumable ordered edge committed count exceeds u32".to_string())?;
     let identity = GraphMutationRequestIdentityV1::OrderedEdgeBatch {
@@ -765,17 +768,23 @@ fn refuse_unconnectable_batch_edges(
 /// Execute the largest budget-fitting prefix of a candidate ordered batch and return the
 /// committed prefix length (ADR 0060 `Resumable` mode).
 ///
-/// `instruction_source` reads the current per-message instruction count; `perform(item_index)`
-/// executes one pre-validated item and must be infallible — an unexpected failure traps so the IC
-/// rolls back the whole message instead of exposing a partially committed prefix.
+/// `instruction_source` reads the current per-message instruction count; `perform(portion)`
+/// executes the pre-validated items of a range and must be infallible — an unexpected failure traps
+/// so the IC rolls back the whole message instead of exposing a partially committed prefix.
+///
+/// The first portion is one item. Later ones double up to `most` items while two such portions
+/// still cost no more than an unmeasured operation is taken to, and halve when one costs more:
+/// items share the work of writing them, and what is checked before a portion covers it.
 pub(crate) fn resumable_prefix_len(
     item_count: usize,
+    most: NonZeroUsize,
     mut instruction_source: impl FnMut() -> u64,
-    mut perform: impl FnMut(usize),
+    mut perform: impl FnMut(Range<usize>),
 ) -> usize {
     let mut tracker = gleaph_instruction_budget::OpCostTracker::new(MIN_OP_INSTRUCTION_ESTIMATE);
+    let mut portion = 1usize;
     let mut committed = 0usize;
-    for index in 0..item_count {
+    while committed < item_count {
         let before = instruction_source();
         if gleaph_instruction_budget::should_cutoff(
             gleaph_graph_kernel::MAX_UPDATE_CALL_INSTRUCTIONS,
@@ -786,10 +795,16 @@ pub(crate) fn resumable_prefix_len(
         ) {
             break;
         }
-        perform(index);
-        let after = instruction_source();
-        tracker.observe(after.saturating_sub(before));
-        committed += 1;
+        let end = committed.saturating_add(portion).min(item_count);
+        perform(committed..end);
+        committed = end;
+        let cost = instruction_source().saturating_sub(before);
+        tracker.observe(cost);
+        if cost > MIN_OP_INSTRUCTION_ESTIMATE {
+            portion = (portion / 2).max(1);
+        } else if cost <= MIN_OP_INSTRUCTION_ESTIMATE / 2 {
+            portion = portion.saturating_mul(2).min(most.get());
+        }
     }
     committed
 }
@@ -845,14 +860,19 @@ async fn execute_ordered_vertex_batch_resumable(
         .map_err(|error| format!("ordered vertex Graph request validation: {error}"))?;
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
     let mut ids: Vec<u32> = Vec::with_capacity(decoded.len());
-    let committed = resumable_prefix_len(request.items.len(), instruction_source, |index| {
-        let allocated =
-            insert_vertices_with(&store, vec![decoded[index].clone()], args.mutation_id)
-                .unwrap_or_else(|error| {
-                    panic!("resumable ordered vertex insert failed after preflight: {error}")
-                });
-        ids.push(u32::from(allocated[0]));
-    });
+    let committed = resumable_prefix_len(
+        request.items.len(),
+        NonZeroUsize::MIN,
+        instruction_source,
+        |portion| {
+            let allocated =
+                insert_vertices_with(&store, decoded[portion].to_vec(), args.mutation_id)
+                    .unwrap_or_else(|error| {
+                        panic!("resumable ordered vertex insert failed after preflight: {error}")
+                    });
+            ids.extend(allocated.into_iter().map(u32::from));
+        },
+    );
     let committed_labels: Vec<Vec<gleaph_graph_kernel::entry::VertexLabelId>> = decoded
         .iter()
         .take(committed)
@@ -1030,8 +1050,10 @@ pub async fn execute_ordered_mixed_batch(
     let vertex_labels: Vec<Vec<gleaph_graph_kernel::entry::VertexLabelId>> =
         vertices.iter().map(|(labels, _)| labels.clone()).collect();
     // A new vertex's labels are the ones it is about to be written with.
+    let edge_labels =
+        LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?;
     crate::facade::batch_write::refuse_unconnectable_edges(
-        &LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?,
+        &edge_labels,
         request
             .operations
             .iter()
@@ -1086,6 +1108,7 @@ pub async fn execute_ordered_mixed_batch(
             initial_edge_properties,
         })
         .collect::<Vec<_>>();
+    let bound_labels = crate::edge_inline_property_schema::enter_resolved_labels(edge_labels);
     let result = store
         .execute_ordered_edge_phase_for_mixed(
             args.mutation_id,
@@ -1099,6 +1122,7 @@ pub async fn execute_ordered_mixed_batch(
         .unwrap_or_else(|error| {
             panic!("ordered mixed edge phase failed after vertex write: {error}")
         });
+    drop(bound_labels);
     #[cfg(test)]
     let result = {
         let mut result = result;
@@ -4103,6 +4127,92 @@ mod tests {
     }
 
     #[test]
+    fn ordered_mixed_batch_takes_inline_values_of_the_labels_it_was_sent() {
+        attach_test_federation(TEST_SHARD_ID);
+        let road = EdgeLabelId::from_raw(8_101);
+        let vertex = || {
+            OrderedMixedGraphOperationV1::Vertex(OrderedVertexBatchGraphItemV1 {
+                resolved_vertex_labels: vec![8_101],
+                resolved_initial_properties: Vec::new(),
+            })
+        };
+        let request = OrderedMixedBatchGraphRequest::V1(OrderedMixedBatchGraphRequestV1 {
+            graph_id: GraphId::from_raw(82),
+            target_shard_id: TEST_SHARD_ID,
+            target_graph_canister: Principal::management_canister(),
+            resolved_labels: ResolvedLabelTable {
+                edge: vec![gleaph_graph_kernel::plan_exec::ResolvedEdgeLabel::new(
+                    "MIXED_ROAD",
+                    road,
+                    gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+                        byte_width: 2,
+                        encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+                    },
+                )],
+                ..ResolvedLabelTable::default()
+            },
+            resolved_properties: ResolvedPropertyTable::default(),
+            operations: vec![
+                vertex(),
+                vertex(),
+                OrderedMixedGraphOperationV1::Edge(OrderedMixedGraphEdgeItemV1 {
+                    source: OrderedMixedGraphEndpointV1::NewVertexOrdinal(0),
+                    target: OrderedMixedGraphEndpointV1::NewVertexOrdinal(1),
+                    directed: true,
+                    catalog_edge_label_id: Some(road),
+                    inline_property_bytes: vec![7, 0],
+                    resolved_initial_edge_properties: Vec::new(),
+                }),
+            ],
+        });
+        let result = pollster::block_on(execute_ordered_mixed_batch(
+            OrderedMixedBatchGraphArgs::V1(OrderedMixedBatchGraphArgsV1 {
+                mutation_id: 82_001.into(),
+                graph_request_fingerprint: ordered_mixed_batch_graph_request_fingerprint(&request)
+                    .expect("fingerprint"),
+                execution_mode: OrderedBatchExecutionModeV1::Atomic,
+                indexed_property_catalog:
+                    gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
+                request,
+            }),
+        ))
+        .expect("mixed batch");
+        let GraphOrderedMixedBatchResult::V1(
+            gleaph_graph_kernel::plan_exec::GraphOrderedMixedBatchResultV1::Completed(receipt),
+        ) = result
+        else {
+            panic!("expected completed mixed receipt");
+        };
+        let out = GraphStore::new()
+            .directed_out_edges(receipt.allocated_vertex_ids[0].into())
+            .expect("out edges");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].edge_inline_property_bytes(), [7, 0]);
+    }
+
+    #[test]
+    fn a_resumable_prefix_doubles_its_portions_while_they_are_cheap() {
+        // Every item costs 1M: 50 of them cost what one unmeasured item is taken to.
+        let spent = Cell::new(0u64);
+        let portions = std::cell::RefCell::new(Vec::new());
+        let committed = resumable_prefix_len(
+            200,
+            NonZeroUsize::new(64).expect("nonzero"),
+            || spent.get(),
+            |portion| {
+                spent.set(spent.get() + 1_000_000 * portion.len() as u64);
+                portions.borrow_mut().push(portion);
+            },
+        );
+        assert_eq!(committed, 200);
+        let portions = portions.into_inner();
+        assert_eq!(portions[0], 0..1);
+        assert!(portions.windows(2).all(|pair| pair[0].end == pair[1].start));
+        let lens: Vec<_> = portions.iter().map(ExactSizeIterator::len).collect();
+        assert_eq!(lens, [1, 2, 4, 8, 16, 32, 32, 32, 32, 32, 9]);
+    }
+
+    #[test]
     fn ordered_mixed_batch_queues_vertex_and_edge_postings_for_cataloged_scopes() {
         attach_test_federation(TEST_SHARD_ID);
         crate::index::pending::clear_pending();
@@ -4987,7 +5097,7 @@ mod tests {
         let fresh_error = pollster::block_on(execute_ordered_edge_batch(args.clone()))
             .expect_err("fresh path is deferred");
         assert!(
-            fresh_error.contains("batch classification failed") && fresh_error.contains("not live"),
+            fresh_error.contains("batch validation failed") && fresh_error.contains("not live"),
             "unexpected fresh-path error: {fresh_error}"
         );
 
@@ -5152,8 +5262,8 @@ mod tests {
             request,
         });
 
-        let result = pollster::block_on(execute_ordered_edge_batch(args))
-            .expect("ordered clean-slab execution");
+        let result =
+            pollster::block_on(execute_ordered_edge_batch(args)).expect("ordered execution");
         let GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) =
             result
         else {
@@ -5323,7 +5433,7 @@ mod tests {
     }
 
     #[test]
-    fn ordered_handler_scalar_fallback_publishes_once_and_replays() {
+    fn ordered_handler_publishes_once_and_replays() {
         let store = GraphStore::new();
         let source = store.insert_vertex().expect("source vertex");
         let first_target = store.insert_vertex().expect("first target vertex");
@@ -5380,7 +5490,7 @@ mod tests {
         assert_eq!(receipt.logical_edge_count, 2);
         let journal = store
             .mutation_journal_entry(mutation_id)
-            .expect("scalar fallback must persist the ordered journal");
+            .expect("execution must persist the ordered journal");
         assert_eq!(journal.row_count(), 2);
         let first_delta_count = store
             .pending_label_stats_deltas(0.into(), 1_000)
@@ -5389,14 +5499,13 @@ mod tests {
             .count();
         assert_eq!(
             first_delta_count, 1,
-            "scalar fallback must publish exactly one label delta"
+            "execution must publish exactly one label delta"
         );
         let outgoing = store.directed_out_edges(source).expect("outgoing edges");
         assert_eq!(outgoing[0].neighbor_vid(), first_target);
         assert_eq!(outgoing[1].neighbor_vid(), second_target);
 
-        let replay = pollster::block_on(execute_ordered_edge_batch(args))
-            .expect("ordered scalar fallback replay");
+        let replay = pollster::block_on(execute_ordered_edge_batch(args)).expect("ordered replay");
         assert!(matches!(
             replay,
             GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(_))
@@ -5626,13 +5735,13 @@ mod tests {
             panic!("expected completed edge receipt");
         };
         assert_eq!(
-            receipt.logical_edge_count, 2,
-            "resumable edge execution must commit the budget-fitting prefix"
+            receipt.logical_edge_count, 3,
+            "one edge, then two together, fit the budget; the fourth does not"
         );
         let journal = store
             .mutation_journal_entry(mutation_id)
             .expect("resumable edge execution must persist the prefix journal");
-        assert_eq!(journal.row_count(), 2);
+        assert_eq!(journal.row_count(), 3);
         let replay =
             pollster::block_on(execute_ordered_edge_batch(args)).expect("resumable edge replay");
         assert_eq!(

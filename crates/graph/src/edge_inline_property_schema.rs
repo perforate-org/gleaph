@@ -20,6 +20,24 @@ pub(crate) fn clear_execution_resolved_labels() {
     ACTIVE_RESOLVED_LABELS.with(|cell| *cell.borrow_mut() = None);
 }
 
+/// Unbinds the resolved labels it was made with when dropped, on the ways out that refuse a
+/// request too. It must not be held across an await: the binding is the canister's, not the
+/// message's.
+#[must_use]
+pub(crate) struct ResolvedLabelsGuard(());
+
+impl Drop for ResolvedLabelsGuard {
+    fn drop(&mut self) {
+        clear_execution_resolved_labels();
+    }
+}
+
+/// Binds `labels` as [`set_execution_resolved_labels`] does, until the guard is dropped.
+pub(crate) fn enter_resolved_labels(labels: LabelIndex) -> ResolvedLabelsGuard {
+    set_execution_resolved_labels(Some(labels));
+    ResolvedLabelsGuard(())
+}
+
 pub(crate) fn lookup_edge_inline_property_profile_with(
     labels: Option<&LabelIndex>,
     label: EdgeLabelId,

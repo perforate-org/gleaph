@@ -49,6 +49,7 @@ mod maintenance;
 mod metadata;
 mod pending_purge;
 mod properties;
+pub(crate) mod rank_keepers;
 pub(crate) mod remote_edge;
 mod repair_journal;
 mod search_expand;

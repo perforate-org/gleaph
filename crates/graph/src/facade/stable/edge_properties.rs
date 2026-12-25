@@ -229,6 +229,11 @@ impl<M: Memory> EdgePropertyStore<M> {
         }
     }
 
+    /// Whether no edge has a property.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.properties.is_empty()
+    }
+
     pub(crate) fn prepare_change<'a>(
         &'a mut self,
         key: EdgePropertyKey,

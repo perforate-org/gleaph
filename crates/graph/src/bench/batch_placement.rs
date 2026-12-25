@@ -387,11 +387,6 @@ fn bench_edge_mate_counterpart_scan() -> canbench_rs::BenchResult {
 }
 
 /// Fan-in: every edge lands in the hub's reverse bucket, so one bucket takes `count` rows.
-///
-/// This is the shape a batch would amortize over - one bucket, many rows - and the shape the
-/// clean-slab batch declines today, because a bucket created inside the batch gets a one-slot
-/// window. Comparing the scalar path against the same inserts under a shadow window is therefore
-/// the comparison that decides whether the shadow can replace the batch's geometry.
 fn setup_fan_in_directed_edges(
     count: usize,
     width: u16,

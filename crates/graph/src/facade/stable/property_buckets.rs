@@ -859,6 +859,11 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         bytes
     }
 
+    /// Whether no property is held, told without a walk.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.arena.table_len() == 0 && self.tree.is_empty()
+    }
+
     /// Buckets and out-of-line values held.
     pub(crate) fn entry_count(&self) -> u64 {
         let buckets = if K::OWNED {
@@ -1743,6 +1748,7 @@ mod tests {
             assert_eq!(buckets.insert(*key, Value::Int64(at as i64)), None);
         }
         let held = buckets.entry_count();
+        assert!(!buckets.is_empty());
         assert!(held > 4, "600 edges split into {held} buckets");
         assert!(held < 60, "buckets stay full: {held}");
         for (at, key) in keys.iter().enumerate() {
@@ -1762,6 +1768,7 @@ mod tests {
             assert!(buckets.remove(*key).is_some());
         }
         assert_eq!(buckets.entry_count(), 0);
+        assert!(buckets.is_empty());
     }
 
     #[test]
