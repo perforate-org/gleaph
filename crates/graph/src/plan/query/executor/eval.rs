@@ -570,10 +570,9 @@ impl QueryExprEvaluator<'_> {
                 expr,
                 label,
                 negated,
-            } => {
-                let matched = self.eval_is_labeled(row, expr, label)?;
-                Ok(Value::Bool(if *negated { !matched } else { matched }))
-            }
+            } => Ok(self
+                .eval_is_labeled(row, expr, label)?
+                .map_or(Value::Null, |matched| Value::Bool(matched != *negated))),
             ExprKind::IsTruth {
                 expr,
                 value,
@@ -979,12 +978,15 @@ impl QueryExprEvaluator<'_> {
         }
     }
 
+    /// Whether the element `expr` names carries `label`; `None` (GQL unknown) when this shard
+    /// cannot tell. An authorization guard is `NOT IsLabeled(v, L) OR ...`, so answering
+    /// `false` for a vertex whose labels are out of reach would let it through.
     fn eval_is_labeled(
         &self,
         row: &PlanRow,
         expr: &Expr,
         label: &LabelExpr,
-    ) -> Result<bool, PlanQueryError> {
+    ) -> Result<Option<bool>, PlanQueryError> {
         let ExprKind::Variable(name) = &expr.kind else {
             return Err(PlanQueryError::UnsupportedExpression {
                 expression: format!(
@@ -996,26 +998,28 @@ impl QueryExprEvaluator<'_> {
         match row.get(name.as_str()) {
             Some(PlanBinding::Vertex(vertex_id)) => {
                 if !self.store.vertex_exists(*vertex_id) {
-                    return Ok(false);
+                    return Ok(Some(false));
                 }
                 vertex_matches_label_expr(self.store, self.resolved_labels, *vertex_id, label)
+                    .map(Some)
             }
-            Some(PlanBinding::Value(Value::Null)) => Ok(false),
+            Some(PlanBinding::Value(Value::Null)) => Ok(Some(false)),
             Some(PlanBinding::Carried(element)) if element.vertex().is_some() => {
                 labels_match_expr(self.resolved_labels, label, &|label| {
                     element.has_label(label)
                 })
+                .map(Some)
             }
+            // A vertex of another shard, or a record projected from a vertex: its labels are not here.
+            Some(PlanBinding::RemoteVertex(_) | PlanBinding::Value(_)) => Ok(None),
             Some(
-                PlanBinding::Value(_)
-                | PlanBinding::Carried(_)
+                PlanBinding::Carried(_)
                 | PlanBinding::Edge(_)
                 | PlanBinding::EdgeGroup(_)
                 | PlanBinding::VertexGroup(_)
                 | PlanBinding::Path(_)
-                | PlanBinding::PathGroup(_)
-                | PlanBinding::RemoteVertex(_),
-            ) => Ok(false),
+                | PlanBinding::PathGroup(_),
+            ) => Ok(Some(false)),
             None => Err(PlanQueryError::MissingBinding {
                 variable: name.clone(),
             }),

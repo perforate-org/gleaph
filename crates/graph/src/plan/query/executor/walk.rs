@@ -548,7 +548,10 @@ enum Scans {
 fn row_at_a_time(op: &PlanOp) -> bool {
     matches!(
         op,
-        PlanOp::PropertyFilter { .. } | PlanOp::Filter { .. } | PlanOp::Let { .. }
+        PlanOp::PropertyFilter { .. }
+            | PlanOp::Filter { .. }
+            | PlanOp::Let { .. }
+            | PlanOp::SemiApply { .. }
     )
 }
 

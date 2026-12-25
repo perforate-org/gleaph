@@ -976,7 +976,7 @@ pub(crate) fn lower_for_execution(
     if input == crate::policy_pushdown::PolicyInput::BoundVertex
         && plans.iter().any(|plan| {
             matches!(plan.ops().first(),
-            Some(PlanOp::NodeScan { label: Some(label), .. }) if lowered.has_chains_for(label))
+            Some(PlanOp::NodeScan { label, .. }) if lowered.has_chains_for(label.as_ref()))
         })
     {
         // Reject unsupported read probes before reserving/dispatching a scalar mutation, so

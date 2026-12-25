@@ -85,15 +85,23 @@ fn run_query(
     query: &str,
     resume: Option<WalkRowsV1>,
 ) -> (Vec<BTreeMap<String, Value>>, Vec<WalkExitV1>) {
-    let plan = plan_gql(query);
+    run_plan(store, &plan_gql(query), resume)
+}
+
+/// [`run_query`] for a plan already made.
+fn run_plan(
+    store: &GraphStore,
+    plan: &leaph_gql_planner::PhysicalPlan,
+    resume: Option<WalkRowsV1>,
+) -> (Vec<BTreeMap<String, Value>>, Vec<WalkExitV1>) {
     let execution = execution();
     let start = match resume {
         Some(rows) => {
             let (at, rows, carry) =
-                rows_from_wire(store, &execution, &plan, rows).expect("rows decode");
+                rows_from_wire(store, &execution, plan, rows).expect("rows decode");
             SeededPlan::resumed(plan.ops(), at, rows, carry).expect("resume point")
         }
-        None => SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(&plan)])
+        None => SeededPlan::plain(plan.ops(), vec![crate::plan::empty_row_for_plan(plan)])
             .walking(plan.ops()),
     };
     let outcome = pollster::block_on(execute_plan_query_bindings_with_outcome(
@@ -456,6 +464,69 @@ fn a_hop_onto_another_shard_finishes_there_with_what_the_row_carries() {
         "ann",
         "the carried vertex reads its own property"
     );
+    assert_eq!(text(&rows[0], "bn"), "bob");
+}
+
+/// An `EXISTS` policy on a vertex the walk reaches runs on the shard the vertex lives on.
+#[test]
+fn a_probe_after_a_hop_runs_where_the_vertex_lives() {
+    use leaph_gql_planner::plan::PlanOp;
+
+    /// Keeps the `b` that has an outgoing edge.
+    fn plan() -> leaph_gql_planner::PhysicalPlan {
+        let probe = plan_gql("MATCH (b)-[e]->(c) RETURN b.name AS bn")
+            .ops()
+            .iter()
+            .find(|op| matches!(op, PlanOp::Expand { .. }))
+            .expect("expand")
+            .clone();
+        let mut ops = plan_gql("MATCH (a)-[e]->(b) RETURN a.name AS an, b.name AS bn")
+            .ops()
+            .to_vec();
+        let site = ops
+            .iter()
+            .position(|op| matches!(op, PlanOp::Expand { .. }))
+            .expect("expand");
+        if let PlanOp::Expand {
+            dst_property_projection,
+            ..
+        } = &mut ops[site]
+        {
+            *dst_property_projection = None;
+        }
+        ops.insert(
+            site + 1,
+            PlanOp::SemiApply {
+                source: "b".into(),
+                hops: Vec::new(),
+                terminal_predicates: Vec::new(),
+                sub_plan: vec![probe],
+            },
+        );
+        leaph_gql_planner::PhysicalPlan::from_ops(ops)
+    }
+
+    let home = Shard::new(0);
+    let away = Shard::new(1);
+    let (bob, carl, dan) = away.run(|store| {
+        (
+            insert_person(store, "bob", 5),
+            insert_person(store, "carl", 1),
+            insert_person(store, "dan", 2),
+        )
+    });
+    let ann = home.run(|store| insert_person(store, "ann", 30));
+    link(&home, &away, ann, bob);
+    link(&home, &away, ann, carl);
+    local_edge(&away, bob, dan);
+
+    let (rows, exits) = home.run(|store| run_plan(store, &plan(), None));
+    assert!(rows.is_empty(), "both destinations live on the other shard");
+    assert_eq!(exits.len(), 1);
+    let resume = exits[0].rows.clone();
+    let (rows, exits) = away.run(move |store| run_plan(store, &plan(), Some(resume)));
+    assert!(exits.is_empty());
+    assert_eq!(rows.len(), 1, "carl leads nowhere: {rows:?}");
     assert_eq!(text(&rows[0], "bn"), "bob");
 }
 

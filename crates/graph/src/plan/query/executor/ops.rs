@@ -2850,4 +2850,42 @@ mod tests {
         assert_eq!(run(bounded), ["d1", "d3"]);
         assert_eq!(run(unbounded), ["d1", "d3"]);
     }
+
+    /// A label guard (`NOT IsLabeled(a, L) OR ...`) passes a vertex of another label, but not a
+    /// binding reduced to a record of properties: its labels are unknown, not absent.
+    #[test]
+    fn a_label_guard_needs_the_vertex_to_pass_a_row() {
+        let store = GraphStore::new();
+        semi_fixture(&store);
+        let run = |projection: Option<Arc<[Str]>>, label| {
+            let mut hop = grant_chain_hop(Vec::new());
+            if let PlanOp::ExpandFilter {
+                dst_property_projection,
+                ..
+            } = &mut hop[0]
+            {
+                *dst_property_projection = projection;
+            }
+            let mut ops = vec![PlanOp::NodeScan {
+                variable: "d".into(),
+                label: Some("SemiDoc".into()),
+                property_projection: None,
+            }];
+            ops.extend(hop);
+            ops.push(PlanOp::PropertyFilter {
+                predicates: vec![Expr::new(ExprKind::Not(Box::new(is_labeled("a", label))))],
+                stage: 0,
+            });
+            store
+                .execute_plan_query(&plan(ops), &params(), GqlExecutionContext::default())
+                .expect("guarded expansion")
+                .rows
+                .len()
+        };
+        let record = || Some(["principal_id".into()].into());
+        assert_eq!(run(None, "SemiDoc"), 4, "accounts carry another label");
+        assert_eq!(run(None, "Account"), 0);
+        assert_eq!(run(record(), "SemiDoc"), 0, "a record has no known labels");
+        assert_eq!(run(record(), "Account"), 0);
+    }
 }
