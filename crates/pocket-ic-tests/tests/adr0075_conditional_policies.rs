@@ -10,7 +10,7 @@
 //! 2. **User-authored baseline**: the owner (implicit root, policy-free) runs the
 //!    equivalent hand-written WHERE and observes alice's exact row set.
 //! 3. **Traversal-bound destinations**: policies bind posts reached through expansion,
-//!    not only labeled scans.
+//!    not only labeled scans, however the pattern reaches them.
 //! 4. **Prepared re-resolution**: one published query returns different subsets to two
 //!    callers (per-invocation constant substitution).
 //! 5. **Index-seeded equality equivalence**: with an active index on the policy
@@ -21,7 +21,7 @@
 //!    the Router caller, in prepared and ad-hoc queries.
 //!
 //! Expected counts stated before running (per plan contract):
-//! - 6 `#[test]` functions.
+//! - 7 `#[test]` functions.
 //! - Each test constructs one PocketIC environment (`install_single_shard_federation`)
 //!   installing exactly 3 canisters.
 //! - Update/query budget per environment: 1 schema-bind mutate, ~14 seed mutates each
@@ -387,6 +387,54 @@ fn traversal_bound_destinations_observe_policy_filtered_visibility() {
 
     let view = gql_query_as(&env, alice(), traversal).expect("alice traversal");
     assert_tags(&view, &["ap", "ar", "bp"]);
+}
+
+/// The number that the one row of `result` holds under `n`.
+fn counted(result: &GqlQueryResult) -> i128 {
+    let blob = result.rows_blob.as_ref().expect("rows blob present");
+    let wire = gleaph_gql_ic::GqlWireRows::decode_blob(blob).expect("decode rows");
+    let row = wire.rows.into_iter().next().expect("one row");
+    match row.try_into_value_row().expect("value row").get("n") {
+        Some(leaph_gql::Value::Int64(n)) => i128::from(*n),
+        Some(leaph_gql::Value::Uint64(n)) => i128::from(*n),
+        other => panic!("expected a count, got {other:?}"),
+    }
+}
+
+/// A hidden post is absent whichever way a pattern reaches it: it is not read, and it is not
+/// counted where the pattern leaves its label out.
+#[test]
+fn every_way_to_reach_a_post_observes_the_policy() {
+    let env = install_single_shard_federation();
+    bind_typed_schema(&env);
+    seed_social_graph(&env);
+    grant_common_rows(&env);
+    grant_public_conditional(&env);
+    grant_member_conditional(&env, alice());
+
+    let callers = [
+        (env.admin, &["ap", "ar", "bp", "br"][..]),
+        (Principal::anonymous(), &["ap", "bp"]),
+        (alice(), &["ap", "ar", "bp"]),
+    ];
+    let ask = |caller, query: &str| {
+        gql_query_as(&env, caller, query).unwrap_or_else(|err| panic!("{query} as {caller}: {err}"))
+    };
+    for hop in ["-[:POSTED]->", "-[e:POSTED]->", "-[:POSTED]->{1,2}"] {
+        for (caller, visible) in callers {
+            let labeled = format!("MATCH (u:User){hop}(p:Post) RETURN p.tag AS tag");
+            assert_eq!(
+                tags(&ask(caller, &labeled)),
+                visible,
+                "{labeled} as {caller}"
+            );
+            for post in ["(p:Post)", "(p)"] {
+                let count = format!("MATCH (u:User){hop}{post} RETURN COUNT(*) AS n");
+                let found = counted(&ask(caller, &count));
+                assert_eq!(found, visible.len() as i128, "{count} as {caller}");
+            }
+        }
+    }
 }
 
 #[test]

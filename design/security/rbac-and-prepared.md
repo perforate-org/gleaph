@@ -64,6 +64,11 @@ projects an edge element id. That warning is about stability, not authorization.
 
 - Grants are additive; there is no DENY. Each conditional row is an `AND` of comparisons, and a
   caller covered by several rows on one label sees the union of their matches.
+- A conditional row filters every vertex a variable binds, whichever operator binds it: scans, index
+  anchors, expansion destinations of any length, edge endpoints, cyclic joins. Where the pattern does
+  not prove the label, the condition applies to the vertices that carry it. The vertices a
+  variable-length or shortest path passes through without binding them are `TRAVERSE` reachability,
+  not reads ([ADR 0074](../adr/0074-data-plane-authorization-core.md)), so no condition filters them.
 - Ownership is the implicit root. It is read from the registry, never stored as rows, and never
   narrowed by a conditional policy.
 - A relationship (`EXISTS` chain) is a semi-join gate: it never duplicates rows, never projects chain

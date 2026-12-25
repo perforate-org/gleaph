@@ -18,14 +18,17 @@
 //!    a sibling graph whose labels reused identical numeric ids keeps working.
 //! 6. **Deny-by-default + GRANT-time rejection**: callers without label coverage get
 //!    the uniform non-disclosing `Forbidden`; invalid chains reject before any write.
+//! 7. **Traversal**: a chain filters documents reached through an expansion as it filters
+//!    scanned ones, however the pattern reaches them.
 //!
 //! Expected counts stated before running (per plan contract):
-//! - 6 `#[test]` functions.
-//! - Tests 1–4 and 6 each construct one PocketIC environment
+//! - 7 `#[test]` functions.
+//! - Tests 1–4, 6 and 7 each construct one PocketIC environment
 //!   (`install_single_shard_federation`, 3 canisters); test 5 uses
 //!   `install_two_graph_federation` (5 canisters).
 //! - Update budget per single-graph environment: 1 schema-bind mutate, ≤12 seed mutates
-//!   each with a maintenance drain, ≤5 GRANT mutates, ≤6 probe queries.
+//!   each with a maintenance drain, ≤5 GRANT mutates, ≤6 probe queries
+//!   (test 7: 18, an owner and a caller for each of nine shapes).
 //! - Test 4 adds one vector canister: 1 registration + 4 activation/attach calls,
 //!   3 doc vertices with one embedding each.
 //! - Test 5: ≤8 schema/seed/GRANT mutates per graph plus 1 shard unregister + 1 graph
@@ -784,6 +787,74 @@ fn scoped_scan(
         )
         .expect("gql_query call");
     Decode!(&bytes, Result<GqlQueryResult, RouterError>).expect("decode gql_query")
+}
+
+/// The number that the one row of `result` holds under `n`.
+fn counted(result: &GqlQueryResult) -> i128 {
+    let blob = result.rows_blob.as_ref().expect("rows blob present");
+    let wire = gleaph_gql_ic::GqlWireRows::decode_blob(blob).expect("decode rows");
+    let row = wire.rows.into_iter().next().expect("one row");
+    match row.try_into_value_row().expect("value row").get("n") {
+        Some(Value::Int64(n)) => i128::from(*n),
+        Some(Value::Uint64(n)) => i128::from(*n),
+        other => panic!("expected a count, got {other:?}"),
+    }
+}
+
+/// A document hidden by an `EXISTS` row is absent whichever way a pattern reaches it: it is
+/// not read, and it is not counted where the pattern leaves its label out.
+#[test]
+fn every_way_to_reach_a_document_observes_the_chain() {
+    let env = install_single_shard_federation();
+    bind_typed_schema(&env);
+    seed_direct_grant_docs(&env);
+    grant_common_rows(&env);
+    grant_direct_chain(&env, alice());
+    for (statement, key) in [
+        (
+            format!("GRANT MATCH ON GRAPH {GRAPH_NAME} NODES Acct TO PUBLIC"),
+            "match",
+        ),
+        (
+            format!("GRANT READ ON GRAPH {GRAPH_NAME} NODES Acct TO PUBLIC"),
+            "read",
+        ),
+        (
+            format!("GRANT TRAVERSE ON GRAPH {GRAPH_NAME} EDGES GRANTED_TO TO PUBLIC"),
+            "traverse",
+        ),
+    ] {
+        gql_mutate_as_admin(&env, &statement, &format!("adr0082-traversal-{key}"));
+    }
+
+    // `d3` is granted to two accounts, so it is reached twice.
+    let callers = [
+        (env.admin, &["d1", "d3", "d3", "d4"][..]),
+        (alice(), &["d1", "d3", "d3"]),
+    ];
+    let ask = |caller, query: &str| {
+        query_verdict(&env, caller, query)
+            .unwrap_or_else(|err| panic!("{query} as {caller}: {err}"))
+    };
+    for hop in [
+        "<-[:GRANTED_TO]-",
+        "<-[e:GRANTED_TO]-",
+        "<-[:GRANTED_TO]-{1,2}",
+    ] {
+        for (caller, visible) in callers {
+            let labeled = format!("MATCH (a:Acct){hop}(d:Doc) RETURN d.tag AS tag");
+            assert_eq!(
+                tags(&ask(caller, &labeled)),
+                visible,
+                "{labeled} as {caller}"
+            );
+            for doc in ["(d:Doc)", "(d)"] {
+                let count = format!("MATCH (a:Acct){hop}{doc} RETURN COUNT(*) AS n");
+                let found = counted(&ask(caller, &count));
+                assert_eq!(found, visible.len() as i128, "{count} as {caller}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -21,13 +21,18 @@
 //! add no requirements — lowering therefore happens strictly **after** authorization,
 //! so requirement extraction never sees policy-derived property reads.
 //!
-//! Binding-site treatment: definite labeled vertex scans receive plain conjuncts;
-//! may-bind destinations (unlabeled scans, index scans whose op carries no label fact,
-//! expansion endpoints) receive guarded filters `NOT IsLabeled(v, L) OR (C₁ AND …)` so
-//! rows bound under any other label pass untouched. Variable-length quantifiers bind
-//! group lists and shortest paths bind path records, where scalar guards would
-//! mis-evaluate, so those sites defer their policy treatment ([ADR 0075]);
-//! multi-graph `USE GRAPH` segments keep their own graphs' policies.
+//! Binding-site treatment: every operator that binds a vertex variable is a site, and
+//! [`bound_vertices`] is the exhaustive list. A site whose operator proves the label
+//! (labeled scans, expansion destinations with a label fact) receives that label's policy
+//! plainly. Everywhere else (unlabeled scans, index anchors, unlabeled expansion
+//! destinations, edge endpoints, cyclic joins) each policy is guarded by its label, so a
+//! row bound under any other label passes untouched. Both forms cover comparisons and
+//! `EXISTS` chains ([ADR 0082]).
+//!
+//! What no variable binds has no policy: the vertices a variable-length expansion or a
+//! shortest path passes through on its way are reached under `TRAVERSE`, which counts
+//! reachability without reading ([ADR 0074]). Multi-graph `USE GRAPH` segments keep their
+//! own graphs' policies.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -140,9 +145,13 @@ impl ResolvedPolicies {
         self.groups.is_empty()
     }
 
-    pub(crate) fn has_chains_for(&self, label: &NodeLabelRef) -> bool {
-        find_group(self, label)
-            .is_some_and(|group| group.rows.iter().any(|row| row.chain.is_some()))
+    /// Whether an `EXISTS` chain can apply to a vertex of `label`, or of any label when the
+    /// binding names none.
+    pub(crate) fn has_chains_for(&self, label: Option<&NodeLabelRef>) -> bool {
+        self.groups
+            .iter()
+            .filter(|group| label.is_none_or(|label| group.label_name == **label))
+            .any(|group| group.rows.iter().any(|row| row.chain.is_some()))
     }
 }
 
@@ -481,30 +490,17 @@ fn lower_ops_slice(
         let mut offset = 1usize;
 
         // Pass B — apply: hydrate projections, optional anchor replacement, filters.
-        if !decision.hydrate.is_empty() {
-            hydrate_site(
-                ops.get_mut(index).expect("index within slice"),
-                &decision.hydrate,
-            );
-        }
+        hydrate_site(
+            ops.get_mut(index).expect("index within slice"),
+            &decision.hydrate,
+        );
         if let Some(replacement) = decision.replacement {
             *ops.get_mut(index).expect("index within slice") = replacement;
         }
-        // ADR 0092: policy predicates on an expanded destination lower as chain-stage
-        // `PropertyFilter` ops directly after the site (not `dst_filter` injections) so
-        // the executor can identify the lowered chain per SEARCH binding and evaluate it
-        // per dispatched candidate seed. Evaluation order is unchanged: the filter runs
-        // immediately after the expansion, before any projection drops the binding.
-        for expr in &decision.dst_injections {
-            ops.insert(
-                index + offset,
-                PlanOp::PropertyFilter {
-                    predicates: vec![expr.clone()],
-                    stage: PROPERTY_FILTER_STAGE_POLICY_CHAIN,
-                },
-            );
-            offset += 1;
-        }
+        // ADR 0092: policy predicates lower as chain-stage `PropertyFilter` ops directly
+        // after the site (never into an expansion's `dst_filter`) so the executor can
+        // identify the lowered chain per SEARCH binding and evaluate it per dispatched
+        // candidate seed.
         for expr in decision.filters {
             ops.insert(
                 index + offset,
@@ -523,18 +519,146 @@ fn lower_ops_slice(
     }
 }
 
+/// What a binding site must hand the policy operators that follow it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Hydration {
+    /// These properties, added to whatever the site already projects.
+    Properties(Vec<String>),
+    /// The vertex itself: a label test or a chain probe cannot run on a projected record.
+    Vertex,
+}
+
 /// One position's lowering plan.
 struct SiteDecision {
-    /// Property names to add to this site's hydration lists.
-    hydrate: Vec<String>,
+    hydrate: Hydration,
     /// Fully-built operator replacing the current one (index-seeded scan).
     replacement: Option<PlanOp>,
     /// Guard/plain filter expressions inserted directly after this position.
     filters: Vec<Expr>,
-    /// Union predicates appended into this `ExpandFilter`'s `dst_filter`.
-    dst_injections: Vec<Expr>,
     /// Correlated semi-join probes ([ADR 0082]) inserted after this position.
     semi_applies: Vec<PlanOp>,
+}
+
+impl SiteDecision {
+    /// Nothing to lower at this position.
+    fn none() -> Self {
+        Self {
+            hydrate: Hydration::Properties(Vec::new()),
+            replacement: None,
+            filters: Vec::new(),
+            semi_applies: Vec::new(),
+        }
+    }
+}
+
+/// What a binding operator proves about the label of the vertex it binds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LabelFact<'a> {
+    /// The vertex carries every one of these labels.
+    Proven(Vec<&'a str>),
+    /// The vertex may carry any label.
+    Unknown,
+}
+
+/// Every vertex variable `op` binds, with what the operator proves about its label.
+///
+/// The one list of policy sites. Every [`PlanOp`] variant is matched with no wildcard arm:
+/// an operator missing here would bind vertices no policy covers, so a new one fails
+/// compilation until its bindings are named.
+#[deny(clippy::wildcard_enum_match_arm)]
+fn bound_vertices(op: &PlanOp) -> Vec<(&str, LabelFact<'_>)> {
+    match op {
+        PlanOp::NodeScan {
+            variable, label, ..
+        } => vec![(
+            variable,
+            label
+                .as_ref()
+                .map_or(LabelFact::Unknown, |label| LabelFact::Proven(vec![label])),
+        )],
+        PlanOp::TextScan {
+            variable, label, ..
+        } => vec![(variable, LabelFact::Proven(vec![label]))],
+        // An index anchor carries no label fact: postings of the property may belong to any
+        // label that has it.
+        PlanOp::IndexScan { variable, .. }
+        | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. } => vec![(variable, LabelFact::Unknown)],
+        PlanOp::ConditionalIndexScan {
+            candidates,
+            fallback_variable,
+            ..
+        } => {
+            let mut variables = vec![fallback_variable.as_ref()];
+            for candidate in candidates {
+                if !variables.contains(&candidate.variable.as_ref()) {
+                    variables.push(&candidate.variable);
+                }
+            }
+            variables
+                .into_iter()
+                .map(|variable| (variable, LabelFact::Unknown))
+                .collect()
+        }
+        PlanOp::EdgeBindEndpoints { near, far, .. } => {
+            vec![(near, LabelFact::Unknown), (far, LabelFact::Unknown)]
+        }
+        PlanOp::Expand { dst, .. } => vec![(dst, LabelFact::Unknown)],
+        PlanOp::ExpandFilter {
+            dst, dst_filter, ..
+        } => vec![(dst, label_fact(dst_filter, dst))],
+        PlanOp::WorstCaseOptimalJoin { edges, .. } => edges
+            .iter()
+            .map(|edge| (edge.dst.as_ref(), label_fact(&edge.dst_filter, &edge.dst)))
+            .collect(),
+        // A search keeps rows its binding's own site already covered. `EXPAND TO` binds
+        // vertices the Router's walk reached, all of the label it names.
+        PlanOp::Search { provider, .. } => provider
+            .expand()
+            .map(|expand| {
+                (
+                    expand.binding.as_ref(),
+                    LabelFact::Proven(vec![&expand.label]),
+                )
+            })
+            .into_iter()
+            .collect(),
+        // Its endpoints are bound by the operators before it.
+        PlanOp::ShortestPath { .. }
+        // The caller's own new elements.
+        | PlanOp::InsertVertex { .. }
+        | PlanOp::InsertEdge { .. }
+        // Nested plans are lowered as slices of their own.
+        | PlanOp::HashJoin { .. }
+        | PlanOp::CartesianProduct { .. }
+        | PlanOp::SetOperation { .. }
+        | PlanOp::OptionalMatch { .. }
+        | PlanOp::Merge { .. }
+        | PlanOp::InlineProcedureCall { .. }
+        // Another graph's policies, and the Router's own policy machinery.
+        | PlanOp::UseGraph { .. }
+        | PlanOp::SemiApply { .. }
+        // These bind no vertex.
+        | PlanOp::EdgeIndexScan { .. }
+        | PlanOp::PropertyFilter { .. }
+        | PlanOp::Let { .. }
+        | PlanOp::For { .. }
+        | PlanOp::Filter { .. }
+        | PlanOp::CallProcedure { .. }
+        | PlanOp::Aggregate { .. }
+        | PlanOp::Project { .. }
+        | PlanOp::Sort { .. }
+        | PlanOp::Limit { .. }
+        | PlanOp::TopK { .. }
+        | PlanOp::KeepBindings { .. }
+        | PlanOp::DistinctEdges { .. }
+        | PlanOp::Materialize { .. }
+        | PlanOp::SetProperties { .. }
+        | PlanOp::RemoveProperties { .. }
+        | PlanOp::DeleteVertex { .. }
+        | PlanOp::DetachDeleteVertex { .. }
+        | PlanOp::DeleteEdge { .. } => Vec::new(),
+    }
 }
 
 fn decide_site(
@@ -543,363 +667,232 @@ fn decide_site(
     policies: &ResolvedPolicies,
     is_root: bool,
 ) -> SiteDecision {
-    let none = || SiteDecision {
-        hydrate: Vec::new(),
-        replacement: None,
-        filters: Vec::new(),
-        dst_injections: Vec::new(),
-        semi_applies: Vec::new(),
-    };
-    match op {
-        // Definite labeled vertex scan: the label's policy filter, index-seed eligible.
-        PlanOp::NodeScan {
+    // Only a labeled scan at the head of the pipeline may be replaced by a seeded anchor.
+    if is_root
+        && let PlanOp::NodeScan {
             variable,
-            label: Some(label_ref),
+            label: Some(label),
             ..
-        } => {
-            let Some(group) = find_group(policies, label_ref) else {
-                return none();
-            };
-            // Property-only groups lower exactly as [ADR 0075]. When any applicable
-            // row carries an EXISTS chain, the group lowers into per-row probes
-            // ([ADR 0082]): plain rows keep their OR-conjunction, each chain row
-            // becomes a correlated semi-join gated by its own source conjuncts.
-            if !group.rows.iter().any(|row| row.chain.is_some()) {
-                return node_scan_property_only(op, group, is_root, ctx, variable);
-            }
-            let seed = if is_root {
-                indexed_equality(ctx, group)
-            } else {
-                None
-            };
-
-            // [ADR 0082] reverse-index-driven terminal equality: with exactly one
-            // applicable row whose terminal predicate is a single MSG_CALLER()
-            // equality over an actively indexed terminal property, the chain drives
-            // from the destination side through an inner join on the source variable.
-            // Results are identical to forward residual filtering; a high-fan-out
-            // membership list never scans per source.
-            if is_root
-                && group.rows.len() == 1
-                && let Some(row) = group.rows.first()
-                && let Some(chain) = &row.chain
-                && let Some((terminal_cmp, last_hop)) = chain.single_caller_equality()
-                && reverse_seed_indexed(ctx, last_hop, terminal_cmp)
-            {
-                let mut right =
-                    reverse_probe_ops(variable.as_ref(), group.label_name.as_str(), chain);
-                right.push(PlanOp::Materialize {
-                    columns: vec![leaph_gql_planner::plan::ProjectColumn {
-                        expr: Expr::new(ExprKind::Variable(variable.as_ref().to_owned())),
-                        alias: Some(variable.clone()),
-                    }],
-                    distinct: true,
-                });
-                return SiteDecision {
-                    hydrate: group_property_names(group),
-                    replacement: Some(PlanOp::HashJoin {
-                        left: vec![op.clone()],
-                        right,
-                        join_keys: vec![variable.clone()],
-                    }),
-                    // Source-side conjuncts compose as residual filters over the joined
-                    // rows, exactly like the seeded forward path ([ADR 0082]).
-                    filters: conjunction_filters(variable, &row.comparisons),
-                    dst_injections: Vec::new(),
-                    semi_applies: Vec::new(),
-                };
-            }
-
-            let replacement = seed.as_ref().map(|(seed_cmp, _)| PlanOp::IndexScan {
-                variable: variable.clone(),
-                property: seed_cmp.property_name.clone().into(),
-                value: ScanValue::Literal(seed_cmp.value.clone()),
-                cmp: CmpOp::Eq,
-                property_projection: site_projection(op),
-                ordered_by_sort: None,
-            });
-
-            // Single-row groups keep the [ADR 0075] source treatment outside the probe;
-            // multi-row groups gate every probe by its own conjuncts so the union of
-            // rows stays exact.
-            let single_row = group.rows.len() == 1;
-            let mut filters = Vec::new();
-            if let (Some((_, residual)), [row]) = (seed.as_ref(), group.rows.as_slice()) {
-                if row.comparisons.len() > residual.len() {
-                    filters.extend(conjunction_filters(variable, residual));
-                }
-            } else if single_row {
-                let [row] = group.rows.as_slice() else {
-                    unreachable!("single_row implies one row");
-                };
-                filters.extend(conjunction_filters(variable, &row.comparisons));
-            } else {
-                let plain: Vec<&ResolvedComparison> = group
-                    .rows
-                    .iter()
-                    .filter(|row| row.chain.is_none())
-                    .flat_map(|row| row.comparisons.iter())
-                    .collect();
-                if !plain.is_empty() {
-                    // Plain rows form their own OR-alternative; chain rows contribute
-                    // only through their probes below.
-                    filters.push(or_filter(variable, &plain));
-                }
-            }
-
-            let semi_applies = chain_semi_applies(variable.as_ref(), group);
-
-            SiteDecision {
-                hydrate: group_property_names(group),
-                replacement,
-                filters,
-                dst_injections: Vec::new(),
-                semi_applies,
-            }
-        }
-        // A TEXT-index anchor is a definite labeled vertex scan: the label is on the
-        // operator, so its policy is a plain conjunct (never a guard) and the chain
-        // treatment is the same as `NodeScan`.
-        PlanOp::TextScan {
-            variable, label, ..
-        } => {
-            let Some(group) = find_group(policies, label) else {
-                return none();
-            };
-            let single_row = group.rows.len() == 1;
-            let filters = if single_row {
-                let [row] = group.rows.as_slice() else {
-                    unreachable!("single_row implies one row");
-                };
-                conjunction_filters(variable.as_ref(), &row.comparisons)
-            } else {
-                let plain: Vec<&ResolvedComparison> = group
-                    .rows
-                    .iter()
-                    .filter(|row| row.chain.is_none())
-                    .flat_map(|row| row.comparisons.iter())
-                    .collect();
-                if plain.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![or_filter(variable.as_ref(), &plain)]
-                }
-            };
-            let semi_applies = chain_semi_applies(variable.as_ref(), group);
-            SiteDecision {
-                hydrate: group_property_names(group),
-                replacement: None,
-                filters,
-                dst_injections: Vec::new(),
-                semi_applies,
-            }
-        }
-        PlanOp::ExpandFilter {
-            dst,
-            dst_filter,
-            var_len: None,
-            ..
-        } => {
-            // Expansion destinations carry their label fact inside `dst_filter`
-            // (`IsLabeled(p, Post)`), which the wire's label-resolution collection
-            // registers. Inject plain conjuncts per matching group directly there —
-            // no separate op, and the label name is guaranteed resolvable because the
-            // planner proved it from the pattern. Groups holding chain rows defer at
-            // expansion sites ([ADR 0082]: probes bind at labeled-scan anchors in R1;
-            // injecting a chain row's bare conjunction alone would over-grant).
-            let mut dst_injections = Vec::new();
-            for group in &policies.groups {
-                if group.rows.iter().any(|row| row.chain.is_some()) {
-                    continue;
-                }
-                if dst_has_decidable_fact(dst_filter, dst, &group.label_name) {
-                    dst_injections.push(label_filter(dst, group));
-                }
-            }
-            if dst_injections.is_empty() {
-                return none();
-            }
-            SiteDecision {
-                hydrate: group_property_names_all_plain(policies),
-                replacement: None,
-                filters: Vec::new(),
-                dst_injections,
-                semi_applies: Vec::new(),
-            }
-        }
-        // The planner may start a pipeline at an index anchor instead of a labeled
-        // `NodeScan`. The anchor carries no label fact, so the policy cannot be a plain
-        // conjunct: inject the guarded form `NOT IsLabeled(v, L) OR (C₁ AND …)` for every
-        // applicable label. Rows bound under another label pass untouched; rows of `L`
-        // must satisfy `L`'s condition. Without this arm the predicate is silently
-        // dropped and the query returns rows the conditional grant does not cover.
-        PlanOp::IndexScan { variable, .. }
-        | PlanOp::IndexIntersection { variable, .. }
-        | PlanOp::IndexUnion { variable, .. } => {
-            guarded_policy_decision(policies, variable.as_ref())
-        }
-        PlanOp::ConditionalIndexScan {
-            candidates,
-            fallback_variable,
-            ..
-        } => {
-            let mut filters = Vec::new();
-            let mut hydrate = Vec::new();
-            if policies.groups.is_empty() {
-                return none();
-            }
-            for variable in std::iter::once(fallback_variable.as_ref()).chain(
-                candidates
-                    .iter()
-                    .map(|candidate| candidate.variable.as_ref()),
-            ) {
-                let decision = guarded_policy_decision(policies, variable);
-                filters.extend(decision.filters);
-                hydrate.extend(decision.hydrate);
-            }
-            SiteDecision {
-                hydrate,
-                replacement: None,
-                filters,
-                dst_injections: Vec::new(),
-                semi_applies: Vec::new(),
-            }
-        }
-        // Variable-length quantifiers bind group lists; shortest paths bind path
-        // records; conditional scans carry parameter-driven fallback shapes; unlabeled
-        // scans and edge endpoints expose no decidable label fact to attach to. These
-        // defer their policy treatment (module docs, [ADR 0075]).
-        _ => none(),
+        } = op
+        && let Some(group) = find_group(policies, label)
+        && let Some(seeded) = seeded_scan(ctx, op, variable, group)
+    {
+        return seeded;
     }
-}
-
-/// Guarded lowering for a vertex-binding operator that carries no label fact.
-///
-/// Every applicable group becomes `NOT IsLabeled(v, L) OR label_filter(L)`, so a row is
-/// constrained exactly when it actually carries `L`. This is the module's documented
-/// treatment for index anchors; keeping it in one helper means the `IndexScan`,
-/// `IndexIntersection`, `IndexUnion` and `ConditionalIndexScan` arms cannot drift.
-#[deny(clippy::wildcard_enum_match_arm)]
-fn guarded_policy_decision(policies: &ResolvedPolicies, variable: &str) -> SiteDecision {
-    if policies.groups.is_empty() {
-        return SiteDecision {
-            hydrate: Vec::new(),
-            replacement: None,
-            filters: Vec::new(),
-            dst_injections: Vec::new(),
-            semi_applies: Vec::new(),
+    let mut site = SiteDecision::none();
+    for (variable, fact) in bound_vertices(op) {
+        let (groups, reach): (Vec<_>, _) = match fact {
+            LabelFact::Proven(labels) => (
+                policies
+                    .groups
+                    .iter()
+                    .filter(|group| labels.contains(&group.label_name.as_str()))
+                    .collect(),
+                PolicyReach::EveryRow,
+            ),
+            LabelFact::Unknown => (policies.groups.iter().collect(), PolicyReach::LabeledRows),
         };
+        for group in groups {
+            let lowered = vertex_policy(variable, group, reach);
+            let needs_vertex = reach == PolicyReach::LabeledRows || lowered.semi_apply.is_some();
+            match &mut site.hydrate {
+                _ if needs_vertex => site.hydrate = Hydration::Vertex,
+                Hydration::Properties(names) => names.extend(group_property_names(group)),
+                Hydration::Vertex => {}
+            }
+            site.filters.extend(lowered.filters);
+            site.semi_applies.extend(lowered.semi_apply);
+        }
     }
-    SiteDecision {
-        hydrate: policies
-            .groups
-            .iter()
-            .flat_map(group_property_names)
-            .collect(),
-        replacement: None,
-        filters: policies
-            .groups
-            .iter()
-            .map(|group| label_guard(variable, group))
-            .collect(),
-        dst_injections: Vec::new(),
-        semi_applies: Vec::new(),
+    site
+}
+
+/// Which rows of a binding site one label's policy constrains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PolicyReach {
+    /// All of them: the operator proves the label.
+    EveryRow,
+    /// Those whose vertex carries the label; the others pass.
+    LabeledRows,
+}
+
+/// One label's policy on one bound variable, as the operators that follow its site.
+struct LoweredPolicy {
+    filters: Vec<Expr>,
+    semi_apply: Option<PlanOp>,
+}
+
+/// Lowers `group` onto `variable`. The only place a policy becomes operators outside an
+/// index-seeded anchor, so every site filters the same vertices.
+///
+/// Property-only groups are one predicate, the union of their rows ([ADR 0075]). A group
+/// with an `EXISTS` row lowers to its plain comparisons plus one correlated probe
+/// ([ADR 0082]): a single row keeps its comparisons outside the probe, several rows gate
+/// each probe by the row's own comparisons.
+fn vertex_policy(variable: &str, group: &ResolvedPolicyGroup, reach: PolicyReach) -> LoweredPolicy {
+    let has_chains = group.rows.iter().any(|row| row.chain.is_some());
+    let conditions = match group.rows.as_slice() {
+        _ if !has_chains => vec![label_filter(variable, group)],
+        [row] => conjunction_filters(variable, &row.comparisons),
+        rows => or_filter(
+            variable,
+            rows.iter()
+                .filter(|row| row.chain.is_none())
+                .flat_map(|row| &row.comparisons),
+        )
+        .into_iter()
+        .collect(),
+    };
+    LoweredPolicy {
+        filters: match reach {
+            PolicyReach::EveryRow => conditions,
+            PolicyReach::LabeledRows => conditions
+                .into_iter()
+                .map(|condition| label_guard(variable, &group.label_name, condition))
+                .collect(),
+        },
+        semi_apply: chain_semi_apply(variable, group, reach),
     }
 }
 
-/// `NOT IsLabeled(variable, label) OR policy(variable)`.
-#[deny(clippy::wildcard_enum_match_arm)]
-fn label_guard(variable: &str, group: &ResolvedPolicyGroup) -> Expr {
-    let is_labeled = Expr::new(ExprKind::IsLabeled {
-        expr: Box::new(Expr::var(variable)),
-        label: LabelExpr::Name(group.label_name.clone()),
-        negated: false,
-    });
+/// A pipeline-head scan of `group`'s label replaced by a cheaper anchor that finds the same
+/// rows: the reverse chain or an index equality. `None` when no index serves either.
+fn seeded_scan(
+    ctx: &LoweringContext<'_>,
+    op: &PlanOp,
+    variable: &Str,
+    group: &ResolvedPolicyGroup,
+) -> Option<SiteDecision> {
+    // Both need exactly one applicable row: a union of rows cannot share one lookup value.
+    let [row] = group.rows.as_slice() else {
+        return None;
+    };
+    let hydrate = Hydration::Properties(group_property_names(group));
+
+    // [ADR 0082] reverse-index-driven terminal equality: when the row's terminal predicate
+    // is a single MSG_CALLER() equality over an actively indexed terminal property, the
+    // chain drives from the destination side through an inner join on the source variable.
+    // Results are identical to forward residual filtering; a high-fan-out membership list
+    // never scans per source.
+    if let Some(chain) = &row.chain
+        && let Some((terminal_cmp, last_hop)) = chain.single_caller_equality()
+        && reverse_seed_indexed(ctx, last_hop, terminal_cmp)
+    {
+        let mut right = reverse_probe_ops(variable.as_ref(), group.label_name.as_str(), chain);
+        right.push(PlanOp::Materialize {
+            columns: vec![leaph_gql_planner::plan::ProjectColumn {
+                expr: Expr::new(ExprKind::Variable(variable.as_ref().to_owned())),
+                alias: Some(variable.clone()),
+            }],
+            distinct: true,
+        });
+        return Some(SiteDecision {
+            hydrate,
+            replacement: Some(PlanOp::HashJoin {
+                left: vec![op.clone()],
+                right,
+                join_keys: vec![variable.clone()],
+            }),
+            // Source-side conjuncts compose as residual filters over the joined rows.
+            filters: conjunction_filters(variable, &row.comparisons),
+            semi_applies: Vec::new(),
+        });
+    }
+
+    let (seed, residual) = indexed_equality(ctx, group)?;
+    Some(SiteDecision {
+        hydrate,
+        replacement: Some(PlanOp::IndexScan {
+            variable: variable.clone(),
+            property: seed.property_name.into(),
+            value: ScanValue::Literal(seed.value),
+            cmp: CmpOp::Eq,
+            property_projection: site_projection(op),
+            ordered_by_sort: None,
+        }),
+        filters: conjunction_filters(variable, &residual),
+        semi_applies: chain_semi_apply(variable, group, PolicyReach::EveryRow)
+            .into_iter()
+            .collect(),
+    })
+}
+
+/// `NOT IsLabeled(variable, label)`: unknown, and so never true, for a binding whose labels
+/// the shard cannot tell.
+fn lacks_label(variable: &str, label: &str) -> Expr {
+    Expr::new(ExprKind::Not(Box::new(is_labeled_expr(variable, label))))
+}
+
+/// `NOT IsLabeled(variable, label) OR condition`.
+fn label_guard(variable: &str, label: &str, condition: Expr) -> Expr {
     Expr::new(ExprKind::Or(
-        Box::new(Expr::new(ExprKind::Not(Box::new(is_labeled)))),
-        Box::new(label_filter(variable, group)),
+        Box::new(lacks_label(variable, label)),
+        Box::new(condition),
     ))
 }
 
-/// The correlated-probe part of a policy group's lowering, shared by every definite
-/// labeled vertex anchor (`NodeScan`, `TextScan`).
+/// The correlated-probe part of a policy group's lowering: one `SemiApply` that keeps a
+/// vertex when any row's chain matches, or, for [`PolicyReach::LabeledRows`], when the
+/// vertex does not carry the label. `None` for a group without chains.
 ///
-/// A single-row group lowers to one probe gated by its own source conjuncts; a multi-row
-/// group lowers to one `SemiApply` whose sub-plan is the union of its per-row probes.
-#[deny(clippy::wildcard_enum_match_arm)]
-fn chain_semi_applies(variable: &str, group: &ResolvedPolicyGroup) -> Vec<PlanOp> {
-    if group.rows.len() == 1 {
-        let [row] = group.rows.as_slice() else {
-            unreachable!("single-row group holds one row");
-        };
-        return match &row.chain {
-            Some(chain) => vec![build_semi_apply(
-                variable, chain, /*source_gate=*/ None,
-            )],
-            None => Vec::new(),
-        };
-    }
-    let probes: Vec<Vec<PlanOp>> = group
+/// A single row's source conjuncts stay outside its probe; several rows gate each probe by
+/// the row's own conjuncts so the union of rows stays exact.
+fn chain_semi_apply(
+    variable: &str,
+    group: &ResolvedPolicyGroup,
+    reach: PolicyReach,
+) -> Option<PlanOp> {
+    let gate_rows = group.rows.len() > 1;
+    let chains: Vec<(&ResolvedChain, Option<&[ResolvedComparison]>)> = group
         .rows
         .iter()
         .filter_map(|row| {
-            let chain = row.chain.as_ref()?;
-            let (_, _, ops) = semi_apply_parts(variable, chain, Some(&row.comparisons));
-            Some(ops)
+            let gate = gate_rows.then_some(row.comparisons.as_slice());
+            Some((row.chain.as_ref()?, gate))
         })
         .collect();
-    if probes.is_empty() {
-        Vec::new()
-    } else {
-        vec![PlanOp::SemiApply {
-            source: variable.into(),
-            hops: Vec::new(),
-            terminal_predicates: Vec::new(),
-            sub_plan: unioned_probes(probes).expect("probes are non-empty"),
-        }]
+    if let (PolicyReach::EveryRow, [(chain, None)]) = (reach, chains.as_slice()) {
+        return Some(build_semi_apply(variable, chain));
     }
+    if chains.is_empty() {
+        return None;
+    }
+    let unlabeled = match reach {
+        PolicyReach::EveryRow => None,
+        PolicyReach::LabeledRows => Some(vec![
+            PlanOp::PropertyFilter {
+                predicates: vec![lacks_label(variable, &group.label_name)],
+                stage: 0,
+            },
+            one_row(),
+        ]),
+    };
+    let probes = unlabeled
+        .into_iter()
+        .chain(chains.into_iter().map(|(chain, gate)| {
+            let (_, _, ops) = semi_apply_parts(variable, chain, gate);
+            ops
+        }))
+        .collect();
+    Some(PlanOp::SemiApply {
+        source: variable.into(),
+        hops: Vec::new(),
+        terminal_predicates: Vec::new(),
+        sub_plan: unioned_probes(probes)?,
+    })
 }
 
-/// The pre-chain [ADR 0075] lowering of a labeled scan whose rows carry no EXISTS
-/// clause. Extracted verbatim so the property-only contract stays byte-identical.
-fn node_scan_property_only(
-    op: &PlanOp,
-    group: &ResolvedPolicyGroup,
-    is_root: bool,
-    ctx: &LoweringContext<'_>,
-    variable: &str,
-) -> SiteDecision {
-    let seed = if is_root {
-        indexed_equality(ctx, group)
-    } else {
-        None
-    };
-    let replacement = seed.as_ref().map(|(seed_cmp, _)| PlanOp::IndexScan {
-        variable: variable.into(),
-        property: seed_cmp.property_name.clone().into(),
-        value: ScanValue::Literal(seed_cmp.value.clone()),
-        cmp: CmpOp::Eq,
-        property_projection: site_projection(op),
-        ordered_by_sort: None,
-    });
-    let filters = match (seed.as_ref(), group.rows.as_slice()) {
-        (Some((_, residual)), [row]) if row.comparisons.len() > residual.len() => {
-            conjunction_filters(variable, residual)
-        }
-        _ => vec![label_filter(variable, group)],
-    };
-    SiteDecision {
-        hydrate: group_property_names(group),
-        replacement,
-        filters,
-        dst_injections: Vec::new(),
-        semi_applies: Vec::new(),
-    }
-}
-
-/// Adds `names` to whichever hydration lists this binding site carries.
-fn hydrate_site(op: &mut PlanOp, names: &[String]) {
-    fn extend(list: &mut Option<Arc<[Str]>>, names: &[String]) {
+/// Applies `hydration` to whichever projection lists this binding site carries.
+fn hydrate_site(op: &mut PlanOp, hydration: &Hydration) {
+    fn extend(list: &mut Option<Arc<[Str]>>, hydration: &Hydration) {
+        let names = match hydration {
+            Hydration::Vertex => {
+                *list = None;
+                return;
+            }
+            Hydration::Properties(names) if names.is_empty() => return,
+            Hydration::Properties(names) => names,
+        };
         if let Some(existing) = list {
             let mut updated = existing.to_vec();
             for name in names {
@@ -923,7 +916,7 @@ fn hydrate_site(op: &mut PlanOp, names: &[String]) {
         | PlanOp::ConditionalIndexScan {
             property_projection,
             ..
-        } => extend(property_projection, names),
+        } => extend(property_projection, hydration),
         PlanOp::Expand {
             dst_property_projection,
             ..
@@ -931,14 +924,14 @@ fn hydrate_site(op: &mut PlanOp, names: &[String]) {
         | PlanOp::ExpandFilter {
             dst_property_projection,
             ..
-        } => extend(dst_property_projection, names),
+        } => extend(dst_property_projection, hydration),
         PlanOp::EdgeBindEndpoints {
             near_property_projection,
             far_property_projection,
             ..
         } => {
-            extend(near_property_projection, names);
-            extend(far_property_projection, names);
+            extend(near_property_projection, hydration);
+            extend(far_property_projection, hydration);
         }
         _ => {}
     }
@@ -1001,25 +994,15 @@ fn group_property_names(group: &ResolvedPolicyGroup) -> Vec<String> {
         .collect()
 }
 
-/// Hydration names for property-only groups only ([ADR 0082]: chain rows hydrate
-/// inside their probes and never at expansion sites).
-fn group_property_names_all_plain(policies: &ResolvedPolicies) -> Vec<String> {
-    policies
-        .groups
-        .iter()
-        .filter(|group| !group.rows.iter().any(|row| row.chain.is_some()))
-        .flat_map(group_property_names)
-        .collect()
-}
-
 /// OR over a flat list of comparisons on one variable — the plain-row alternative of a
-/// mixed group (grants are additive, [ADR 0074]).
-fn or_filter(variable: &str, comparisons: &[&ResolvedComparison]) -> Expr {
+/// mixed group (grants are additive, [ADR 0074]). `None` when there is no plain row.
+fn or_filter<'a>(
+    variable: &str,
+    comparisons: impl Iterator<Item = &'a ResolvedComparison>,
+) -> Option<Expr> {
     comparisons
-        .iter()
         .map(|comparison| comparison_expr(variable, comparison))
         .reduce(|left, right| Expr::new(ExprKind::Or(Box::new(left), Box::new(right))))
-        .expect("plain alternative holds at least one comparison")
 }
 
 /// Equality comparisons whose property has an active vertex physical index — the seed
@@ -1138,12 +1121,9 @@ fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) ->
 
 /// Builds the correlated semi-join op for one chain-bearing row ([ADR 0082]): the
 /// declarative chain plus its executable probe, bounded at one proof row.
-fn build_semi_apply(
-    source: &str,
-    chain: &ResolvedChain,
-    source_gate: Option<&[ResolvedComparison]>,
-) -> PlanOp {
-    let (hops, terminal_predicates, sub_plan) = semi_apply_parts(source, chain, source_gate);
+fn build_semi_apply(source: &str, chain: &ResolvedChain) -> PlanOp {
+    let (hops, terminal_predicates, sub_plan) =
+        semi_apply_parts(source, chain, /*source_gate=*/ None);
     PlanOp::SemiApply {
         source: Str::from(source),
         hops,
@@ -1230,12 +1210,16 @@ fn semi_apply_parts(
         .iter()
         .map(|comparison| comparison_expr(terminal_variable, comparison))
         .collect();
-    // Bound the existential proof at one row (first match, [ADR 0082]).
-    sub_plan.push(PlanOp::Limit {
+    sub_plan.push(one_row());
+    (hops_meta, terminal_predicates, sub_plan)
+}
+
+/// Bounds an existential proof at one row (first match, [ADR 0082]).
+fn one_row() -> PlanOp {
+    PlanOp::Limit {
         count: Some(Expr::int(1)),
         offset: None,
-    });
-    (hops_meta, terminal_predicates, sub_plan)
+    }
 }
 
 /// Combines per-row probes into one unioned sub-plan (OR over rows). A single probe
@@ -1287,31 +1271,31 @@ fn conjunction_filters(variable: &str, comparisons: &[ResolvedComparison]) -> Ve
         .collect()
 }
 
-/// Builds one `<variable>.<property> <op> <literal>` comparison expression.
-/// Whether `dst_filter` contains a decidable positive `IsLabeled(dst, label)` fact —
-/// the planner's proof that the destination variable binds this policy label.
-fn dst_has_decidable_fact(dst_filter: &[Expr], dst: &str, label_name: &str) -> bool {
-    dst_filter
-        .iter()
-        .any(|expr| expr_has_positive_is_labeled(expr, dst, label_name))
-}
-
-fn expr_has_positive_is_labeled(expr: &Expr, dst: &str, label_name: &str) -> bool {
-    match &expr.kind {
-        ExprKind::IsLabeled {
-            expr: base,
-            label,
-            negated,
-        } => {
-            !*negated
-                && base_kind_is_variable(base, dst)
-                && matches!(label, LabelExpr::Name(name) if name.as_str() == label_name)
+/// The labels `dst_filter` proves the destination carries: its positive single-name
+/// `IsLabeled(dst, label)` conjuncts.
+fn label_fact<'a>(dst_filter: &'a [Expr], dst: &str) -> LabelFact<'a> {
+    fn collect<'a>(expr: &'a Expr, dst: &str, labels: &mut Vec<&'a str>) {
+        match &expr.kind {
+            ExprKind::IsLabeled {
+                expr: base,
+                label: LabelExpr::Name(name),
+                negated: false,
+            } if base_kind_is_variable(base, dst) => labels.push(name),
+            ExprKind::And(left, right) => {
+                collect(left, dst, labels);
+                collect(right, dst, labels);
+            }
+            _ => {}
         }
-        ExprKind::And(left, right) => {
-            expr_has_positive_is_labeled(left, dst, label_name)
-                || expr_has_positive_is_labeled(right, dst, label_name)
-        }
-        _ => false,
+    }
+    let mut labels = Vec::new();
+    for expr in dst_filter {
+        collect(expr, dst, &mut labels);
+    }
+    if labels.is_empty() {
+        LabelFact::Unknown
+    } else {
+        LabelFact::Proven(labels)
     }
 }
 
@@ -1319,6 +1303,7 @@ fn base_kind_is_variable(base: &Expr, name: &str) -> bool {
     matches!(&base.kind, ExprKind::Variable(v) if v == name)
 }
 
+/// Builds one `<variable>.<property> <op> <literal>` comparison expression.
 fn comparison_expr(variable: &str, comparison: &ResolvedComparison) -> Expr {
     Expr::new(ExprKind::Compare {
         left: Box::new(Expr::new(ExprKind::PropertyAccess {
@@ -1905,7 +1890,11 @@ mod tests {
             .expect("index anchor must receive the policy filter");
         assert_eq!(
             predicates,
-            &vec![label_guard("p", &policies.groups[0])],
+            &vec![label_guard(
+                "p",
+                "Post",
+                label_filter("p", &policies.groups[0])
+            )],
             "the filter must be the guarded form, not a bare conjunct"
         );
         clear_grants(graph);
@@ -2206,6 +2195,189 @@ mod tests {
         assert!(matches!(plan.ops()[1], PlanOp::SemiApply { .. }));
         clear_grants(graph);
     }
+
+    /// The operators lowered for `variable` right after the site that binds it.
+    fn policy_ops<'a>(plan: &'a PhysicalPlan, variable: &str) -> Vec<&'a PlanOp> {
+        let site = plan
+            .ops()
+            .iter()
+            .position(|op| {
+                bound_vertices(op)
+                    .iter()
+                    .any(|(bound, _)| *bound == variable)
+            })
+            .unwrap_or_else(|| panic!("no operator binds {variable}: {:?}", plan.ops()));
+        plan.ops()[site + 1..]
+            .iter()
+            .take_while(|op| {
+                matches!(
+                    op,
+                    PlanOp::SemiApply { .. }
+                        | PlanOp::PropertyFilter {
+                            stage: PROPERTY_FILTER_STAGE_POLICY_CHAIN,
+                            ..
+                        }
+                )
+            })
+            .collect()
+    }
+
+    /// Whether `op` is a policy on `variable`, and if so whether it passes other labels.
+    fn policy_reach(op: &PlanOp, variable: &str) -> Option<PolicyReach> {
+        let (on_variable, guarded) = match op {
+            PlanOp::SemiApply { source, .. } => (
+                source.as_ref() == variable,
+                format!("{op:?}").contains("Not("),
+            ),
+            PlanOp::PropertyFilter { predicates, .. } => (
+                predicates
+                    .iter()
+                    .all(|expr| format!("{expr:?}").contains(&format!("Variable(\"{variable}\")"))),
+                predicates
+                    .iter()
+                    .all(|expr| matches!(expr.kind, ExprKind::Or(..))),
+            ),
+            other => panic!("not a policy operator: {other:?}"),
+        };
+        on_variable.then_some(if guarded {
+            PolicyReach::LabeledRows
+        } else {
+            PolicyReach::EveryRow
+        })
+    }
+
+    /// Every way a pattern can bind a vertex carries the policy, for both kinds of row: plain
+    /// where the pattern proves the label, guarded by the label where it does not.
+    #[test]
+    fn every_binding_site_carries_the_policy() {
+        use PolicyReach::{EveryRow, LabeledRows};
+        let (graph, post, acct, edge, props) = chain_fixture();
+        let shapes: [(&str, &[(&str, PolicyReach)]); 9] = [
+            ("(p:Post)", &[("p", EveryRow)]),
+            ("(p)", &[("p", LabeledRows)]),
+            ("(a:Acct)<-[:GRANTED_TO]-(p:Post)", &[("p", EveryRow)]),
+            ("(a:Acct)<-[:GRANTED_TO]-(p)", &[("p", LabeledRows)]),
+            ("(a:Acct)<-[:GRANTED_TO]-{1,2}(p:Post)", &[("p", EveryRow)]),
+            ("(a:Acct)<-[:GRANTED_TO]-{1,2}(p)", &[("p", LabeledRows)]),
+            ("(a:Acct)-[:GRANTED_TO]->*(p)", &[("p", LabeledRows)]),
+            (
+                "(a:Acct)<-[:GRANTED_TO]-(b)-[:GRANTED_TO]->(p:Post)",
+                &[("b", LabeledRows), ("p", EveryRow)],
+            ),
+            (
+                "(a:Acct)-[:GRANTED_TO]->(b)-[:GRANTED_TO]->(p)",
+                &[("b", LabeledRows), ("p", LabeledRows)],
+            ),
+        ];
+        let visibility = || {
+            vec![comparison(
+                props[0],
+                PredicateOp::Eq,
+                PredicateValue::Literal(PredicateLiteral::String("public".into())),
+            )]
+        };
+        for (conjuncts, chain) in [
+            (visibility(), None),
+            (vec![], Some(direct_grant_chain(acct, edge, props[2]))),
+        ] {
+            grant_chain_row(GrantSubject::Public, graph.raw(), post, conjuncts, chain);
+            let resolved =
+                effective_policies(&RouterStore::new(), &principal(1), graph).expect("resolves");
+            let store = RouterStore::new();
+            let ctx = LoweringContext::new(&store, graph);
+            for (pattern, sites) in shapes {
+                let query = format!("MATCH {pattern} RETURN p.visibility AS v");
+                let (mut plan, _, _) = crate::prepared::plan_prepared_query(&query, principal(9))
+                    .unwrap_or_else(|err| panic!("{query}: {err:?}"));
+                lower_into_plan(&ctx, &mut plan, &resolved, PolicyInput::Scan);
+                for (variable, reach) in sites {
+                    let found: Vec<_> = policy_ops(&plan, variable)
+                        .into_iter()
+                        .map(|op| policy_reach(op, variable))
+                        .collect();
+                    assert_eq!(found, [Some(*reach)], "{variable} in {:?}", plan.ops());
+                }
+            }
+            clear_grants(graph);
+        }
+    }
+
+    /// The operators the planner picks only for some statistics bind vertices too: both
+    /// endpoints of an indexed edge, and each hop of a cyclic join.
+    #[test]
+    fn edge_endpoints_and_cyclic_joins_carry_the_policy() {
+        let (graph, post, acct, edge, props) = chain_fixture();
+        grant_chain_row(
+            GrantSubject::Public,
+            graph.raw(),
+            post,
+            vec![],
+            Some(direct_grant_chain(acct, edge, props[2])),
+        );
+        let resolved =
+            effective_policies(&RouterStore::new(), &principal(1), graph).expect("resolves");
+        let store = RouterStore::new();
+        let ctx = LoweringContext::new(&store, graph);
+        let hop = |src: &str, dst: &str| leaph_gql_planner::plan::WcojEdge {
+            src: src.into(),
+            dst: dst.into(),
+            variable: format!("{src}{dst}").into(),
+            label: None,
+            label_expr: None,
+            direction: EdgeDirection::PointingRight,
+            var_len: None,
+            indexed_edge_equality: None,
+            dst_filter: Vec::new(),
+            hop_aux_binding: None,
+        };
+        for (site, variables) in [
+            (
+                PlanOp::EdgeBindEndpoints {
+                    edge: "e".into(),
+                    near: "a".into(),
+                    far: "b".into(),
+                    direction: EdgeDirection::PointingRight,
+                    label: None,
+                    near_property_projection: Some(["visibility".into()].into()),
+                    far_property_projection: Some(["visibility".into()].into()),
+                    hop_aux_binding: None,
+                },
+                vec!["a", "b"],
+            ),
+            (
+                PlanOp::WorstCaseOptimalJoin {
+                    variables: vec!["a".into(), "b".into(), "c".into()],
+                    edges: vec![hop("a", "b"), hop("b", "c"), hop("c", "a")],
+                },
+                vec!["b", "c", "a"],
+            ),
+        ] {
+            let mut plan = PhysicalPlan::from_ops(vec![site]);
+            lower_into_plan(&ctx, &mut plan, &resolved, PolicyInput::Scan);
+            let probed: Vec<_> = plan.ops()[1..]
+                .iter()
+                .map(|op| match op {
+                    PlanOp::SemiApply { source, .. } => source.as_ref(),
+                    other => panic!("expected a probe, got {other:?}"),
+                })
+                .collect();
+            assert_eq!(probed, variables);
+            // A probe needs the vertex, so no endpoint is reduced to a record of properties.
+            if let PlanOp::EdgeBindEndpoints {
+                near_property_projection,
+                far_property_projection,
+                ..
+            } = &plan.ops()[0]
+            {
+                assert_eq!(
+                    (near_property_projection, far_property_projection),
+                    (&None, &None)
+                );
+            }
+        }
+        clear_grants(graph);
+    }
+
     /// The parser and the authorization engine enforce the same ADR 0082 protocol bound from
     /// two crates that cannot depend on each other. Pin the values together here.
     #[test]
