@@ -14,7 +14,7 @@
 //! Struct-`Ord`-governed LE key: the encoded bytes are not the ordering source;
 //! [`ListKey::cmp_encoded`] reads the fields in place in the derived `Ord`'s order.
 
-use gleaph_graph_kernel::bytes::{bytes_cmp, bytes_eq};
+use gleaph_graph_kernel::bytes::bytes_cmp;
 use gleaph_graph_kernel::index::PhysicalIndexId;
 use gleaph_posting_lists::{ListKey, OrderedKeySet, PostingLists, Valued};
 use ic_stable_structures::storable::Bound as StorableBound;
@@ -67,37 +67,13 @@ fn integer_key(word: u64) -> Vec<u8> {
         .expect("an integer has an index key")
 }
 
-/// The integer whose index key `bytes` are, read from the key's decimal digits and confirmed by
-/// encoding it again.
-fn integer_of(bytes: &[u8]) -> Option<i64> {
-    let digits = |bytes: &[u8]| -> Option<u64> {
-        let (&end, digits) = bytes.get(4..)?.split_last()?;
-        (end == 0 && !digits.is_empty() && digits.len() <= 19).then_some(())?;
-        digits.iter().try_fold(0_u64, |sum, &digit| {
-            digit
-                .is_ascii_digit()
-                .then(|| sum * 10 + u64::from(digit - b'0'))
-        })
-    };
-    let integer = match bytes {
-        [_, 0x02, rest @ ..] => i64::try_from(digits(rest)?).ok()?,
-        [_, 0x00, rest @ ..] => {
-            let flipped: Vec<u8> = rest.iter().map(|byte| !byte).collect();
-            i64::try_from(digits(&flipped)?).ok()?.checked_neg()?
-        }
-        _ => 0,
-    };
-    let word = u64::from_ne_bytes(integer.to_ne_bytes()) ^ (1 << 63);
-    bytes_eq(&integer_key(word), bytes).then_some(integer)
-}
-
 impl Shape {
     /// The shape and word `value` splits into.
     fn split(value: &PostedValue) -> (Self, u64) {
         let PostedValue::Value(bytes) = value else {
             return (Self::Null, 0);
         };
-        if let Some(integer) = integer_of(bytes) {
+        if let Some(integer) = leaph_gql::index_key_bytes_to_integer(bytes) {
             return (
                 Self::Integer,
                 u64::from_ne_bytes(integer.to_ne_bytes()) ^ (1 << 63),

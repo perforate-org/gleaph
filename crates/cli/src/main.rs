@@ -448,6 +448,7 @@ fn is_dispatchable_top_level(token: &str) -> bool {
             | "network"
             | "gql"
             | "text-index"
+            | "search"
             | "ask"
             | "interpret"
             | "config"
