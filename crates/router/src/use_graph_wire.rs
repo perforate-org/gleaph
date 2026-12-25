@@ -106,7 +106,7 @@ pub fn hash_join_wire_results(
     }
 
     let mut rows = Vec::new();
-    'outer: for left_row in &left.rows {
+    for left_row in &left.rows {
         let left_key = join_key_values(left_row, join_keys)?;
         let left_hash = hash_join_key(&left_key);
         let Some(candidates) = right_buckets.get(&left_hash) else {
@@ -122,7 +122,6 @@ pub fn hash_join_wire_results(
                 continue;
             }
             rows.push(merge_wire_rows_skip_keys(left_row, right_row, join_keys)?);
-            continue 'outer;
         }
     }
     Ok(GqlWireRows { rows })
@@ -219,5 +218,34 @@ mod tests {
         let merged = hash_join_wire_results(&left, &right, &[Str::from("id")]).expect("join");
         assert_eq!(merged.rows.len(), 1);
         assert_eq!(merged.rows[0].columns.len(), 3);
+    }
+    #[test]
+    fn hash_join_wire_results_pairs_every_match() {
+        let rows = |column: &str, pairs: &[(i64, i64)]| GqlWireRows {
+            rows: pairs
+                .iter()
+                .map(|&(id, value)| GqlWireRow {
+                    columns: vec![
+                        ("id".into(), GqlWireValue::Int64(id)),
+                        (column.into(), GqlWireValue::Int64(value)),
+                    ],
+                })
+                .collect(),
+        };
+        let left = rows("a", &[(1, 11), (1, 12), (2, 13)]);
+        let right = rows("b", &[(1, 21), (1, 22), (3, 23)]);
+        let joined = hash_join_wire_results(&left, &right, &[Str::from("id")]).expect("join");
+        let pairs = [(11, 21), (11, 22), (12, 21), (12, 22)];
+        let expected: Vec<_> = pairs
+            .iter()
+            .map(|&(a, b)| GqlWireRow {
+                columns: vec![
+                    ("id".into(), GqlWireValue::Int64(1)),
+                    ("a".into(), GqlWireValue::Int64(a)),
+                    ("b".into(), GqlWireValue::Int64(b)),
+                ],
+            })
+            .collect();
+        assert_eq!(joined.rows, expected);
     }
 }

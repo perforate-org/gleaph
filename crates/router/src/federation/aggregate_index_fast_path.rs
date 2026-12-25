@@ -99,8 +99,7 @@ pub fn try_label_count_telemetry_fast_path(
     else {
         return None;
     };
-    let min_count = extract_having_min_count(spec.having.as_ref(), &spec.aggregate_columns[0].name)
-        .unwrap_or(1);
+    let min_count = least_count(spec.having.as_ref(), &spec.aggregate_columns[0].name)?;
     Some(LabelCountTelemetryFastPath {
         vertex_label_id,
         count_column: spec.aggregate_columns[0].name.clone(),
@@ -185,8 +184,9 @@ pub fn try_aggregate_index_fast_path(
     let ops = plans.last()?.ops();
     let prefix = &ops[..aggregate_idx];
     let index_anchors = match parse_fast_path_prefix(prefix, params, store, stats) {
-        Ok(Some(anchors)) => anchors,
-        Ok(None) | Err(_) => return None,
+        // Without an anchor nothing counts the vertices that the index has no posting of.
+        Ok(Some(anchors)) if !anchors.is_empty() => anchors,
+        Ok(_) | Err(_) => return None,
     };
     if index_anchors
         .iter()
@@ -206,8 +206,7 @@ pub fn try_aggregate_index_fast_path(
         PropertyId::from_raw(property_id),
     )
     .ok()?;
-    let min_count = extract_having_min_count(spec.having.as_ref(), &spec.aggregate_columns[0].name)
-        .unwrap_or(1);
+    let min_count = least_count(spec.having.as_ref(), &spec.aggregate_columns[0].name)?;
     Some(AggregateIndexFastPath {
         property_id,
         physical_index_id,
@@ -220,12 +219,22 @@ pub fn try_aggregate_index_fast_path(
 
 /// Build a [`GqlQueryResult`] from index posting bucket counts, or `None` where a key of the index
 /// does not give its value back: 5 and 5.0 have one key, so that of a number leaves its type open.
+/// Nor is there an answer where the counts are not of all the `vertices` that match: the ones
+/// without the property have no posting, but are a group.
 pub fn gql_query_result_from_posting_counts(
     fast_path: &AggregateIndexFastPath,
     counts: Vec<ValuePostingCount>,
+    vertices: u64,
 ) -> Result<Option<GqlQueryResult>, String> {
+    let counted = counts
+        .iter()
+        .fold(0u64, |sum, entry| sum.saturating_add(entry.count));
+    if counted != vertices {
+        return Ok(None);
+    }
     let rows = counts
         .into_iter()
+        .filter(|entry| entry.count >= fast_path.min_count)
         .map(|entry| {
             let Some(group_value) = index_key_bytes_to_value(&entry.encoded_value) else {
                 return Ok(None);
@@ -302,7 +311,7 @@ fn group_by_indexed_property(expr: &Expr) -> Option<&str> {
 }
 
 /// `Ok(None)` — prefix is not eligible for the fast path.
-/// `Ok(Some(anchors))` — vertex filter anchors (empty = unfiltered bucket scan).
+/// `Ok(Some(anchors))` — the anchors that together are the whole filter (empty = no filter).
 /// `Err` — parameter / catalog resolution failed.
 fn parse_fast_path_prefix(
     ops: &[PlanOp],
@@ -378,20 +387,23 @@ fn parse_fast_path_prefix(
             | PlanOp::IndexUnion { .. } => return Ok(None),
             PlanOp::PropertyFilter { predicates, .. } => {
                 for predicate in predicates {
-                    if let Some(anchor) = anchor_from_property_predicate(
+                    let Some(anchor) = anchor_from_property_predicate(
                         predicate,
                         bound_var.as_deref(),
                         params,
                         store,
                         stats,
-                    )? {
-                        record_bound_var(&mut bound_var, anchor.variable())?;
-                        if anchors
-                            .iter()
-                            .all(|existing| !same_anchor_restriction(existing, &anchor))
-                        {
-                            anchors.push(anchor);
-                        }
+                    )?
+                    else {
+                        // Only the graph can test it.
+                        return Ok(None);
+                    };
+                    record_bound_var(&mut bound_var, anchor.variable())?;
+                    if anchors
+                        .iter()
+                        .all(|existing| !same_anchor_restriction(existing, &anchor))
+                    {
+                        anchors.push(anchor);
                     }
                 }
             }
@@ -604,8 +616,11 @@ fn same_anchor_restriction(left: &IndexAnchor, right: &IndexAnchor) -> bool {
     }
 }
 
-fn extract_having_min_count(having: Option<&Expr>, count_column: &str) -> Option<u64> {
-    let having = having?;
+/// The least count that `having` lets through, or `None` where it is another condition.
+fn least_count(having: Option<&Expr>, count_column: &str) -> Option<u64> {
+    let Some(having) = having else {
+        return Some(0);
+    };
     let ExprKind::Compare { left, op, right } = &having.kind else {
         return None;
     };
@@ -760,29 +775,99 @@ mod tests {
             min_count: 1,
             index_anchors: Vec::new(),
         };
-        let answer = |value: Value| {
+        let answer = |value: Value, vertices: u64| {
             let encoded_value = value_to_index_key_bytes(&value).unwrap().unwrap();
             let counts = vec![ValuePostingCount {
                 encoded_value,
                 count: 2,
             }];
-            gql_query_result_from_posting_counts(&fast_path, counts).unwrap()
+            gql_query_result_from_posting_counts(&fast_path, counts, vertices).unwrap()
         };
-        assert!(answer(Value::Text("a".into())).is_some());
-        assert_eq!(answer(Value::Int64(5)), None);
+        assert!(answer(Value::Text("a".into()), 2).is_some());
+        assert_eq!(answer(Value::Int64(5), 2), None);
+        // One more vertex matches than the index has postings of.
+        assert_eq!(answer(Value::Text("a".into()), 3), None);
+    }
+
+    /// The fast path of each grouped count under a `Person` label: the filters after its scan and
+    /// its `HAVING`.
+    fn labeled_fast_paths<const N: usize>(
+        cases: [(Vec<PlanOp>, Option<Expr>); N],
+    ) -> [Option<AggregateIndexFastPath>; N] {
+        let (store, graph_id) = store_with_country_and_region();
+        let admin = candid::Principal::from_slice(&[1; 29]);
+        store
+            .admin_intern_vertex_label(admin, "tenant.main", "Person")
+            .expect("intern Person");
+        let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["country"]);
+        cases.map(|(filters, having)| {
+            let mut ops = vec![PlanOp::NodeScan {
+                variable: Arc::from("n"),
+                label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
+                property_projection: None,
+            }];
+            ops.extend(filters);
+            ops.extend(grouped_count_tail("country", having));
+            let plan = PhysicalPlan::from_ops(ops);
+            try_aggregate_index_fast_path(&[plan], &stats, &store, &BTreeMap::new())
+        })
+    }
+
+    fn compared_to_five(left: Expr, op: CmpOp) -> Expr {
+        Expr::new(ExprKind::Compare {
+            left: Box::new(left),
+            op,
+            right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(5)))),
+        })
     }
 
     #[test]
-    fn detects_grouped_count_star_on_indexed_property() {
+    fn a_condition_the_index_cannot_test_has_no_fast_path() {
+        let age = Expr::new(ExprKind::PropertyAccess {
+            expr: Box::new(Expr::var("n")),
+            property: "age".into(),
+        });
+        let filter = PlanOp::PropertyFilter {
+            predicates: vec![compared_to_five(age, CmpOp::Gt)],
+            stage: 0,
+        };
+        let [plain, filtered] = labeled_fast_paths([(Vec::new(), None), (vec![filter], None)]);
+        assert!(plain.is_some());
+        assert!(filtered.is_none());
+    }
+
+    #[test]
+    fn a_having_that_is_no_least_count_has_no_fast_path() {
+        let having = |op| (Vec::new(), Some(compared_to_five(agg_count_star(), op)));
+        let [least, most] = labeled_fast_paths([having(CmpOp::Gt), having(CmpOp::Lt)]);
+        assert_eq!(least.map(|path| path.min_count), Some(6));
+        assert!(most.is_none());
+    }
+
+    #[test]
+    fn a_label_of_no_vertex_counts_zero() {
+        let mut fast_path = LabelCountTelemetryFastPath {
+            vertex_label_id: 1,
+            count_column: "cnt".into(),
+            min_count: least_count(None, "cnt").expect("no condition"),
+        };
+        let rows = |path: &LabelCountTelemetryFastPath| {
+            gql_query_result_from_label_live_count(path, 0)
+                .expect("result")
+                .row_count
+        };
+        assert_eq!(rows(&fast_path), 1);
+        fast_path.min_count = 1;
+        assert_eq!(rows(&fast_path), 0);
+    }
+
+    #[test]
+    fn a_grouped_count_of_every_vertex_has_no_fast_path() {
         let (store, graph_id) = store_with_country_and_region();
         let stats = RouterGraphStats::test_vertex_indexed(graph_id, &store, &["country"]);
         let plan = grouped_count_plan("country", None);
-        let fast = try_aggregate_index_fast_path(&[plan], &stats, &store, &BTreeMap::new())
-            .expect("fast path");
-        assert_eq!(fast.group_key_column, "country");
-        assert_eq!(fast.count_column, "cnt");
-        assert_eq!(fast.min_count, 1);
-        assert!(fast.index_anchors.is_empty());
+        let fast = try_aggregate_index_fast_path(&[plan], &stats, &store, &BTreeMap::new());
+        assert!(fast.is_none());
     }
 
     #[test]
@@ -941,13 +1026,13 @@ mod tests {
     }
 
     #[test]
-    fn extract_having_min_count_from_count_star_gt() {
+    fn least_count_from_count_star_gt() {
         let having = Expr::new(ExprKind::Compare {
             left: Box::new(agg_count_star()),
             op: CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(5)))),
         });
-        assert_eq!(extract_having_min_count(Some(&having), "cnt"), Some(6));
+        assert_eq!(least_count(Some(&having), "cnt"), Some(6));
     }
 
     #[test]

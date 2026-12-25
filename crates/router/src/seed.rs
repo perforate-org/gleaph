@@ -1887,20 +1887,18 @@ fn equal_union_anchor(
 
 /// Encode local vertex ids for one shard into `ExecutePlanArgs.seed_bindings_blob`.
 ///
-/// Filters `hits` to `target_shard` only; returns `None` when that shard has no hits.
+/// Filters `hits` to `target_shard` only. When that shard has none, the relation has no rows: the
+/// shard then runs the plan on nothing instead of scanning (ADR 0034).
 pub fn seeds_for_local_shard(
     variable: &str,
     hits: &[PostingHit],
     target_shard: ShardId,
-) -> Option<Vec<u8>> {
+) -> Vec<u8> {
     let local_ids: Vec<u32> = hits
         .iter()
         .filter(|h| h.shard_id == target_shard)
         .map(|h| h.vertex_id)
         .collect();
-    if local_ids.is_empty() {
-        return None;
-    }
     let wire = SeedBindingsWire::Relation(SeedRelationWire {
         entries: vec![SeedBindingEntry {
             variable: variable.to_string(),
@@ -1910,7 +1908,7 @@ pub fn seeds_for_local_shard(
         rows: Vec::new(),
         complete_prefix_rows: false,
     });
-    Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire))
+    gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire)
 }
 
 /// Encode local edge postings for one shard into `ExecutePlanArgs.seed_bindings_blob`.
@@ -1918,7 +1916,7 @@ pub fn seeds_for_local_shard_edges(
     variable: &str,
     hits: &[EdgePostingHit],
     target_shard: ShardId,
-) -> Option<Vec<u8>> {
+) -> Vec<u8> {
     let local_postings: Vec<LocalEdgePosting> = hits
         .iter()
         .filter(|h| h.shard_id == target_shard)
@@ -1929,9 +1927,6 @@ pub fn seeds_for_local_shard_edges(
             slot_index: h.slot_index,
         })
         .collect();
-    if local_postings.is_empty() {
-        return None;
-    }
     let wire = SeedBindingsWire::Relation(SeedRelationWire {
         entries: vec![SeedBindingEntry {
             variable: variable.to_string(),
@@ -1941,7 +1936,7 @@ pub fn seeds_for_local_shard_edges(
         rows: Vec::new(),
         complete_prefix_rows: false,
     });
-    Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire))
+    gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire)
 }
 
 #[cfg(test)]
@@ -2683,7 +2678,7 @@ mod tests {
                 vertex_id: 11,
             },
         ];
-        let blob = seeds_for_local_shard("u", &hits, ShardId::new(0)).expect("seed blob");
+        let blob = seeds_for_local_shard("u", &hits, ShardId::new(0));
         let wire: SeedBindingsWire =
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode");
         let roundtrip = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
@@ -2697,7 +2692,14 @@ mod tests {
         assert_eq!(relation.entries.len(), 1);
         assert_eq!(relation.entries[0].variable, "u");
         assert_eq!(relation.entries[0].local_vertex_ids, vec![10, 11]);
-        assert!(seeds_for_local_shard("u", &hits, ShardId::new(99)).is_none());
+        let blob = seeds_for_local_shard("u", &hits, ShardId::new(99));
+        let SeedBindingsWire::Relation(relation) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode")
+        else {
+            panic!("expected a seed relation");
+        };
+        assert_eq!(relation.entries.len(), 1);
+        assert_eq!(relation.entries[0].local_vertex_ids, Vec::<u32>::new());
     }
 
     #[test]
@@ -2771,7 +2773,7 @@ mod tests {
                 slot_index: 0,
             },
         ];
-        let blob = seeds_for_local_shard_edges("e", &hits, ShardId::new(0)).expect("edge seeds");
+        let blob = seeds_for_local_shard_edges("e", &hits, ShardId::new(0));
         let SeedBindingsWire::Relation(wire) =
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode")
         else {

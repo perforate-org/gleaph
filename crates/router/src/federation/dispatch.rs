@@ -104,6 +104,19 @@ pub fn latest_shard_routing(
     }])
 }
 
+/// The routing of a read whose `anchor` hit nothing on any shard, for a plan that answers nothing
+/// with a row: one shard runs it on an empty seed relation (ADR 0034), and so scans nothing.
+pub fn hitless_routing(
+    shards: &[ShardRegistryEntry],
+    anchor: IndexAnchor,
+) -> Result<Vec<SeedRouting>, RouterError> {
+    let mut routings = latest_shard_routing(shards)?;
+    for routing in &mut routings {
+        routing.anchor = Some(anchor.clone());
+    }
+    Ok(routings)
+}
+
 /// Fan out one routing per distinct shard in index hits.
 pub fn resolve_seed_routings_multi(
     store: &RouterStore,
