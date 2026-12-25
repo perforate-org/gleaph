@@ -253,6 +253,7 @@ mod name_index {
                     id: PropertyId::from_raw(i + 1),
                 })
                 .collect(),
+            declared_numbers: vec![],
         }
     }
 

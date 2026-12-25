@@ -1,6 +1,7 @@
 use super::error::PlanMutationError;
 use super::expr_evaluator::{MutationPropertyExprEvaluation, MutationPropertyExprEvaluator};
 use super::gleaph_finalize;
+use crate::declared_numbers::{keep_edge_values, keep_vertex_values};
 use crate::edge_inline_property_scalar_codec::encode_edge_inline_property_scalar;
 #[cfg(test)]
 use crate::facade::GraphStoreError;
@@ -216,7 +217,8 @@ pub(crate) async fn apply_mutation_ops_async(
                     assignments_read(store, parameters, &execution, bindings, properties)?;
                 let properties = evaluator.resolve_assignments(&properties)?;
                 let label_ids = resolve_vertex_labels(&execution, labels)?;
-                let property_ids = resolve_mutation_properties(&execution, properties)?;
+                let mut property_ids = resolve_mutation_properties(&execution, properties)?;
+                keep_vertex_values(execution.declared_numbers(), &label_ids, &mut property_ids);
                 let unique_labels = label_ids.iter().copied().collect::<BTreeSet<_>>();
                 let vertex_id =
                     insert_vertex_with_async(store, label_ids, property_ids, mutation_id).await?;
@@ -242,7 +244,12 @@ pub(crate) async fn apply_mutation_ops_async(
                     assignments_read(store, parameters, &execution, bindings, properties)?;
                 let properties = evaluator.resolve_assignments(&properties)?;
                 let resolved_label = resolve_edge_label(&execution, labels.first())?;
-                let property_ids = resolve_mutation_properties(&execution, properties)?;
+                let mut property_ids = resolve_mutation_properties(&execution, properties)?;
+                keep_edge_values(
+                    execution.declared_numbers(),
+                    resolved_label,
+                    &mut property_ids,
+                );
                 let (inline_property, sidecar_properties) =
                     classify_edge_assignments(&execution, resolved_label, property_ids)?;
                 let (src_id, dst_id) = match (src_end, dst_end) {
@@ -1022,8 +1029,10 @@ fn execute_set_property_run(
         }
     }
     if let Some(vertex_id) = bindings.vertices.get(variable_name) {
+        keep_stored_vertex_values(store, execution, *vertex_id, &mut values);
         store.set_vertex_properties_with_mutation_id(*vertex_id, values, mutation_id)?;
     } else if let Some(edge) = bindings.edges.get(variable_name) {
+        keep_stored_edge_values(execution, *edge, &mut values);
         store.set_edge_properties_with_mutation_id(
             edge.occurrence(EdgeOrientation::Forward),
             values,
@@ -1050,8 +1059,11 @@ fn execute_set_item(
             let value = evaluator.eval(property.as_ref(), value)?;
             let property_id =
                 resolve_property_id(execution, top_level_property(property.as_ref()))?;
+            let mut written = [(property_id, value)];
 
             if let Some(vertex_id) = bindings.vertices.get(variable.as_ref()) {
+                keep_stored_vertex_values(store, execution, *vertex_id, &mut written);
+                let [(property_id, value)] = written;
                 store.set_vertex_property_with_mutation_id(
                     *vertex_id,
                     property_id,
@@ -1062,6 +1074,8 @@ fn execute_set_item(
             }
 
             if let Some(edge) = bindings.edges.get(variable.as_ref()) {
+                keep_stored_edge_values(execution, *edge, &mut written);
+                let [(property_id, value)] = written;
                 if is_inline_edge_property(execution, *edge, property_id) {
                     let inline_property_bytes = encode_inline_edge_property(
                         store,
@@ -1188,8 +1202,9 @@ fn execute_set_all_properties(
         for (property_id, _) in store.vertex_properties(*vertex_id) {
             store.remove_vertex_property_with_mutation_id(*vertex_id, property_id, mutation_id)?;
         }
-        for (name, value) in fields {
-            let property_id = resolve_property_id(execution, &name)?;
+        let mut values = resolve_mutation_properties(execution, fields)?;
+        keep_stored_vertex_values(store, execution, *vertex_id, &mut values);
+        for (property_id, value) in values {
             store.set_vertex_property_with_mutation_id(
                 *vertex_id,
                 property_id,
@@ -1231,6 +1246,30 @@ fn execute_set_all_properties(
     Err(PlanMutationError::MissingElementBinding {
         variable: variable.to_string(),
     })
+}
+
+/// Makes the `values` about to be set on the stored vertex `vertex_id` what the shard keeps, by
+/// the types that the vertex's labels declare.
+fn keep_stored_vertex_values(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    vertex_id: VertexId,
+    values: &mut [(PropertyId, Value)],
+) {
+    let declared = execution.declared_numbers();
+    if !declared.is_empty() {
+        keep_vertex_values(declared, &store.vertex_labels(vertex_id), values);
+    }
+}
+
+/// [`keep_stored_vertex_values`] for the stored edge `edge`.
+fn keep_stored_edge_values(
+    execution: &GqlExecutionContext,
+    edge: EdgeHandle,
+    values: &mut [(PropertyId, Value)],
+) {
+    let label = crate::facade::catalog_edge_label_from_wire(edge.label_id);
+    keep_edge_values(execution.declared_numbers(), label, values);
 }
 
 fn execute_remove_item(
@@ -2012,8 +2051,9 @@ fn prepare_edge_record_replacement(
     let mut inline_property: Option<Value> = None;
     let mut sidecar = Vec::new();
 
-    for (name, value) in fields {
-        let property_id = resolve_property_id(execution, &name)?;
+    let mut values = resolve_mutation_properties(execution, fields)?;
+    keep_edge_values(execution.declared_numbers(), label, &mut values);
+    for (property_id, value) in values {
         if let Some(ref schema) = inline
             && property_id == schema.property_id()
         {
@@ -2481,6 +2521,7 @@ mod tests {
                         name: "population".into(),
                         id: population,
                     }],
+                    declared_numbers: vec![],
                 })
                 .expect("properties"),
             ),

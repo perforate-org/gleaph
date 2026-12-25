@@ -6642,6 +6642,7 @@ fn scalar_preparation_completion_and_release_are_idempotent() {
                 name: "score".into(),
                 id: gleaph_graph_kernel::entry::PropertyId::from_raw(27),
             }],
+            declared_numbers: vec![],
         };
         store
             .record_router_mutation_completed_without_shards(
@@ -8319,6 +8320,9 @@ pub(crate) mod graph_type_catalog_vocabulary {
         /// column's scalar, and one property has one type across node types (ADR 0150).
         #[test]
         fn node_inline_properties_resolve_to_vertex_columns() {
+            use gleaph_graph_kernel::declared_number::{
+                DeclaredNumber, DeclaringLabel, NumberType,
+            };
             use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;
             use leaph_gql::ast::{Expr, ExprKind};
             use leaph_gql_planner::PhysicalPlan;
@@ -8360,6 +8364,20 @@ pub(crate) mod graph_type_catalog_vocabulary {
             assert_eq!(column.property_id, population);
             assert_eq!(column.profile.byte_width, 8);
             assert_eq!(column.profile.encoding, EdgeInlinePropertyEncoding::RawI64);
+
+            // The write names the number type too, for the label that declares it (ADR 0174).
+            let city = store
+                .lookup_vertex_label_id(graph_id, "City")
+                .expect("interned");
+            let expected = DeclaredNumber {
+                property: population,
+                label: DeclaringLabel::Vertex(city),
+                number: NumberType::Int64,
+            };
+            assert!(resolved.declared_numbers.contains(&expected));
+            let read = PhysicalPlan::from_ops(vec![]);
+            let resolved = store.resolve_plan_properties(graph_id, &[read]);
+            assert_eq!(resolved.expect("resolve").declared_numbers, []);
         }
 
         #[test]

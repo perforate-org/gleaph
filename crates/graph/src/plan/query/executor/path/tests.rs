@@ -103,6 +103,7 @@ mod path_test_helpers {
                 name: "distance".to_string(),
                 id: property_id,
             }],
+            declared_numbers: vec![],
         };
         GqlExecutionContext {
             resolved_labels: Some(
@@ -2078,6 +2079,7 @@ fn inline_cost_shortest_rejects_missing_property_projection() {
     execution.resolved_properties = Some(
         gleaph_graph_kernel::name_index::PropertyIndex::try_from(ResolvedPropertyTable {
             properties: vec![],
+            declared_numbers: vec![],
         })
         .expect("properties"),
     );
@@ -2109,6 +2111,7 @@ fn inline_cost_shortest_rejects_non_inline_property() {
                 name: "name".to_string(),
                 id: PropertyId::from_raw(2),
             }],
+            declared_numbers: vec![],
         })
         .expect("properties"),
     );

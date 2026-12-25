@@ -16,5 +16,6 @@
 )]
 
 pub mod column_name;
+pub mod number_type;
 pub mod path_extension;
 pub mod write_walk;

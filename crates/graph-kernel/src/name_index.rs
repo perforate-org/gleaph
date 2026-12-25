@@ -5,6 +5,7 @@
 //! row, so it indexes each list by id and by name when the call arrives and refuses a list that
 //! names one id or one name twice.
 
+use crate::declared_number::DeclaredNumber;
 use crate::entry::{EdgeInlinePropertyProfile, EdgeLabelId, PropertyId, VertexLabelId};
 use crate::plan_exec::{
     ResolvedEdgeLabel, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
@@ -176,6 +177,7 @@ fn name_at<T: Named>(entries: &[T], at: usize) -> &str {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PropertyIndex {
     properties: Sorted<ResolvedProperty>,
+    declared_numbers: Vec<DeclaredNumber>,
 }
 
 impl TryFrom<ResolvedPropertyTable> for PropertyIndex {
@@ -184,6 +186,7 @@ impl TryFrom<ResolvedPropertyTable> for PropertyIndex {
     fn try_from(table: ResolvedPropertyTable) -> Result<Self, NameListError> {
         Ok(Self {
             properties: Sorted::new(table.properties, NameList::Properties)?,
+            declared_numbers: table.declared_numbers,
         })
     }
 }
@@ -201,6 +204,12 @@ impl PropertyIndex {
         self.properties
             .get(id)
             .map(|property| property.name.as_str())
+    }
+
+    /// The number types that the graph type declares written properties with.
+    #[must_use]
+    pub fn declared_numbers(&self) -> &[DeclaredNumber] {
+        &self.declared_numbers
     }
 
     /// Every resolved property as `(id, name)`, in id order.
@@ -294,7 +303,10 @@ mod tests {
     }
 
     fn index(properties: Vec<ResolvedProperty>) -> Result<PropertyIndex, NameListError> {
-        PropertyIndex::try_from(ResolvedPropertyTable { properties })
+        PropertyIndex::try_from(ResolvedPropertyTable {
+            properties,
+            declared_numbers: vec![],
+        })
     }
 
     #[test]

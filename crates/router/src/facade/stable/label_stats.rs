@@ -1570,6 +1570,7 @@ mod tests {
                 name: "title".into(),
                 id: gleaph_graph_kernel::entry::PropertyId::from_raw(11),
             }],
+            declared_numbers: vec![],
         });
         v1.routing_in_progress = false;
         v1.last_error = Some("retry".into());

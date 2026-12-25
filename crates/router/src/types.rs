@@ -3034,6 +3034,7 @@ mod tests {
                         name: "weight".into(),
                         id: PropertyId::from_raw(4),
                     }],
+                    declared_numbers: vec![],
                 },
             )
             .unwrap();

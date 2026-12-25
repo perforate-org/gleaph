@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use gleaph_gql_ic_wire::DecimalScale;
 use gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
 
+use crate::declared_number::{DeclaredNumber, DeclaringLabel, NumberType};
 use crate::entry::{
     ConstraintNameId, EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, GraphId,
     MAX_EDGE_INLINE_PROPERTY_BYTES, PropertyId, VertexLabelId,
@@ -975,6 +976,52 @@ fn encode_resolved_properties(out: &mut Vec<u8>, properties: &ResolvedPropertyTa
     for property in &properties.properties {
         encode_string(out, &property.name);
         out.extend_from_slice(&property.id.raw().to_le_bytes());
+    }
+    out.extend_from_slice(&(properties.declared_numbers.len() as u32).to_le_bytes());
+    for declared in &properties.declared_numbers {
+        encode_declared_number(out, declared);
+    }
+}
+
+fn encode_declared_number(out: &mut Vec<u8>, declared: &DeclaredNumber) {
+    out.extend_from_slice(&declared.property.raw().to_le_bytes());
+    match declared.label {
+        DeclaringLabel::Vertex(label) => {
+            out.push(0);
+            out.extend_from_slice(&label.raw().to_le_bytes());
+        }
+        DeclaringLabel::Edge(label) => {
+            out.push(1);
+            out.extend_from_slice(&label.raw().to_le_bytes());
+        }
+    }
+    let (tag, precision, scale) = match declared.number {
+        NumberType::Int8 => (0u8, None, None),
+        NumberType::Int16 => (1, None, None),
+        NumberType::Int32 => (2, None, None),
+        NumberType::Int64 => (3, None, None),
+        NumberType::Int128 => (4, None, None),
+        NumberType::Int256 => (5, None, None),
+        NumberType::IntPrecision { precision } => (6, Some(precision), None),
+        NumberType::Uint8 => (7, None, None),
+        NumberType::Uint16 => (8, None, None),
+        NumberType::Uint32 => (9, None, None),
+        NumberType::Uint64 => (10, None, None),
+        NumberType::Uint128 => (11, None, None),
+        NumberType::Uint256 => (12, None, None),
+        NumberType::UintPrecision { precision } => (13, Some(precision), None),
+        NumberType::Float16 => (14, None, None),
+        NumberType::Float32 => (15, None, None),
+        NumberType::Float64 => (16, None, None),
+        NumberType::Float128 => (17, None, None),
+        NumberType::Float256 => (18, None, None),
+        NumberType::FloatPrecision { precision, scale } => (19, Some(precision), scale),
+        NumberType::Decimal { precision, scale } => (20, precision, scale),
+    };
+    out.push(tag);
+    for digits in [precision, scale] {
+        out.push(u8::from(digits.is_some()));
+        out.extend_from_slice(&digits.unwrap_or_default().to_le_bytes());
     }
 }
 
@@ -2392,6 +2439,10 @@ impl ResolvedEdgeLabel {
 #[derive(Clone, Debug, Default, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ResolvedPropertyTable {
     pub properties: Vec<ResolvedProperty>,
+    /// What the graph type says of those that a write gives values and that hold numbers: the
+    /// shard keeps their numbers as the declared type (ADR 0174). Empty for a read, and for a
+    /// graph without a type.
+    pub declared_numbers: Vec<DeclaredNumber>,
 }
 
 /// A property some node type of the graph declares `INLINE`: its values of `profile`'s scalar
@@ -3421,6 +3472,7 @@ mod tests {
                     name: "name".into(),
                     id: PropertyId::from_raw(1),
                 }],
+                declared_numbers: vec![],
             }),
             indexed_properties: None,
             unique_claims: Some(vec![UniqueClaimDispatch {

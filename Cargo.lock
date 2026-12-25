@@ -3745,6 +3745,7 @@ dependencies = [
  "gleaph-graph-kernel",
  "gleaph-message-sizing",
  "leaph-gql",
+ "leaph-gql-eval",
  "leaph-gql-planner",
 ]
 

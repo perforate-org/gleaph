@@ -64,6 +64,7 @@
 
 #[cfg(feature = "canbench")]
 mod bench;
+mod declared_numbers;
 mod edge_inline_property_scalar_codec;
 mod edge_inline_property_schema;
 mod element_id_encoding;

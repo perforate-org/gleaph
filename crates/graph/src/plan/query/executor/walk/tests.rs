@@ -69,7 +69,11 @@ fn execution() -> GqlExecutionContext {
         .collect();
     GqlExecutionContext {
         resolved_properties: Some(
-            PropertyIndex::try_from(ResolvedPropertyTable { properties }).expect("table"),
+            PropertyIndex::try_from(ResolvedPropertyTable {
+                properties,
+                declared_numbers: vec![],
+            })
+            .expect("table"),
         ),
         ..GqlExecutionContext::default()
     }
