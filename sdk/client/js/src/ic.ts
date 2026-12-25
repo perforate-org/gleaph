@@ -161,7 +161,9 @@ type WireDecimalScales = [] | [{ column: string; scale: number }[]];
 type RawAnswer = {
   status: WireVariant;
   interpretation: RawInterpretation;
-  rows: [] | [{ row_count: bigint; rows_blob: [] | [Uint8Array]; decimal_scales: WireDecimalScales }];
+  rows:
+    | []
+    | [{ row_count: bigint; rows_blob: [] | [Uint8Array]; decimal_scales: WireDecimalScales }];
   failure: [] | [{ kind: WireVariant; message: string }];
   candidates: {
     parameter: string;
