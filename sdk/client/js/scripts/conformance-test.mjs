@@ -259,6 +259,7 @@ console.log(
 
 import {
   decimalFromWireBytes,
+  decimalText,
   decimalToWireBytes,
   f16BitsToNumber,
   f16NumberToBits,
@@ -270,6 +271,18 @@ import { GqlFloat128, GqlFloat256 } from "../src/float-values.ts";
 import { Temporal } from "@js-temporal/polyfill";
 import { Decimal } from "decimal.js";
 import { GqlDecimal } from "../src/types.ts";
+
+// Decimal: written with the digits after the point that its column declares, never with fewer than
+// it has.
+for (const [text, scale, expected] of [
+  ["2.5", 2, "2.50"],
+  ["3", 2, "3.00"],
+  ["-1e-7", 2, "-0.0000001"],
+  ["2.5", undefined, "2.5"],
+]) {
+  const written = decimalText(new GqlDecimal(text), scale);
+  if (written !== expected) throw new Error(`decimal ${text}: wrote ${written}, not ${expected}`);
+}
 
 // Decimal: the value bytes of leaph-decimal.
 {

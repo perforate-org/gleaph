@@ -12,7 +12,7 @@ use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use gleaph_gql_ic_wire::{GqlWireRows, GqlWireValue};
+use gleaph_gql_ic_wire::{DecimalScale, GqlWireRows, GqlWireValue};
 use gleaph_gql_params::{GqlParams, GqlValue, encode_gql_params, gql_param_value};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, MutationToken, ReadMode};
@@ -1208,15 +1208,19 @@ pub fn render_rows_table(result: &GqlQueryResult) -> Result<String, PreparedErro
         return Ok(String::new());
     };
     let wire = decode_rows_blob(blob)?;
-    render_wire_rows_table(&wire)
+    render_wire_rows_table(&wire, result.decimal_scales.as_deref().unwrap_or_default())
 }
 
-/// Render decoded wire rows as a simple aligned table (`""` when there are no rows).
+/// Render decoded wire rows as a simple aligned table (`""` when there are no rows), the decimals
+/// of a column that `scales` names with that many digits after the point.
 ///
 /// # Errors
 ///
 /// Returns [`PreparedError::Message`] when a value cannot be rendered as JSON.
-pub fn render_wire_rows_table(wire: &GqlWireRows) -> Result<String, PreparedError> {
+pub fn render_wire_rows_table(
+    wire: &GqlWireRows,
+    scales: &[DecimalScale],
+) -> Result<String, PreparedError> {
     if wire.rows.is_empty() {
         return Ok(String::new());
     }
@@ -1230,7 +1234,10 @@ pub fn render_wire_rows_table(wire: &GqlWireRows) -> Result<String, PreparedErro
             if !header.iter().any(|existing| existing == name) {
                 header.push(name.clone());
             }
-            row_cells.push(cell_string(value)?);
+            row_cells.push(match DecimalScale::shown(scales, name, value) {
+                Some(text) => text,
+                None => cell_string(value)?,
+            });
         }
         // Pad rows that omit trailing columns so every cell row matches the header width.
         while row_cells.len() < header.len() {
@@ -1271,20 +1278,27 @@ pub fn render_wire_rows_table(wire: &GqlWireRows) -> Result<String, PreparedErro
     Ok(lines.join("\n"))
 }
 
-/// Render decoded wire rows as ordered JSON objects.
+/// Render decoded wire rows as ordered JSON objects, the decimals of a column that `scales` names
+/// with that many digits after the point.
 ///
 /// # Errors
 ///
 /// Returns [`PreparedError::Message`] when a value cannot be rendered as JSON.
-pub fn wire_rows_json(wire: &GqlWireRows) -> Result<Vec<serde_json::Value>, PreparedError> {
+pub fn wire_rows_json(
+    wire: &GqlWireRows,
+    scales: &[DecimalScale],
+) -> Result<Vec<serde_json::Value>, PreparedError> {
     wire.rows
         .iter()
         .map(|row| {
             let mut object = serde_json::Map::new();
             for (name, value) in &row.columns {
-                let json = gql_wire_value_to_json(value.clone()).map_err(|error| {
-                    PreparedError::Message(format!("render result value: {error}"))
-                })?;
+                let json = match DecimalScale::shown(scales, name, value) {
+                    Some(text) => serde_json::Value::String(text),
+                    None => gql_wire_value_to_json(value.clone()).map_err(|error| {
+                        PreparedError::Message(format!("render result value: {error}"))
+                    })?,
+                };
                 object.insert(name.clone(), json);
             }
             Ok(serde_json::Value::Object(object))
@@ -2316,6 +2330,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         }
     }
 
@@ -2491,6 +2506,35 @@ mod tests {
     }
 
     #[test]
+    fn tables_and_json_rows_write_decimals_with_their_columns_digits() {
+        let value: leaph_gql::types::Decimal = "2.5".parse().expect("decimal");
+        let wire = GqlWireRows {
+            rows: vec![GqlWireRow {
+                columns: vec![(
+                    "price".to_owned(),
+                    GqlWireValue::Decimal(value.to_bytes().as_slice().to_vec()),
+                )],
+            }],
+        };
+        let scales = [DecimalScale {
+            column: "price".to_owned(),
+            scale: 2,
+        }];
+        assert_eq!(
+            render_wire_rows_table(&wire, &scales).expect("table"),
+            "price\n2.50 "
+        );
+        assert_eq!(
+            wire_rows_json(&wire, &scales).expect("json"),
+            [serde_json::json!({"price": "2.50"})]
+        );
+        assert_eq!(
+            wire_rows_json(&wire, &[]).expect("json"),
+            [serde_json::json!({"price": "2.5"})]
+        );
+    }
+
+    #[test]
     fn render_json_prints_the_raw_payload_and_empty_results_render_no_table() {
         let json = render_json(&sample_rows_result()).expect("json");
         assert!(json.contains("\"row_count\": 2"), "{json}");
@@ -2505,6 +2549,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(
             render_rows_table(&count_only).expect("count-only table"),
@@ -2518,6 +2563,7 @@ mod tests {
             truncated: None,
             search_chain_receipt: None,
             next_page: None,
+            decimal_scales: None,
         };
         assert_eq!(
             render_rows_table(&empty_rows).expect("empty table"),

@@ -325,6 +325,7 @@ async fn ask(
             rows: Some(AnswerRows {
                 row_count: rows.row_count,
                 rows_blob: rows.rows_blob,
+                decimal_scales: rows.decimal_scales,
             }),
             interpretation,
             failure: None,
@@ -968,6 +969,7 @@ mod answer_payload_tests {
             rows: Some(AnswerRows {
                 row_count: 0,
                 rows_blob: None,
+                decimal_scales: None,
             }),
             failure: None,
             candidates: Vec::new(),
@@ -987,6 +989,7 @@ mod answer_payload_tests {
                     gleaph_message_sizing::MAX_REPLICATED_REPLY_BYTES
                         + 64 * 1024
                 ]),
+                decimal_scales: None,
             }),
             failure: None,
             candidates: Vec::new(),
@@ -1005,6 +1008,7 @@ mod answer_payload_tests {
                     0;
                     gleaph_message_sizing::MAX_NON_REPLICATED_REPLY_BYTES
                 ]),
+                decimal_scales: None,
             }),
             failure: None,
             candidates: Vec::new(),

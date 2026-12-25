@@ -31,6 +31,10 @@ decimal strings and JavaScript numbers in pure `BigInt` arithmetic, so they work
 workers, and edge runtimes without any wasm or async initialization. `toString()` emits the
 shortest decimal string that round-trips; `toNumber()` rounds to the nearest f64.
 
+A decimal keeps no zeros at its end: `2.50` in a `DECIMAL(10, 2)` column is the value `2.5`. A result
+names the digits that each such column is written with in `decimal_scales`, and `decimalText` puts the
+zeros back: `decimalText(row.price, result.decimal_scales.price)` is `"2.50"`.
+
 ## Embeddings
 
 The core SDK is model-free: importing `@gleaph/sdk` does not download a model, load ONNX, or make

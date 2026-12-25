@@ -26,6 +26,7 @@ import type {
   AskParameter,
   AskParameterValue,
   AskStatus,
+  DecimalScales,
   GqlQueryResult,
   Interpretation,
   InterpretationStatus,
@@ -155,10 +156,12 @@ type RawInterpretation = {
   missing: string[];
 };
 
+type WireDecimalScales = [] | [{ column: string; scale: number }[]];
+
 type RawAnswer = {
   status: WireVariant;
   interpretation: RawInterpretation;
-  rows: [] | [{ row_count: bigint; rows_blob: [] | [Uint8Array] }];
+  rows: [] | [{ row_count: bigint; rows_blob: [] | [Uint8Array]; decimal_scales: WireDecimalScales }];
   failure: [] | [{ kind: WireVariant; message: string }];
   candidates: {
     parameter: string;
@@ -174,6 +177,7 @@ type GqlQueryWireResult = {
   token:
     | []
     | [{ mutation_id: bigint; shards: { shard_id: number; label_stats_seq: [] | [bigint] }[] }];
+  decimal_scales: WireDecimalScales;
 };
 
 type GleaphActor = ActorSubclass<GleaphActorMethods>;
@@ -190,6 +194,10 @@ function decodeRowsBlob(rowsBlob: [] | [Uint8Array]): Record<string, import("./t
 
 function decodeRows(result: GqlQueryWireResult): Record<string, import("./types").ApiValue>[] {
   return decodeRowsBlob(result.rows_blob);
+}
+
+function toDecimalScales([scales]: WireDecimalScales): DecimalScales {
+  return Object.fromEntries((scales ?? []).map(({ column, scale }) => [column, scale]));
 }
 
 function wireVariantName(value: WireVariant): string {
@@ -231,6 +239,7 @@ function toAnswer(raw: RawAnswer): Answer {
       ? {
           row_count: rows.row_count,
           rows: decodeRowsBlob(rows.rows_blob),
+          decimal_scales: toDecimalScales(rows.decimal_scales),
         }
       : null,
     failure: failure
@@ -288,6 +297,7 @@ function toGqlQueryResult(result: GqlQueryWireResult): GqlQueryResult {
     rows: decodeRows(result),
     phase,
     token,
+    decimal_scales: toDecimalScales(result.decimal_scales),
   };
 }
 

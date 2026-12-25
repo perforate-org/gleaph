@@ -152,6 +152,35 @@ impl From<&GqlWirePathElement> for leaph_gql::types::PathElement {
     }
 }
 
+/// How many digits after the point the decimals of one result column are written with at least.
+///
+/// A decimal keeps no zeros at its end, so `2.50` in a `DECIMAL(10, 2)` column is the value `2.5`.
+/// The Router names the scale that the column's type declares beside the rows, and whoever writes
+/// the value as text puts the zeros back with [`Self::shown`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+pub struct DecimalScale {
+    /// The column's name in every row.
+    pub column: String,
+    /// The digits after the point.
+    pub scale: u32,
+}
+
+impl DecimalScale {
+    /// `value` of the column `column` as text, where it is a decimal and `scales` names the
+    /// column; `None` leaves the value to be written as any other.
+    #[must_use]
+    pub fn shown(scales: &[Self], column: &str, value: &GqlWireValue) -> Option<String> {
+        #[cfg(feature = "decimal")]
+        if let GqlWireValue::Decimal(bytes) = value {
+            let named = scales.iter().find(|named| named.column == column)?;
+            return Some(decimal_from_bytes(bytes)?.shown(named.scale).to_string());
+        }
+        #[cfg(not(feature = "decimal"))]
+        let _ = (scales, column, value);
+        None
+    }
+}
+
 /// A scalar or composite value in the Candid GQL result wire format.
 ///
 /// Exotic scalar values use opaque byte representations (big integers and decimals as

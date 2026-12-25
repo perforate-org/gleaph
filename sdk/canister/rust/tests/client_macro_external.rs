@@ -99,6 +99,7 @@ fn gql_query_result_envelope_decodes_without_rows() {
         token: None,
         truncated: None,
         next_page: None,
+        decimal_scales: None,
     };
     assert!(response.decode_rows().unwrap().is_none());
 }

@@ -18,6 +18,7 @@ ic-cdk = { workspace = true, optional = true }
 half.workspace = true
 ic-stable-structures.workspace = true
 gleaph-instruction-budget = { workspace = true, default-features = false }
+gleaph-gql-ic-wire.workspace = true
 gleaph-message-sizing.workspace = true
 leaph-gql-keywords = { workspace = true, features = ["gleaph"] }
 serde.workspace = true

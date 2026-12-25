@@ -50,6 +50,7 @@ fn generated_rows_decode_from_router_envelope() {
         token: None,
         truncated: None,
         next_page: None,
+        decimal_scales: None,
     };
     let response = PreparedResponse {
         row_count: result.row_count,

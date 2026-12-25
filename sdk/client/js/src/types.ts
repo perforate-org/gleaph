@@ -215,12 +215,20 @@ export interface ApiPrepareResponse {
   prepared: ApiPreparedQueryInfo;
 }
 
+/**
+ * How many digits after the point the decimals of each result column are written with, for the
+ * columns whose type declares it: 2 for a `DECIMAL(10, 2)`. A decimal itself keeps no zeros at its
+ * end, so pass a column's entry to `decimalText` to write `2.50` and not `2.5`.
+ */
+export type DecimalScales = Readonly<Record<string, number>>;
+
 /** Decoded result returned by Router GQL query and prepared-query calls. */
 export interface GqlQueryResult<Row = Record<string, ApiValue>> {
   row_count: bigint;
   rows: Row[];
   phase: MutationLifecyclePhase | null;
   token: MutationToken | null;
+  decimal_scales: DecimalScales;
 }
 
 /** Result returned by Router update calls that expose only the affected row count, with the
@@ -294,6 +302,7 @@ export interface AskFailure {
 export interface AnswerRows {
   row_count: bigint;
   rows: Record<string, ApiValue>[];
+  decimal_scales: DecimalScales;
 }
 
 /** One canonical candidate for an ambiguous parameter resolution. */

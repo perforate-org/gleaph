@@ -7,6 +7,8 @@
 
 use candid::{CandidType, Deserialize};
 
+/// The digits after the point that a column of decimals is written with.
+pub use gleaph_gql_ic_wire::DecimalScale;
 /// Decode error for the Router rows blob.
 pub use gleaph_gql_ic_wire::GqlWireDecodeError;
 use gleaph_gql_ic_wire::GqlWirePathElement;
@@ -117,6 +119,10 @@ pub struct GqlQueryResult {
     /// `gql_query_page` (ADR 0158): the cursor for the next page, `None` once the rows run out.
     /// `None` for every other call.
     pub next_page: Option<Vec<u8>>,
+    /// How many digits after the point each column of decimals is written with, where the
+    /// column's type declares it (`DECIMAL(10, 2)` and sums and products of such). `None` when
+    /// no column has one or there are no rows.
+    pub decimal_scales: Option<Vec<DecimalScale>>,
 }
 
 impl GqlQueryResult {
@@ -124,6 +130,13 @@ impl GqlQueryResult {
     #[must_use]
     pub fn rows_blob(&self) -> Option<&[u8]> {
         self.rows_blob.as_deref()
+    }
+
+    /// The digits after the point that each column of decimals is written with, where its type
+    /// declares them.
+    #[must_use]
+    pub fn decimal_scales(&self) -> &[DecimalScale] {
+        self.decimal_scales.as_deref().unwrap_or_default()
     }
 
     /// Decode the materialized rows using the lightweight public IC wire codec.

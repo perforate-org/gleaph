@@ -655,6 +655,7 @@ mod tests {
             token: None,
             truncated: None,
             next_page: None,
+            decimal_scales: None,
         }
     }
 
