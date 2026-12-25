@@ -45,16 +45,17 @@ use crate::plan::time::{
     current_date_value, current_datetime_value, current_local_datetime_value,
     current_local_time_value, current_time_value,
 };
+use leaph_gql_eval::cast::eval_cast_expr;
 #[cfg(feature = "cypher")]
 use leaph_gql_eval::scalar::eval_string_predicate_expr;
 use leaph_gql_eval::scalar::{
     SearchedCaseWhenOutcome, eval_abs_expr, eval_acos_expr, eval_and_expr, eval_asin_expr,
-    eval_atan_expr, eval_binary_expr, eval_cast_expr, eval_ceil_expr, eval_compare_expr,
-    eval_concat_expr, eval_cos_expr, eval_cosh_expr, eval_cot_expr, eval_degrees_expr,
-    eval_exp_expr, eval_floor_expr, eval_in_list_expr, eval_ln_expr, eval_log_expr,
-    eval_log10_expr, eval_mod_expr, eval_not_expr, eval_or_expr, eval_power_expr,
-    eval_radians_expr, eval_sin_expr, eval_sinh_expr, eval_sqrt_expr, eval_tan_expr,
-    eval_tanh_expr, eval_unary_expr, eval_xor_expr, searched_case_when_outcome,
+    eval_atan_expr, eval_binary_expr, eval_ceil_expr, eval_compare_expr, eval_concat_expr,
+    eval_cos_expr, eval_cosh_expr, eval_cot_expr, eval_degrees_expr, eval_exp_expr,
+    eval_floor_expr, eval_in_list_expr, eval_ln_expr, eval_log_expr, eval_log10_expr,
+    eval_mod_expr, eval_not_expr, eval_or_expr, eval_power_expr, eval_radians_expr, eval_sin_expr,
+    eval_sinh_expr, eval_sqrt_expr, eval_tan_expr, eval_tanh_expr, eval_unary_expr, eval_xor_expr,
+    searched_case_when_outcome,
 };
 
 pub(crate) fn eval_sort_expr(

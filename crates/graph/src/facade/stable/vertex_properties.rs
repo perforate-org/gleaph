@@ -480,7 +480,7 @@ mod tests {
             Value::Bytes(vec![0x00, 0xFF]),
             Value::List(vec![Value::Null, Value::Int64(7)]),
             Value::Record(vec![("age".to_string(), Value::Int64(42))]),
-            Value::Decimal(Decimal::from_i64(1234)),
+            Value::Decimal(Decimal::from(1234_i64)),
             ic_extension,
         ];
         for value in values {

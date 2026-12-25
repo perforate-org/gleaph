@@ -1,11 +1,16 @@
+import { Decimal } from "decimal.js";
 import type { MutationRequest } from "./session.ts";
 import type { Principal } from "@icp-sdk/core/principal";
 
 /** TC39 Temporal types used by generated bindings and SDK conversions. */
 export type { Temporal } from "@js-temporal/polyfill";
 
-/** Arbitrary-precision decimal value used by generated bindings (decimal.js). */
-export { default as GqlDecimal } from "decimal.js";
+/**
+ * A decimal of a GQL value (decimal.js), which has up to 38 digits, as many after the point.
+ * Arithmetic rounds to 38 digits, as GQL does, half away from zero.
+ */
+export const GqlDecimal = Decimal.clone({ precision: 38, rounding: Decimal.ROUND_HALF_UP });
+export type GqlDecimal = Decimal;
 
 /** One value in the Router wire format (the `IcWireValue` candid mirror). */
 export type ApiValue =

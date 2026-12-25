@@ -448,9 +448,12 @@ pub fn gql_wire_value_to_json(
         GqlWireValue::Float256(value) => serde_json::json!(value),
         #[cfg(feature = "decimal")]
         GqlWireValue::Decimal(value) => {
-            let bytes = <[u8; 16]>::try_from(value.as_slice())
-                .map_err(|_| GqlWireDecodeError::InvalidNumeric("Decimal"))?;
-            serde_json::Value::String(rust_decimal::Decimal::deserialize(bytes).to_string())
+            let (value, rest) = leaph_gql_value::types::Decimal::from_bytes(&value)
+                .ok_or(GqlWireDecodeError::InvalidNumeric("Decimal"))?;
+            if !rest.is_empty() {
+                return Err(GqlWireDecodeError::InvalidNumeric("Decimal"));
+            }
+            serde_json::Value::String(value.to_string())
         }
         #[cfg(not(feature = "decimal"))]
         GqlWireValue::Decimal(_) => {

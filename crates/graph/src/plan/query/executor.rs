@@ -8,6 +8,7 @@ mod for_loop;
 mod join;
 mod ops;
 mod path;
+mod row_key;
 mod scan;
 mod search_chain;
 mod set_operation;
@@ -810,14 +811,10 @@ pub(crate) fn limit_value(value: &Value) -> Result<usize, PlanQueryError> {
     }
 }
 
+/// Keep the first of the rows that are alike.
 pub(crate) fn dedup_rows(rows: &mut Vec<PlanRow>) {
-    let mut unique = Vec::with_capacity(rows.len());
-    for row in rows.drain(..) {
-        if !unique.contains(&row) {
-            unique.push(row);
-        }
-    }
-    *rows = unique;
+    let mut seen = std::collections::HashSet::with_capacity(rows.len());
+    rows.retain(|row| seen.insert(row_key::RowKey::from(row)));
 }
 
 pub(crate) fn plan_op_name(op: &PlanOp) -> &'static str {

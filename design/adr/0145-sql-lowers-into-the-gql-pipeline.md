@@ -15,3 +15,4 @@ leaph-sql parses SQL with a parser of its own because of the canister's 12 MiB c
 - SQL folds unquoted identifiers to lower case, so CamelCase labels and properties are written quoted (`SELECT name FROM "Person"`).
 - A SQL feature reaches Gleaph when leaph-sql lowers it; Gleaph moves its leaph pin to pick it up.
 - An error is reported against the SQL text when lowering fails, and against the lowered GQL after that.
+- leaph-sql and leaph-gql-planner are built at `opt-level = "s"`. As SQL grew (upserts, arrays, intervals, JSON, 38-digit decimals), the Router with its PocketIC endpoints reached 12.71 MB, past the limit; with both at `s` it is 12.07 MB. On a native build, lowering a SQL point read takes 4.1 µs instead of 3.0 µs, and decoding the plan of a two-hop aggregate 5.7 µs instead of 4.4 µs. The whole Router at `s` would be 11.43 MB, but its benchmarks take 21% more instructions at the median and up to twice as many.

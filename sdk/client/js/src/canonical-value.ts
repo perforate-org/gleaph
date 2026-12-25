@@ -41,6 +41,34 @@ function appendI64(out: number[], value: bigint): void {
   appendBytes(out, bytes);
 }
 
+const NANOS_PER_SECOND = 1_000_000_000n;
+
+/**
+ * Append a datetime: nanoseconds since 1970 in 8 bytes after the tag `near`, or, where they do not
+ * reach, seconds and the nanoseconds past them in 12 after the tag `far`.
+ */
+function appendMoment(
+  out: number[],
+  moment: { seconds: bigint | number; nanos: number },
+  name: string,
+  tag: { near: number; far: number },
+): void {
+  const seconds = toSafeBigInt(moment.seconds, `${name}.seconds`);
+  const { nanos } = moment;
+  if (!Number.isInteger(nanos) || nanos < 0 || BigInt(nanos) >= NANOS_PER_SECOND) {
+    throw new Error(`${name}.nanos must be less than a second`);
+  }
+  const whole = seconds * NANOS_PER_SECOND + BigInt(nanos);
+  if (BigInt.asIntN(64, whole) === whole) {
+    appendU8(out, tag.near);
+    appendI64(out, whole);
+  } else {
+    appendU8(out, tag.far);
+    appendI64(out, seconds);
+    appendU32(out, nanos);
+  }
+}
+
 function appendF64(out: number[], value: number): void {
   if (!Number.isFinite(value)) throw new Error("Float64 must be finite");
   const bytes = new Uint8Array(8);
@@ -160,7 +188,9 @@ function appendValue(out: number[], value: ApiValue): void {
     appendU8(out, 32);
     appendBytes(out, value.Float256);
   } else if ("Decimal" in value) {
-    if (value.Decimal.byteLength !== 16) throw new Error("Decimal must contain 16 canonical bytes");
+    if (value.Decimal.byteLength < 2 || value.Decimal.byteLength > 18) {
+      throw new Error("Decimal must contain 2 to 18 canonical bytes");
+    }
     appendU8(out, 17);
     appendBytes(out, value.Decimal);
   } else if ("Text" in value) {
@@ -179,17 +209,11 @@ function appendValue(out: number[], value: ApiValue): void {
     appendU8(out, 22);
     appendU64(out, toSafeBigInt(value.LocalTime, "LocalTime"));
   } else if ("DateTime" in value) {
-    appendU8(out, 23);
-    appendI64(out, toSafeBigInt(value.DateTime.seconds, "DateTime.seconds"));
-    appendU32(out, value.DateTime.nanos);
+    appendMoment(out, value.DateTime, "DateTime", { near: 35, far: 23 });
   } else if ("LocalDateTime" in value) {
-    appendU8(out, 24);
-    appendI64(out, toSafeBigInt(value.LocalDateTime.seconds, "LocalDateTime.seconds"));
-    appendU32(out, value.LocalDateTime.nanos);
+    appendMoment(out, value.LocalDateTime, "LocalDateTime", { near: 36, far: 24 });
   } else if ("ZonedDateTime" in value) {
-    appendU8(out, 25);
-    appendI64(out, toSafeBigInt(value.ZonedDateTime.seconds, "ZonedDateTime.seconds"));
-    appendU32(out, value.ZonedDateTime.nanos);
+    appendMoment(out, value.ZonedDateTime, "ZonedDateTime", { near: 37, far: 25 });
     appendI32(out, value.ZonedDateTime.offset_seconds);
   } else if ("ZonedTime" in value) {
     appendU8(out, 26);

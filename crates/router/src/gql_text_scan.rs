@@ -28,6 +28,7 @@ use gleaph_graph_kernel::plan_exec::{
 };
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use gleaph_graph_kernel::text_wire::text_score_value;
+use leaph_gql::GroupKey;
 use leaph_gql::ast::{CmpOp, Expr, ExprKind};
 use leaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextMatch, TextQuery,
@@ -807,17 +808,29 @@ fn barrier_row_window(mode: &CandidateBarrierMode, distinct: bool, skip: u32) ->
 }
 
 /// First-occurrence dedup over fully projected wire rows, mirroring Graph
-/// `dedup_rows`: whole-row equality, rank order preserved. O(n²) over at most
-/// the 1024-row prefix cap, so no hash index. Pure: unit-tested without I/O.
-fn dedup_wire_rows(rows: &mut Vec<gleaph_gql_ic::GqlWireRow>) {
+/// `dedup_rows`: whole rows are alike by the rule of `=`, rank order preserved.
+/// Pure: unit-tested without I/O.
+fn dedup_wire_rows(
+    rows: Vec<gleaph_gql_ic::GqlWireRow>,
+) -> Result<Vec<gleaph_gql_ic::GqlWireRow>, gleaph_gql_ic::GqlWireDecodeError> {
+    let mut seen = HashSet::new();
     let mut unique = Vec::with_capacity(rows.len());
-    for row in rows.drain(..) {
-        if !unique.contains(&row) {
+    for row in rows {
+        let key = row
+            .columns
+            .iter()
+            .map(|(name, value)| {
+                let value = value.try_into_gql_value_ref()?;
+                Ok((name.clone(), GroupKey::from(value)))
+            })
+            .collect::<Result<Vec<_>, gleaph_gql_ic::GqlWireDecodeError>>()?;
+        if seen.insert(key) {
             unique.push(row);
         }
     }
-    *rows = unique;
+    Ok(unique)
 }
+
 /// Join TEXT scores onto prefix rows and rank under the barrier `rank`
 /// contract: scored rows order `(score, key asc)` in the ranked direction
 /// (stable within identical triples, preserving prefix order); rows with a
@@ -1376,8 +1389,8 @@ async fn execute_candidate_text_scan(
         // DISTINCT is a set op on the RETURN rows: dedup the fully ordered
         // projection (first occurrence wins), then skip/take. The rank window
         // was bypassed above, so this take is exact, never a pre-dedup cut.
-        dedup_wire_rows(&mut out_rows);
-        out_rows = out_rows
+        out_rows = dedup_wire_rows(out_rows)
+            .map_err(|e| RouterError::Internal(format!("candidate row decode failed: {e}")))?
             .into_iter()
             .skip(barrier.skip as usize)
             .take(take)
@@ -3670,7 +3683,7 @@ mod candidate_barrier_tests {
             row("a", 1.0),
             row("b", 2.0),
         ];
-        dedup_wire_rows(&mut rows);
+        rows = dedup_wire_rows(rows).expect("rows");
         assert_eq!(rows, vec![row("a", 3.0), row("b", 2.0), row("a", 1.0)]);
         // NULL titles dedup together, matching the Graph whole-row contract.
         let mut nulls = vec![
@@ -3681,7 +3694,7 @@ mod candidate_barrier_tests {
                 columns: vec![("title".to_string(), GqlWireValue::Null)],
             },
         ];
-        dedup_wire_rows(&mut nulls);
+        nulls = dedup_wire_rows(nulls).expect("rows");
         assert_eq!(nulls.len(), 1);
         // Null-mixed whole rows: identical miss rows collapse to one, while a
         // scored row never merges with a miss row (the score column differs).
@@ -3694,7 +3707,7 @@ mod candidate_barrier_tests {
             ],
         };
         let mut mixed = vec![row("a", 3.0), miss(), row("a", 3.0), miss()];
-        dedup_wire_rows(&mut mixed);
+        mixed = dedup_wire_rows(mixed).expect("rows");
         assert_eq!(mixed, vec![row("a", 3.0), miss()]);
     }
 

@@ -74,6 +74,13 @@ fn value_from_fixture(value: &JsonValue) -> Value {
                 .expect("Uint64"),
         ),
         "Float64" => Value::Float64(payload.as_f64().expect("Float64 payload")),
+        "Decimal" => Value::Decimal(
+            payload
+                .as_str()
+                .expect("Decimal string")
+                .parse()
+                .expect("Decimal"),
+        ),
         "Text" => Value::Text(payload.as_str().expect("Text payload").to_owned()),
         "Bytes" => Value::Bytes(hex_bytes(payload.as_str().expect("Bytes hex"))),
         "List" => Value::List(

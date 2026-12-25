@@ -39,7 +39,7 @@ pub(crate) fn program(sql: &str, caller: Principal) -> Result<(GqlProgram, Keys)
         None => &open,
     };
     let program = match leaph_sql::lower(sql, schema).map_err(invalid)? {
-        Lowered::Gql(statement) => leaph_sql::program(statement),
+        Lowered::Gql { statement, .. } => leaph_sql::program(statement),
         Lowered::Schema(change) => return schema_program(&change, default),
         _ => {
             return Err(RouterError::InvalidArgument(

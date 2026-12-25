@@ -21,15 +21,26 @@
     {
       "name": "date_time",
       "value": { "DateTime": { "seconds": "1700000000", "nanos": 123 } },
-      "canonical_bytes_hex": "1700f15365000000007b000000"
+      "canonical_bytes_hex": "237b002a36fe9c9717"
     },
     { "name": "int64_min", "value": { "Int64": "-9223372036854775808" }, "canonical_bytes_hex": "050000000000000080" },
     { "name": "int64_max", "value": { "Int64": "9223372036854775807" }, "canonical_bytes_hex": "05ffffffffffffff7f" },
     { "name": "uint64_max", "value": { "Uint64": "18446744073709551615" }, "canonical_bytes_hex": "0bffffffffffffffff" },
     {
       "name": "datetime_nanos_max",
-      "value": { "DateTime": { "seconds": "0", "nanos": 4294967295 } },
-      "canonical_bytes_hex": "170000000000000000ffffffff"
+      "value": { "DateTime": { "seconds": "0", "nanos": 999999999 } },
+      "canonical_bytes_hex": "23ffc99a3b00000000"
+    },
+    {
+      "name": "datetime_beyond_8_bytes",
+      "value": { "DateTime": { "seconds": "9223372037", "nanos": 1 } },
+      "canonical_bytes_hex": "17057dc1250200000001000000"
+    },
+    { "name": "decimal_drops_zeros", "value": { "Decimal": "12.50" }, "canonical_bytes_hex": "11017d" },
+    {
+      "name": "decimal_38_digits",
+      "value": { "Decimal": "-0.99999999999999999999999999999999999999" },
+      "canonical_bytes_hex": "11ff26ffffffff3f228a097ac4865aa84c3b4b"
     },
     { "name": "principal_management_canister", "value": { "Principal": "aaaaa-aa" }, "canonical_bytes_hex": "2200" }
   ],

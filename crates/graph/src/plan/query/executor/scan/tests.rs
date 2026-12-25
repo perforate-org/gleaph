@@ -279,7 +279,7 @@ fn executes_equality_index_scan_with_sortable_key() {
 fn equality_index_scan_unifies_decimal_and_integer_key_with_final_filter() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let price = leaph_gql::types::Decimal::parse("5.00").expect("decimal");
+    let price = "5.00".parse().expect("decimal");
     let vid = store
         .insert_vertex_named(["IndexScanDecimalEq"], [("price", Value::Decimal(price))])
         .expect("insert vertex");
@@ -336,7 +336,7 @@ fn equality_index_scan_unifies_decimal_and_integer_key_with_final_filter() {
 fn equality_index_scan_unifies_float_and_decimal_key_with_final_filter() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let bound = leaph_gql::types::Decimal::parse("1.5").expect("decimal");
+    let bound = "1.5".parse().expect("decimal");
     let vid = store
         .insert_vertex_named(["IndexScanFloatEq"], [("score", Value::Float64(1.5))])
         .expect("insert vertex");
@@ -393,9 +393,12 @@ fn equality_index_scan_unifies_float_and_decimal_key_with_final_filter() {
 fn equality_index_scan_final_filter_drops_inexact_float_decimal_candidate() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let bound = leaph_gql::types::Decimal::parse("0.1").expect("decimal");
+    let bound = "0.3".parse().expect("decimal");
     let vid = store
-        .insert_vertex_named(["IndexScanFloatInexact"], [("score", Value::Float64(0.1))])
+        .insert_vertex_named(
+            ["IndexScanFloatInexact"],
+            [("score", Value::Float64(0.1 + 0.2))],
+        )
         .expect("insert vertex");
     let index = MockPropertyIndex::default();
     index.equal_hits.borrow_mut().push(PostingHit {
@@ -558,10 +561,10 @@ fn equality_index_scan_matches_record_valued_posting_independent_of_field_order(
 fn equality_index_scan_final_filter_drops_inexact_nested_numeric_candidate() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let stored = Value::Record(vec![("score".into(), Value::Float64(0.1))]);
+    let stored = Value::Record(vec![("score".into(), Value::Float64(0.1 + 0.2))]);
     let bound = Value::Record(vec![(
         "score".into(),
-        Value::Decimal(leaph_gql::types::Decimal::parse("0.1").expect("decimal")),
+        Value::Decimal("0.3".parse().expect("decimal")),
     )]);
     let vid = store
         .insert_vertex_named(["IndexScanRecordInexact"], [("profile", stored)])
@@ -2453,13 +2456,13 @@ fn range_index_scan_returns_no_rows_for_empty_clamped_interval() {
     let store = GraphStore::new();
     configure_test_index(&store);
     store
-        .insert_vertex_named(["IndexScanEmptyRange"], [("at", Value::DateTime(0, 0))])
+        .insert_vertex_named(["IndexScanEmptyRange"], [("at", Value::Time(0))])
         .expect("insert vertex");
     let index = MockPropertyIndex::default();
     let plan = plan(vec![PlanOp::IndexScan {
         variable: "n".into(),
         property: "at".into(),
-        value: ScanValue::Literal(Value::DateTime(i64::MAX, u32::MAX)),
+        value: ScanValue::Literal(Value::Time(u64::MAX)),
         cmp: CmpOp::Gt,
         property_projection: None,
         ordered_by_sort: None,

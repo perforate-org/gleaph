@@ -37,7 +37,7 @@ use leaph_gql::ast::{Expr, ExprKind, SetOp};
 use leaph_gql::parser;
 use leaph_gql::program_modification::classify_program;
 use leaph_gql::type_check::NoSchema;
-use leaph_gql_planner::plan::NodeLabelRef;
+use leaph_gql_planner::plan::{MergeBy, NodeLabelRef};
 use leaph_gql_planner::wire::encode_block_plans;
 use leaph_gql_planner::{PhysicalPlan, PlanOp};
 
@@ -4876,6 +4876,22 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     let merges = plans.iter().any(|plan| {
         crate::plan_subplans::any_op(plan.ops(), &|op| matches!(op, PlanOp::Merge { .. }))
     });
+    // `INSERT … ON CONFLICT` is a merge by keys, which no shard runs yet.
+    if plans.iter().any(|plan| {
+        crate::plan_subplans::any_op(plan.ops(), &|op| {
+            matches!(
+                op,
+                PlanOp::Merge {
+                    by: MergeBy::Keys { .. },
+                    ..
+                }
+            )
+        })
+    }) {
+        return Err(RouterError::NotImplemented(
+            "INSERT … ON CONFLICT".to_string(),
+        ));
+    }
     let merges_across = merges
         && shards.len() > 1
         && matches!(plans, [plan] if gleaph_gql_integration::write_walk::merges_across(plan.ops()));
@@ -4904,11 +4920,10 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             && let Some(counts) = execute_grouped_aggregate_fast_path(index, &fast_path)
                 .await
                 .map_err(RouterError::InvalidArgument)?
+            && let Some(result) = gql_query_result_from_posting_counts(&fast_path, counts)
+                .map_err(RouterError::InvalidArgument)?
         {
-            return Ok(PrepareOutcome::Early(
-                gql_query_result_from_posting_counts(&fast_path, counts)
-                    .map_err(RouterError::InvalidArgument)?,
-            ));
+            return Ok(PrepareOutcome::Early(result));
         }
     }
     _instr_logger.mark("classify");
@@ -12740,13 +12755,10 @@ mod tests {
 
     #[test]
     fn range_seed_probe_empty_clamped_interval_issues_no_lookup() {
-        // Nothing is strictly greater than the maximum DateTime: the clamped interval is
+        // Nothing is strictly greater than the maximum Time: the clamped interval is
         // empty, so no index call is made at all.
         let index = RangeRecordingIndex::default();
-        let anchor = range_probe_anchor(
-            Value::DateTime(i64::MAX, u32::MAX),
-            crate::seed::SeedRangeBound::Gt,
-        );
+        let anchor = range_probe_anchor(Value::Time(u64::MAX), crate::seed::SeedRangeBound::Gt);
         #[cfg_attr(
             not(feature = "batch-instr-log"),
             expect(
@@ -12891,7 +12903,7 @@ mod tests {
             property: "seen_at".into(),
             property_id: 4,
             physical_index_id: PhysicalIndexId::new(1).unwrap(),
-            bound_bytes: leaph_gql::value_to_index_key_bytes(&Value::DateTime(i64::MAX, u32::MAX))
+            bound_bytes: leaph_gql::value_to_index_key_bytes(&Value::Time(u64::MAX))
                 .unwrap()
                 .unwrap(),
             bound: crate::seed::SeedRangeBound::Gt,

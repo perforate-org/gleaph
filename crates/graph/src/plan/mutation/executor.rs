@@ -27,7 +27,8 @@ use leaph_gql::Value;
 use leaph_gql::ast::{Expr, ExprKind, PropertyMapWrite};
 use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::plan::{
-    PhysicalPlan, PlanOp, ProjectColumn, PropertyAssignment, RemovePlanItem, SetPlanItem, Str,
+    MergeBy, PhysicalPlan, PlanOp, ProjectColumn, PropertyAssignment, RemovePlanItem, SetPlanItem,
+    Str,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -471,6 +472,7 @@ pub(crate) async fn apply_mutation_ops_async(
                 }
             }
             PlanOp::Merge {
+                by: MergeBy::Pattern,
                 matcher,
                 on_match,
                 on_create,
@@ -491,6 +493,10 @@ pub(crate) async fn apply_mutation_ops_async(
                 ))
                 .await;
             }
+            PlanOp::Merge {
+                by: MergeBy::Keys { .. },
+                ..
+            } => return Err(PlanMutationError::UnsupportedOp("INSERT … ON CONFLICT")),
             other if !is_mutation_op(other) => {}
             other => return Err(PlanMutationError::UnsupportedOp(plan_op_name(other))),
         }
@@ -2453,7 +2459,6 @@ mod tests {
     use crate::test_labels::install_test_edge_inline_property_profile;
     use gleaph_graph_kernel::entry::{EdgeSlotIndex, PropertyId, TaggedEdgeLabelId};
     use leaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind, TruthValue, UnaryOp};
-    use leaph_gql::types::Decimal;
     use leaph_gql::{ExtensionValue, Value};
     use leaph_gql_planner::plan::PropertyAssignment;
     use std::{any::Any, fmt};
@@ -3642,7 +3647,7 @@ mod tests {
                     name: "price".into(),
                     value: Expr::new(ExprKind::BinaryOp {
                         left: Box::new(Expr::new(ExprKind::Literal(Value::Decimal(
-                            Decimal::parse("10.50").expect("decimal"),
+                            "10.50".parse().expect("decimal"),
                         )))),
                         op: BinaryOp::Add,
                         right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(2)))),
@@ -3652,7 +3657,7 @@ mod tests {
                     name: "ratio".into(),
                     value: Expr::new(ExprKind::BinaryOp {
                         left: Box::new(Expr::new(ExprKind::Literal(Value::Decimal(
-                            Decimal::parse("1.00").expect("decimal"),
+                            "1.00".parse().expect("decimal"),
                         )))),
                         op: BinaryOp::Div,
                         right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(4)))),
@@ -3663,7 +3668,7 @@ mod tests {
                     value: Expr::new(ExprKind::UnaryOp {
                         op: UnaryOp::Neg,
                         expr: Box::new(Expr::new(ExprKind::Literal(Value::Decimal(
-                            Decimal::parse("3.25").expect("decimal"),
+                            "3.25".parse().expect("decimal"),
                         )))),
                     }),
                 },
@@ -3680,15 +3685,15 @@ mod tests {
 
         assert_eq!(
             store.vertex_property(vertex, price),
-            Some(Value::Decimal(Decimal::parse("12.5").expect("decimal")))
+            Some(Value::Decimal("12.5".parse().expect("decimal")))
         );
         assert_eq!(
             store.vertex_property(vertex, ratio),
-            Some(Value::Decimal(Decimal::parse("0.25").expect("decimal")))
+            Some(Value::Decimal("0.25".parse().expect("decimal")))
         );
         assert_eq!(
             store.vertex_property(vertex, negative),
-            Some(Value::Decimal(Decimal::parse("-3.25").expect("decimal")))
+            Some(Value::Decimal("-3.25".parse().expect("decimal")))
         );
     }
 

@@ -24,6 +24,7 @@ function normalize(value) {
     }
     if (key === "Bytes")
       return [key, Uint8Array.from(nested.match(/../g)?.map((part) => parseInt(part, 16)) ?? [])];
+    if (key === "Decimal") return [key, decimalToWireBytes(new GqlDecimal(nested))];
     return [key, normalize(nested)];
   });
   return Object.fromEntries(entries);
@@ -267,23 +268,51 @@ import {
 } from "../src/values.ts";
 import { GqlFloat128, GqlFloat256 } from "../src/float-values.ts";
 import { Temporal } from "@js-temporal/polyfill";
-import GqlDecimal from "decimal.js";
+import { Decimal } from "decimal.js";
+import { GqlDecimal } from "../src/types.ts";
 
-// Decimal: rust_decimal packed wire (flags first, scale << 16, sign bit 31).
+// Decimal: the value bytes of leaph-decimal.
 {
   const cases = [
-    ["123.45", "00000200393000000000000000000000"],
-    ["0", "00000000000000000000000000000000"],
-    ["-0.001", "00000380010000000000000000000000"],
-    ["7922816251426433759354395.0335", "00000400ffffffffffffffffffffffff"],
+    ["123.45", "0a3930"],
+    ["2.50", "0119"],
+    ["0", "0000"],
+    ["-0", "0000"],
+    ["-0.001", "8301"],
+    ["100", "0064"],
+    ["1e37", null],
+    ["0.0000001", "070701"],
+    ["1e-38", "072601"],
+    ["-0.99999999999999999999999999999999999999", "ff26ffffffff3f228a097ac4865aa84c3b4b"],
   ];
   for (const [text, hex] of cases) {
     const wire = decimalToWireBytes(new GqlDecimal(text));
     const actual = bytesToHex(wire);
-    if (actual !== hex) throw new Error(`decimal ${text}: expected ${hex}, got ${actual}`);
+    if (hex !== null && actual !== hex)
+      throw new Error(`decimal ${text}: expected ${hex}, got ${actual}`);
     const back = decimalFromWireBytes(wire);
     if (!back.eq(new GqlDecimal(text))) throw new Error(`decimal ${text} did not round-trip`);
   }
+  for (const text of [
+    "1e38",
+    "1e-39",
+    "1.11111111111111111111111111111111111111",
+    "NaN",
+    "Infinity",
+  ]) {
+    let rejected = false;
+    try {
+      decimalToWireBytes(new GqlDecimal(text));
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw new Error(`decimal ${text} was accepted`);
+  }
+  // One made with decimal.js itself is as good.
+  if (!("Decimal" in toApiValue(new Decimal("1.5"))))
+    throw new Error("decimal.js inference failed");
+  const third = new GqlDecimal(1).div(3);
+  if (third.toString() !== `0.${"3".repeat(38)}`) throw new Error(`1 / 3 gave ${third}`);
 }
 
 // Integers: Int256/Uint256 as 32 little-endian bytes.

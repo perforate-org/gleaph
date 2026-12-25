@@ -41,7 +41,7 @@ pub(crate) fn complete_parameter_metadata(
     let declarations = collect_typed_parameters(program)?;
     let inferred = leaph_gql::type_check::infer_parameter_types_with_schema(program, schema);
     let structural = collect_structural_parameters(program)?;
-    let mut parameters = declarations;
+    let mut parameters = declarations.clone();
     for (name, ty) in inferred {
         let Some(inferred) = semantic_type_from_type(&ty) else {
             return Err(format!(
@@ -51,17 +51,20 @@ pub(crate) fn complete_parameter_metadata(
         parameters.entry(name).or_insert(inferred);
     }
     for (name, (semantic_type, not_null)) in structural {
-        match parameters.get(&name) {
+        match parameters.get_mut(&name) {
             Some((existing, _)) if *existing != semantic_type => {
                 return Err(format!(
                     "GQL parameter {name:?} has conflicting types: structural usage requires \
                      {semantic_type:?}, program declares {existing:?}"
                 ));
             }
+            // Its place says more of whether it may be null than inference does, but not more
+            // than the program itself.
+            Some((_, known)) if !declarations.contains_key(&name) => *known |= not_null,
+            Some(_) => {}
             None => {
                 parameters.insert(name, (semantic_type, not_null));
             }
-            _ => {}
         }
     }
     for (name, (semantic_type, not_null)) in parameters {

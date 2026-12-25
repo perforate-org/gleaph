@@ -183,6 +183,7 @@ fn written_ops<'p>(tail: &'p [PlanOp], row: &PlanRow) -> (Vec<&'p PlanOp>, Optio
                 matcher,
                 on_match,
                 on_create,
+                ..
             } => {
                 let new_end = gleaph_gql_integration::write_walk::merged_new_end(op)
                     .and_then(|matcher| matcher.first())

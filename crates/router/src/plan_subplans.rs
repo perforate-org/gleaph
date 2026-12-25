@@ -37,6 +37,7 @@ pub(crate) fn for_each_child<'a>(op: &'a PlanOp, mut f: impl FnMut(&'a [PlanOp])
             matcher,
             on_match,
             on_create,
+            ..
         } => {
             f(matcher);
             f(on_match);
@@ -65,6 +66,7 @@ pub(crate) fn for_each_child_mut(op: &mut PlanOp, mut f: impl FnMut(&mut Vec<Pla
             matcher,
             on_match,
             on_create,
+            ..
         } => {
             f(matcher);
             f(on_match);
@@ -79,6 +81,7 @@ pub(crate) fn for_each_child_mut(op: &mut PlanOp, mut f: impl FnMut(&mut Vec<Pla
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leaph_gql_planner::plan::MergeBy;
 
     fn child_of(op: &PlanOp) -> Vec<usize> {
         let mut lengths = Vec::new();
@@ -122,6 +125,7 @@ mod tests {
         );
         assert_eq!(
             child_of(&PlanOp::Merge {
+                by: MergeBy::Pattern,
                 matcher: vec![leaf.clone()],
                 on_match: Vec::new(),
                 on_create: vec![leaf.clone(), leaf],
@@ -133,6 +137,7 @@ mod tests {
     #[test]
     fn any_op_looks_into_nested_plans() {
         let merge = PlanOp::Merge {
+            by: MergeBy::Pattern,
             matcher: Vec::new(),
             on_match: Vec::new(),
             on_create: Vec::new(),

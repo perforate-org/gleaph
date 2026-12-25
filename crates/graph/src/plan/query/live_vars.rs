@@ -110,6 +110,7 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
             matcher,
             on_match,
             on_create,
+            ..
         } => {
             for ops in [matcher, on_match, on_create] {
                 out.extend(variables_read_by_ops(ops));
