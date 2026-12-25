@@ -23,14 +23,14 @@ use gleaph_pocket_ic_tests::{
     DEST_SHARD, SOURCE_SHARD, create_directed_edge_property_index, create_edge_property_index,
     create_undirected_edge_property_index, create_vertex_property_index,
     drop_vertex_property_index, e2e_insert_directed_edge_with_property,
-    e2e_insert_undirected_edge_with_property, e2e_insert_vertex,
-    e2e_insert_vertex_with_label_and_property, e2e_insert_vertex_with_property,
-    e2e_insert_vertex_with_two_properties, ensure_edge_label, ensure_property, ensure_vertex_label,
-    gql_mutate_as_admin, gql_mutate_as_admin_expect_err, gql_mutate_result_as_admin,
-    gql_query_as_admin, gql_query_as_admin_expect_err, gql_query_as_admin_with_read_mode,
-    graph_index_pending_min_mutation_id, install_federation, install_single_shard_federation,
-    mutation_status_as_admin, run_router_recovery_timer, start_graph_shard, stop_graph_shard,
-    test_inject_projection_pending_saga,
+    e2e_insert_undirected_edge_with_property, e2e_insert_vertex, e2e_insert_vertex_with_label,
+    e2e_insert_vertex_with_label_and_property, e2e_insert_vertex_with_label_and_text_property,
+    e2e_insert_vertex_with_property, e2e_insert_vertex_with_two_properties, ensure_edge_label,
+    ensure_property, ensure_vertex_label, gql_mutate_as_admin, gql_mutate_as_admin_expect_err,
+    gql_mutate_result_as_admin, gql_query_as_admin, gql_query_as_admin_expect_err,
+    gql_query_as_admin_with_read_mode, graph_index_pending_min_mutation_id, install_federation,
+    install_single_shard_federation, mutation_status_as_admin, run_router_recovery_timer,
+    start_graph_shard, stop_graph_shard, test_inject_projection_pending_saga,
 };
 use leaph_gql::Value;
 
@@ -1352,6 +1352,95 @@ fn assert_edge_result_spans_both_shards(
         shard_ids.contains(&SOURCE_SHARD) && shard_ids.contains(&DEST_SHARD),
         "{context}: expected bound endpoints from both shards, got {shard_ids:?}"
     );
+}
+
+/// An aggregate over all rows gives its one row even when an index says that nothing matches.
+#[test]
+fn an_aggregate_of_no_matches_is_one_row() {
+    for env in [install_single_shard_federation(), install_federation()] {
+        let person = ensure_vertex_label(&env, INDEX_VERTEX_LABEL);
+        let age = ensure_property(&env, "age");
+        create_vertex_property_index(
+            &env,
+            INDEX_AGE_NAME,
+            INDEX_VERTEX_LABEL,
+            "age",
+            "aggregate_of_none_create_age",
+        );
+        e2e_insert_vertex_with_label_and_property(
+            &env,
+            env.graph_source,
+            person.raw(),
+            age.raw(),
+            1,
+        );
+        let result = gql_query_as_admin(
+            &env,
+            "MATCH (n:Person {age: 2}) RETURN COUNT(*) AS n, SUM(n.age) AS total",
+        );
+        let row = decode_single_value_row(&result);
+        assert_eq!(row.get("n"), Some(&Value::Int64(0)));
+        assert_eq!(row.get("total"), Some(&Value::Null));
+
+        let grouped = gql_query_as_admin(
+            &env,
+            "MATCH (n:Person {age: 2}) RETURN n.age AS age, COUNT(*) AS n GROUP BY n.age",
+        );
+        assert_eq!(grouped.row_count, 0);
+    }
+}
+
+/// A grouped count that the index could answer keeps the group of the vertices without the
+/// property, of which the index has no posting, and every condition of the query.
+#[test]
+fn an_indexed_group_count_answers_as_a_scan_does() {
+    let env = install_single_shard_federation();
+    let person = ensure_vertex_label(&env, INDEX_VERTEX_LABEL);
+    let city = ensure_property(&env, "city");
+    ensure_property(&env, "age");
+    create_vertex_property_index(
+        &env,
+        "pocket_ic_vertex_city",
+        INDEX_VERTEX_LABEL,
+        "city",
+        "group_of_no_value_create_city",
+    );
+    for _ in 0..2 {
+        e2e_insert_vertex_with_label_and_text_property(
+            &env,
+            env.graph_source,
+            person.raw(),
+            city.raw(),
+            "Kyoto".to_string(),
+        );
+    }
+    e2e_insert_vertex_with_label(&env, env.graph_source, person.raw());
+
+    let groups = |clause: &str, having: &str| {
+        let result = gql_query_as_admin(
+            &env,
+            &format!(
+                "MATCH (n:Person) {clause} \
+                 RETURN n.city AS city, COUNT(*) AS n GROUP BY n.city {having}"
+            ),
+        );
+        if result.row_count == 0 {
+            return Vec::new();
+        }
+        let mut groups: Vec<_> = value_rows_from_result(&result)
+            .iter()
+            .map(|row| format!("{:?} {:?}", row["city"], row["n"]))
+            .collect();
+        groups.sort();
+        groups
+    };
+    let (none, kyoto) = ("Null Int64(1)", "Text(\"Kyoto\") Int64(2)");
+    assert_eq!(groups("", ""), [none, kyoto]);
+    assert_eq!(groups("", "HAVING COUNT(*) > 1"), [kyoto]);
+    assert_eq!(groups("", "HAVING COUNT(*) < 2"), [none]);
+    assert_eq!(groups("WHERE n.city = 'Kyoto'", ""), [kyoto]);
+    assert_eq!(groups("WHERE n.city = 'Osaka'", ""), [""; 0]);
+    assert_eq!(groups("WHERE n.age > 5", ""), [""; 0]);
 }
 
 /// A decimal of 34 digits keeps every one of them through the parameters, the property store, the

@@ -1585,89 +1585,67 @@ fn unpack_posting_hits(packed: &[u64]) -> Vec<PostingHit> {
         .collect()
 }
 
+/// How many vertices have each value of the grouping property, and how many match in all.
+struct GroupedCounts {
+    counts: Vec<ValuePostingCount>,
+    vertices: u64,
+}
+
 async fn execute_grouped_aggregate_fast_path<I: IndexLookup + ?Sized>(
     index: &I,
     fast_path: &AggregateIndexFastPath,
-) -> Result<Option<Vec<ValuePostingCount>>, String> {
+    label_live_count: impl Fn(u32) -> u64,
+) -> Result<Option<GroupedCounts>, String> {
     let (label_id, property_anchors) = split_label_and_property_anchors(&fast_path.index_anchors)
         .map_err(|()| "invalid fast path anchor mix".to_string())?;
 
-    let counts = match (label_id, property_anchors.as_slice()) {
-        (None, []) => {
-            index
-                .count_postings_by_value(
-                    fast_path.physical_index_id,
-                    fast_path.property_id,
-                    fast_path.min_count,
-                    None,
-                )
-                .await?
+    // Every count is asked for: only their sum says whether the index has all the vertices.
+    let every_count = 1;
+    if let (Some(vertex_label_id), []) = (label_id, property_anchors.as_slice()) {
+        let counts = index
+            .count_postings_by_value_for_label(
+                fast_path.physical_index_id,
+                fast_path.property_id,
+                vertex_label_id,
+                every_count,
+            )
+            .await?;
+        return Ok(Some(GroupedCounts {
+            counts,
+            vertices: label_live_count(vertex_label_id),
+        }));
+    }
+
+    let mut packed = match resolve_fast_path_vertex_filter(index, &property_anchors).await? {
+        FastPathFilterResolution::Oversized => return Ok(None),
+        FastPathFilterResolution::Unfiltered => {
+            return Err("property anchors required for fast path filter".into());
         }
-        (None, property_anchors) => {
-            match resolve_fast_path_vertex_filter(index, property_anchors).await? {
-                FastPathFilterResolution::Oversized => return Ok(None),
-                FastPathFilterResolution::Unfiltered => {
-                    return Err("property anchors required for fast path filter".into());
-                }
-                FastPathFilterResolution::Restricted(packed) => {
-                    let filter = if packed.is_empty() {
-                        None
-                    } else {
-                        Some(packed)
-                    };
-                    index
-                        .count_postings_by_value(
-                            fast_path.physical_index_id,
-                            fast_path.property_id,
-                            fast_path.min_count,
-                            filter,
-                        )
-                        .await?
-                }
-            }
-        }
-        (Some(vertex_label_id), []) => {
-            index
-                .count_postings_by_value_for_label(
-                    fast_path.physical_index_id,
-                    fast_path.property_id,
-                    vertex_label_id,
-                    fast_path.min_count,
-                )
-                .await?
-        }
-        (Some(vertex_label_id), property_anchors) => {
-            match resolve_fast_path_vertex_filter(index, property_anchors).await? {
-                FastPathFilterResolution::Oversized => return Ok(None),
-                FastPathFilterResolution::Unfiltered => {
-                    return Err("property anchors required for label sieve".into());
-                }
-                FastPathFilterResolution::Restricted(packed) => {
-                    if packed.is_empty() {
-                        return Ok(Some(Vec::new()));
-                    }
-                    let hits = unpack_posting_hits(&packed);
-                    let filtered = index.filter_hits_by_label(vertex_label_id, hits).await?;
-                    if filtered.is_empty() {
-                        return Ok(Some(Vec::new()));
-                    }
-                    let packed = pack_posting_hits(&filtered);
-                    if packed_vertices_exceed_fast_path_budget(&packed) {
-                        return Ok(None);
-                    }
-                    index
-                        .count_postings_by_value(
-                            fast_path.physical_index_id,
-                            fast_path.property_id,
-                            fast_path.min_count,
-                            Some(packed),
-                        )
-                        .await?
-                }
-            }
-        }
+        FastPathFilterResolution::Restricted(packed) => packed,
     };
-    Ok(Some(counts))
+    if let Some(vertex_label_id) = label_id
+        && !packed.is_empty()
+    {
+        let hits = unpack_posting_hits(&packed);
+        packed = pack_posting_hits(&index.filter_hits_by_label(vertex_label_id, hits).await?);
+        if packed_vertices_exceed_fast_path_budget(&packed) {
+            return Ok(None);
+        }
+    }
+    let vertices = u64::try_from(packed.len()).map_err(|error| error.to_string())?;
+    let counts = if packed.is_empty() {
+        Vec::new()
+    } else {
+        index
+            .count_postings_by_value(
+                fast_path.physical_index_id,
+                fast_path.property_id,
+                every_count,
+                Some(packed),
+            )
+            .await?
+    };
+    Ok(Some(GroupedCounts { counts, vertices }))
 }
 
 /// Read with an explicit ADR 0029 consistency contract.
@@ -4614,6 +4592,14 @@ async fn dispatch_use_graph_join(
     })
 }
 
+/// Whether a statement of `plans` aggregates all of its rows as one group, which gives a row even
+/// when there are none.
+fn aggregates_all_rows(plans: &[PhysicalPlan]) -> bool {
+    let of_all =
+        |op: &PlanOp| matches!(op, PlanOp::Aggregate { group_by, .. } if group_by.is_empty());
+    plans.iter().any(|plan| plan.ops().iter().any(of_all))
+}
+
 fn decode_wire_result(result: GqlQueryResult) -> Result<GqlWireRows, RouterError> {
     let blob = result.rows_blob.ok_or_else(|| {
         RouterError::InvalidArgument("multi-graph branch returned no rows_blob".into())
@@ -4917,10 +4903,13 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             ));
         }
         if let Some(fast_path) = try_aggregate_index_fast_path(plans, stats, store, pmap)
-            && let Some(counts) = execute_grouped_aggregate_fast_path(index, &fast_path)
+            && let Some(GroupedCounts { counts, vertices }) =
+                execute_grouped_aggregate_fast_path(index, &fast_path, |label| {
+                    vertex_label_live_count(store, graph_id, label)
+                })
                 .await
                 .map_err(RouterError::InvalidArgument)?
-            && let Some(result) = gql_query_result_from_posting_counts(&fast_path, counts)
+            && let Some(result) = gql_query_result_from_posting_counts(&fast_path, counts, vertices)
                 .map_err(RouterError::InvalidArgument)?
         {
             return Ok(PrepareOutcome::Early(result));
@@ -5278,7 +5267,9 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     result.next_page = read.next(None)?.map(|next| next.encode(&key));
                     return Ok(PrepareOutcome::Early(result));
                 }
-                if hits.is_empty() {
+                // `COUNT(*)` of nothing is a row that says 0, which a shard makes.
+                let answers_nothing = !has_dml && aggregates_all_rows(plans);
+                if hits.is_empty() && !answers_nothing {
                     if let (Some(key), Some(id)) = (mutation_key.as_ref(), mutation_id) {
                         store.record_router_mutation_completed_without_shards(
                             key,
@@ -5295,8 +5286,15 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                         client_mutation_key,
                     )));
                 }
-                match policy.resolve_with_hits(store, graph_id, &shards, set.routing_anchor(), hits)
-                {
+                match policy
+                    .resolve_with_hits(store, graph_id, &shards, set.routing_anchor(), hits)
+                    .and_then(|routings| {
+                        if routings.is_empty() && answers_nothing {
+                            crate::federation::hitless_routing(&shards, set.routing_anchor())
+                        } else {
+                            Ok(routings)
+                        }
+                    }) {
                     Ok(routings) => routings,
                     Err(err) => {
                         release_routing_if_owner(
@@ -11413,7 +11411,11 @@ mod tests {
                 let SeedHits::Vertices(shard_hits) = &routings[0].hits else {
                     return None;
                 };
-                seeds_for_local_shard(a.variable(), shard_hits, routings[0].shard_id)
+                Some(seeds_for_local_shard(
+                    a.variable(),
+                    shard_hits,
+                    routings[0].shard_id,
+                ))
             })
             .expect("shard 7 seeds");
         let SeedBindingsWire::Relation(seeds) =

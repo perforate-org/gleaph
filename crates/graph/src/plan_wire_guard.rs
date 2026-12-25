@@ -88,10 +88,8 @@ fn plan_requires_router_seeds(plan: &PhysicalPlan) -> bool {
 fn seeds_are_effective(seeds: Option<&SeedBindingsWire>) -> bool {
     seeds.is_some_and(|wire| match wire {
         SeedBindingsWire::Relation(relation) => {
-            !relation.rows.is_empty()
-                || relation.entries.iter().any(|entry| {
-                    !entry.local_vertex_ids.is_empty() || !entry.local_edge_postings.is_empty()
-                })
+            // An entry with no hits says that the Router looked its anchor up in vain.
+            !relation.rows.is_empty() || !relation.entries.is_empty()
         }
         SeedBindingsWire::MutationTarget(_) | SeedBindingsWire::Walked(_) => true,
         // A MERGE share binds no anchor: its write's read prefix reads no graph (ADR 0170).

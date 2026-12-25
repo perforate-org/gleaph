@@ -28,7 +28,7 @@ pub use aggregate_merge::{
 };
 #[allow(unused_imports, reason = "public federation API surface")]
 pub use dispatch::resolve_seed_routings_multi;
-pub use dispatch::{SeedHits, SeedRouting, latest_shard_routing};
+pub use dispatch::{SeedHits, SeedRouting, hitless_routing, latest_shard_routing};
 pub use finish::{Finish, federated_read};
 pub use limits::{packed_vertices_exceed_fast_path_budget, posting_hits_exceed_fast_path_budget};
 #[expect(unused_imports, reason = "public federation API surface")]
@@ -122,17 +122,14 @@ pub fn routings_to_dispatches(routings: Vec<SeedRouting>) -> Vec<ShardDispatch> 
         .map(|routing| ShardDispatch {
             shard_id: routing.shard_id,
             graph_canister: routing.graph_canister,
-            seed_bindings_blob: routing
-                .anchor
-                .as_ref()
-                .and_then(|anchor| match &routing.hits {
-                    SeedHits::Vertices(hits) => {
-                        seeds_for_local_shard(anchor.variable(), hits, routing.shard_id)
-                    }
-                    SeedHits::Edges(hits) => {
-                        seeds_for_local_shard_edges(anchor.variable(), hits, routing.shard_id)
-                    }
-                }),
+            seed_bindings_blob: routing.anchor.as_ref().map(|anchor| match &routing.hits {
+                SeedHits::Vertices(hits) => {
+                    seeds_for_local_shard(anchor.variable(), hits, routing.shard_id)
+                }
+                SeedHits::Edges(hits) => {
+                    seeds_for_local_shard_edges(anchor.variable(), hits, routing.shard_id)
+                }
+            }),
             resolved_search_blob: None,
         })
         .collect()
