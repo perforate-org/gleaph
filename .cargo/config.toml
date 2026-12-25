@@ -19,6 +19,23 @@ rustflags = [
 [target.wasm64-unknown-unknown]
 rustflags = ["-C", "target-feature=+simd128"]
 
+# The one way to build the Router's canister module; every build path runs it and appends only its
+# own features, target directory and such. The Router is close to the IC's 12 MiB code-section
+# limit, so it takes the standard library built for size, about 0.5 MB less, mostly in sorts
+# (ADR 0145). It is built by itself because its size also depends on the crates built beside it.
+# The other canisters have room and keep the prebuilt, faster standard library.
+[alias]
+build-router = [
+    "build",
+    "--release",
+    "--target",
+    "wasm32-unknown-unknown",
+    "--package",
+    "gleaph-router",
+    "-Zbuild-std=std,panic_abort",
+    "-Zbuild-std-features=optimize_for_size",
+]
+
 [unstable]
 embed-metadata = false
 

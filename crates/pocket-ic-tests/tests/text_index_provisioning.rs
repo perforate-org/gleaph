@@ -98,16 +98,22 @@ fn ensure_wasm(
         .and_then(|crates_dir| crates_dir.parent())
         .expect("workspace root above crates/");
     let target_dir = workspace_root.join("target").join(cache_dir);
-    let mut args = vec![
-        "build".to_owned(),
-        "--release".to_owned(),
-        "--target".to_owned(),
-        "wasm32-unknown-unknown".to_owned(),
-    ];
-    for package in packages {
-        args.push("--package".to_owned());
-        args.push((*package).to_owned());
-    }
+    // The Router has one build command of its own (`build-router` in `.cargo/config.toml`).
+    let mut args = if packages == ["gleaph-router"] {
+        vec!["build-router".to_owned()]
+    } else {
+        let mut args = vec![
+            "build".to_owned(),
+            "--release".to_owned(),
+            "--target".to_owned(),
+            "wasm32-unknown-unknown".to_owned(),
+        ];
+        for package in packages {
+            args.push("--package".to_owned());
+            args.push((*package).to_owned());
+        }
+        args
+    };
     if !features.is_empty() {
         args.push("--features".to_owned());
         args.push(features.join(","));

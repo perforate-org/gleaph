@@ -3,5 +3,6 @@
 # deliberately, after the workspace builds on the new one.
 [toolchain]
 channel = "nightly-2026-10-26"
-components = ["rustfmt", "clippy"]
+# rust-src: `cargo build-router` (.cargo/config.toml) builds the standard library too.
+components = ["rustfmt", "clippy", "rust-src"]
 targets = ["wasm32-unknown-unknown"]

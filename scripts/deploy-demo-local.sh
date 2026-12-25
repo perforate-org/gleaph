@@ -92,8 +92,7 @@ build_instrumented_router_wasm() {
     HOME="$ICP_CLI_HOME" \
     RUSTUP_HOME="$RUSTUP_HOME" \
     CARGO_HOME="$CARGO_HOME" \
-    cargo build -p gleaph-router --features batch-instr-log \
-      --target wasm32-unknown-unknown --release >&2
+    cargo build-router --features batch-instr-log >&2
   local raw_wasm="$ROOT/target/wasm32-unknown-unknown/release/gleaph_router.wasm"
   # The composite `admin_graph_batch_instr_log` query is cfg-gated on the feature, so
   # its name string is only embedded in the wasm when batch-instr-log was compiled in.

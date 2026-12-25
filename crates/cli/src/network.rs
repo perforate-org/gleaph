@@ -597,11 +597,13 @@ const PLATFORM_WASM_NAMES: [&str; 8] = [
 /// builds lets each overwrite the other's artifacts with a differently-featured module.
 const PLATFORM_WASM_TARGET_DIR: &str = "target/platform-wasm";
 const PLATFORM_WASM_TARGET: &str = "wasm32-unknown-unknown";
-/// The crates whose wasm makes up the platform set, in build order.
+/// The Router's own build command, an alias in the workspace's `.cargo/config.toml`: every build of
+/// the Router goes through it.
+const ROUTER_BUILD: &str = "build-router";
+/// The crates of the platform set that a plain `cargo build` builds: all but the Router.
 const PLATFORM_WASM_PACKAGES: &[&str] = &[
     "gleaph-account",
     "gleaph-provision",
-    "gleaph-router",
     "gleaph-graph-index",
     "gleaph-graph",
     "gleaph-vector-canister",
@@ -617,10 +619,15 @@ fn platform_wasm_release_dir(workspace_root: &Path) -> PathBuf {
         .join("release")
 }
 
-/// The cargo arguments of the developer-mode platform build, minus the target directory's
-/// workspace root: the single definition behind both the build and the hint shown when the
-/// artifacts are missing.
-fn platform_wasm_build_args(target_dir: &Path) -> Vec<std::ffi::OsString> {
+/// The arguments of the cargo runs that make up the developer-mode platform build, minus the
+/// target directory's workspace root: the single definition behind both the build and the hint
+/// shown when the artifacts are missing.
+fn platform_wasm_builds(target_dir: &Path) -> [Vec<std::ffi::OsString>; 2] {
+    let router = vec![
+        ROUTER_BUILD.into(),
+        "--target-dir".into(),
+        target_dir.into(),
+    ];
     let mut args: Vec<std::ffi::OsString> = vec!["build".into(), "--release".into()];
     for package in PLATFORM_WASM_PACKAGES {
         args.push("-p".into());
@@ -629,16 +636,19 @@ fn platform_wasm_build_args(target_dir: &Path) -> Vec<std::ffi::OsString> {
     args.extend(["--target".into(), PLATFORM_WASM_TARGET.into()]);
     args.push("--target-dir".into());
     args.push(target_dir.into());
-    args
+    [router, args]
 }
 
 fn build_platform_wasm_hint() -> String {
-    let args = platform_wasm_build_args(Path::new(PLATFORM_WASM_TARGET_DIR))
-        .iter()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!("build the platform wasms with:\n  cargo {args}")
+    let mut hint = String::from("build the platform wasms with:");
+    for args in platform_wasm_builds(Path::new(PLATFORM_WASM_TARGET_DIR)) {
+        hint.push_str("\n  cargo");
+        for arg in args {
+            hint.push(' ');
+            hint.push_str(&arg.to_string_lossy());
+        }
+    }
+    hint
 }
 
 /// Detect the gleaph platform workspace above `project_root`: the first ancestor whose
@@ -673,19 +683,20 @@ pub fn build_platform_wasms(workspace_root: &Path) -> Result<(), String> {
         "platform wasms: building from source (incremental) in {}",
         workspace_root.display()
     );
-    let status = std::process::Command::new("cargo")
-        .current_dir(workspace_root)
-        .args(platform_wasm_build_args(&target_dir))
-        .status()
-        .map_err(|error| format!("spawn cargo build: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "cargo build failed ({status}); fix the build error and retry — \
-             refusing to deploy possibly-stale platform wasms"
-        ))
+    for args in platform_wasm_builds(&target_dir) {
+        let status = std::process::Command::new("cargo")
+            .current_dir(workspace_root)
+            .args(args)
+            .status()
+            .map_err(|error| format!("spawn cargo build: {error}"))?;
+        if !status.success() {
+            return Err(format!(
+                "cargo build failed ({status}); fix the build error and retry — \
+                 refusing to deploy possibly-stale platform wasms"
+            ));
+        }
     }
+    Ok(())
 }
 
 /// Resolve the platform wasm directory. An explicit `--platform-wasm-dir` must contain every
@@ -1156,16 +1167,20 @@ mod tests {
         // shared directory lets either build overwrite the other's router/graph modules.
         let root = Path::new("/ws");
         let release = platform_wasm_release_dir(root);
-        let args = platform_wasm_build_args(&root.join(PLATFORM_WASM_TARGET_DIR));
-        let target_dir = args
-            .iter()
-            .position(|arg| arg == "--target-dir")
-            .map(|at| PathBuf::from(&args[at + 1]))
-            .expect("build names its target dir");
-        assert_eq!(
-            release,
-            target_dir.join(PLATFORM_WASM_TARGET).join("release")
-        );
+        let builds = platform_wasm_builds(&root.join(PLATFORM_WASM_TARGET_DIR));
+        for args in &builds {
+            let target_dir = args
+                .iter()
+                .position(|arg| arg == "--target-dir")
+                .map(|at| PathBuf::from(&args[at + 1]))
+                .expect("build names its target dir");
+            assert_eq!(
+                release,
+                target_dir.join(PLATFORM_WASM_TARGET).join("release")
+            );
+        }
+        let [router, args] = builds;
+        assert_eq!(router.first(), Some(&ROUTER_BUILD.into()));
         assert!(!release.starts_with(root.join("target/pocket-ic-wasm")));
         assert!(build_platform_wasm_hint().contains("--target-dir target/platform-wasm"));
         for package in PLATFORM_WASM_PACKAGES {

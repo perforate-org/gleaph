@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - PocketIC server: `.pocket-ic/pocket-ic` (fetched at build time if missing or version mismatch). The tests execute it through `.pocket-ic/pocket-ic-launcher`, which closes unrelated inherited file descriptors before starting PocketIC. `POCKET_IC_BIN` may override it only when the binary reports the same `pocket-ic-server` version as the `pocket-ic` crate dependency; a mismatched override is ignored (stale shell exports otherwise cause composite-query timeouts). Prefer leaving `POCKET_IC_BIN` unset for local runs so the launcher stays in effect.
-- `wasm32-unknown-unknown` target: the production/benchmark target (see `build.rs`; wasm32 has a prebuilt std, so no `-Z build-std` is needed); SIMD comes from the workspace-root `.cargo/config.toml` target rustflags
+- `wasm32-unknown-unknown` target: the production/benchmark target (see `build.rs`; wasm32 has a prebuilt std, which every canister but the Router uses; `cargo build-router` builds a smaller one, for which `rust-toolchain.toml` lists `rust-src`); SIMD comes from the workspace-root `.cargo/config.toml` target rustflags
 - `ic-wasm` and `candid-extractor` on PATH: after the cargo build, `build.rs` runs the shared
   `scripts/postprocess-canister-wasm.sh` over every fixture artifact (metadata insertion,
   candid extraction, ic-wasm shrink with the name section kept), so E2E installs exercise the

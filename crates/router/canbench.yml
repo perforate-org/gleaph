@@ -5,7 +5,7 @@
 #
 # The build then takes the step that every canister build takes: as cargo leaves it, the module is
 # over the IC's 12 MiB code-section limit and cannot be installed.
-build_cmd: "CARGO_TARGET_DIR=../../target/canbench cargo build --release --target wasm32-unknown-unknown --locked --features canbench && ../../scripts/postprocess-canister-wasm.sh ../../target/canbench/wasm32-unknown-unknown/release/gleaph_router.wasm"
+build_cmd: "CARGO_TARGET_DIR=../../target/canbench cargo build-router --locked --features canbench && ../../scripts/postprocess-canister-wasm.sh ../../target/canbench/wasm32-unknown-unknown/release/gleaph_router.wasm"
 wasm_path: "../../target/canbench/wasm32-unknown-unknown/release/gleaph_router.wasm"
 init_args:
   hex: "4449444c026c03d7e09b9002019fd5a4f70201c5fe8fd203686d68010001011dababababababababababababababababababababababababababababab00011dababababababababababababababababababababababababababababab"

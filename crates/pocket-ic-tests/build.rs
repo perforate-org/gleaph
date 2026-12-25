@@ -230,13 +230,13 @@ fn build_wasm(manifest_dir: &Path) {
     // wasm64 later stays possible because stable memory survives width-change upgrades.
     let wasm_target = "wasm32-unknown-unknown";
 
-    let build_args = vec![
+    // The Router has one build command of its own (`build-router` in `.cargo/config.toml`).
+    let router_args = vec!["build-router", "--features", "pocket-ic-e2e"];
+    let other_args = vec![
         "build",
         "--release",
         "-p",
         "gleaph-account",
-        "-p",
-        "gleaph-router",
         "-p",
         "gleaph-graph-index",
         "-p",
@@ -248,7 +248,7 @@ fn build_wasm(manifest_dir: &Path) {
         "--target",
         wasm_target,
         "--features",
-        "gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e",
+        "gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e",
     ];
     for source in [
         "../gql-planner/src",
@@ -260,6 +260,7 @@ fn build_wasm(manifest_dir: &Path) {
         "../ic-stable-memory-backend/src",
         "../vector-canister/src",
         "../provision/src",
+        "../../.cargo/config.toml",
         "../../scripts/postprocess-canister-wasm.sh",
     ] {
         println!(
@@ -267,13 +268,15 @@ fn build_wasm(manifest_dir: &Path) {
             manifest_dir.join(source).display()
         );
     }
-    let status = Command::new("cargo")
-        .current_dir(&root)
-        .env("CARGO_TARGET_DIR", &target_dir)
-        .args(build_args)
-        .status()
-        .unwrap_or_else(|e| panic!("spawn cargo build: {e}"));
-    assert!(status.success(), "wasm build for pocket-ic tests failed");
+    for args in [router_args, other_args] {
+        let status = Command::new("cargo")
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .args(args)
+            .status()
+            .unwrap_or_else(|e| panic!("spawn cargo build: {e}"));
+        assert!(status.success(), "wasm build for pocket-ic tests failed");
+    }
 
     let wasm_dir = target_dir.join(wasm_target).join("release");
     // Each artifact and the variable the tests read its path from.
