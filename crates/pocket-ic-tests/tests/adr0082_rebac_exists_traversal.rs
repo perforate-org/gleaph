@@ -851,7 +851,11 @@ fn every_way_to_reach_a_document_observes_the_chain() {
             for doc in ["(d:Doc)", "(d)"] {
                 let count = format!("MATCH (a:Acct){hop}{doc} RETURN COUNT(*) AS n");
                 let found = counted(&ask(caller, &count));
-                assert_eq!(found, visible.len() as i128, "{count} as {caller}");
+                assert_eq!(
+                    found,
+                    i128::try_from(visible.len()).unwrap(),
+                    "{count} as {caller}"
+                );
             }
         }
     }

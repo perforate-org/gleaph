@@ -431,7 +431,11 @@ fn every_way_to_reach_a_post_observes_the_policy() {
             for post in ["(p:Post)", "(p)"] {
                 let count = format!("MATCH (u:User){hop}{post} RETURN COUNT(*) AS n");
                 let found = counted(&ask(caller, &count));
-                assert_eq!(found, visible.len() as i128, "{count} as {caller}");
+                assert_eq!(
+                    found,
+                    i128::try_from(visible.len()).unwrap(),
+                    "{count} as {caller}"
+                );
             }
         }
     }
