@@ -37,14 +37,7 @@ pub(crate) use store::{
     PlannedBuildEnvelope, PropertyNames,
 };
 
-#[expect(
-    unused_imports,
-    reason = "batch placement types are re-exported for canbench and test callers"
-)]
-pub(crate) use batch_placement::{
-    BatchEdgeInput, BatchEdgeIntent, BatchEdgeIntentRole, BatchEdgeTarget, BatchPlacementError,
-    BatchPlacementKey,
-};
+pub(crate) use batch_placement::{BatchEdgeInput, BatchEdgeTarget};
 
 pub(crate) use stable::memory::stable_memory_stats;
 pub use stable::metadata::{FederationRouting, GraphMetadata, GraphMetadataError};

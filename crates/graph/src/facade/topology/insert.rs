@@ -4,13 +4,13 @@
 //! The label's width is declared the first time a value of it is stored (Decision 7).
 
 use gleaph_graph_kernel::entry::{MAX_EDGE_INLINE_PROPERTY_BYTES, TaggedEdgeLabelId, VertexId};
-use lara_graph::low_level::{LowLevel, LowLevelMut, Width};
+use lara_graph::low_level::{Edge, LowLevel, LowLevelMut, Width};
 use lara_graph::{Direction, EdgeLabel, MAX_WIDTH};
 
 use super::change::{self, SlotMoves};
 use super::counterpart::CanonicalHalf;
 use super::parallel::{self, Group};
-use super::{Bucket, Half, Store, TopologyError, node, vertex_of, with_graph_mut};
+use super::{Bucket, Half, Store, TopologyError, node, vertex_of, with_graph, with_graph_mut};
 
 /// The two ends of a new edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +80,81 @@ pub(super) fn check_width(
     })
 }
 
+/// The canonical half of the first edge of `label` between `ends`.
+fn first_half(ends: EdgeEnds, label: EdgeLabel) -> Half {
+    let (owner, direction, other) = match ends {
+        EdgeEnds::Directed { source, target } => (source, Direction::Outgoing, target),
+        EdgeEnds::Undirected { a, b } => (a, Direction::Undirected, b),
+    };
+    Half {
+        owner: node(owner),
+        bucket: Bucket { label, direction },
+        other: node(other),
+        rank: 0,
+    }
+    .canonical()
+}
+
+/// Whether there is an edge of `label` between `ends`.
+pub(crate) fn joined(ends: EdgeEnds, label: TaggedEdgeLabelId) -> bool {
+    let half = first_half(ends, EdgeLabel::new(label.label_index()));
+    with_graph(|graph| parallel::holds(graph, half.owner, half.bucket, half.other, 0))
+}
+
+/// An edge to insert with others.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NewEdge<'a> {
+    pub ends: EdgeEnds,
+    pub label: TaggedEdgeLabelId,
+    pub value: &'a [u8],
+}
+
+/// Inserts `edges` in order, each as [`insert_edge`] does, in one call of the store, which costs
+/// less than one for each. It tells neither their ranks nor the shifts they made, so it is for
+/// edges whose groups nothing outside the store names by rank.
+///
+/// On an error the edges before the one that failed stay inserted.
+pub(crate) fn insert_unranked(edges: &[NewEdge<'_>]) -> Result<(), TopologyError> {
+    with_graph_mut(|graph| {
+        let mut checked = None;
+        let mut added = Vec::with_capacity(edges.len());
+        for &NewEdge { ends, label, value } in edges {
+            let Half {
+                owner,
+                bucket,
+                other,
+                ..
+            } = first_half(ends, EdgeLabel::new(label.label_index()));
+            if checked != Some((bucket.label, value.len())) {
+                declare(graph, bucket.label, wide(bucket.label, value)?)?;
+                check_width(graph, bucket, value)?;
+                checked = Some((bucket.label, value.len()));
+            }
+            added.push(match ends {
+                EdgeEnds::Directed { .. } => Edge::with(owner, other, bucket.label, value),
+                EdgeEnds::Undirected { .. } => {
+                    Edge::undirected_with(owner, other, bucket.label, value)
+                }
+            });
+        }
+        LowLevelMut::new(graph).add_edges(&added).map_err(|failed| {
+            let ends = edges[failed.index()].ends;
+            let (EdgeEnds::Directed { source: owner, .. } | EdgeEnds::Undirected { a: owner, .. }) =
+                ends;
+            TopologyError::from_store(graph, failed.error(), owner)
+        })
+    })
+}
+
+/// The width of `value`, one of `label`.
+fn wide(label: EdgeLabel, value: &[u8]) -> Result<u16, TopologyError> {
+    u16::try_from(value.len()).map_err(|_| TopologyError::WrongValueLength {
+        label: label.id(),
+        expected: 0,
+        actual: value.len(),
+    })
+}
+
 /// Inserts an edge of `label` between `ends` carrying `value` in both halves, and returns its
 /// canonical half and the rank shifts it made among its parallel edges. A nonempty `value` first
 /// gives the label its width, if it has none.
@@ -89,32 +164,8 @@ pub(crate) fn insert_edge(
     value: &[u8],
 ) -> Result<(CanonicalHalf, SlotMoves), TopologyError> {
     let store_label = EdgeLabel::new(label.label_index());
-    let width = u16::try_from(value.len()).map_err(|_| TopologyError::WrongValueLength {
-        label: store_label.id(),
-        expected: 0,
-        actual: value.len(),
-    })?;
-    let half = match ends {
-        EdgeEnds::Directed { source, target } => Half {
-            owner: node(source),
-            bucket: Bucket {
-                label: store_label,
-                direction: Direction::Outgoing,
-            },
-            other: node(target),
-            rank: 0,
-        },
-        EdgeEnds::Undirected { a, b } => Half {
-            owner: node(a),
-            bucket: Bucket {
-                label: store_label,
-                direction: Direction::Undirected,
-            },
-            other: node(b),
-            rank: 0,
-        },
-    }
-    .canonical();
+    let width = wide(store_label, value)?;
+    let half = first_half(ends, store_label);
     with_graph_mut(|graph| {
         declare(graph, store_label, width)?;
         check_width(graph, half.bucket, value)?;
