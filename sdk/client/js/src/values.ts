@@ -7,7 +7,6 @@
 
 import { Principal } from "@icp-sdk/core/principal";
 import { Temporal } from "@js-temporal/polyfill";
-import GqlDecimal from "decimal.js";
 import type {
   ApiMutationRequest,
   ApiPathElement,
@@ -22,6 +21,7 @@ import type {
   PreparedSortSpec,
 } from "./types.ts";
 import { GqlFloat128, GqlFloat256 } from "./float-values.ts";
+import { GqlDecimal } from "./types.ts";
 import type { MutationRequest } from "./session.ts";
 
 const API_VALUE_TAGS = new Set([
@@ -61,8 +61,12 @@ const API_VALUE_TAGS = new Set([
   "Record",
 ]);
 
-const NINETY_SIX_BIT_MAX = (1n << 96n) - 1n;
-const MAX_DECIMAL_SCALE = 28;
+/** The most digits of a decimal, in all and after the point. */
+const DECIMAL_DIGITS = 38;
+/** The bit of a decimal's first byte that says it is negative. */
+const DECIMAL_NEGATIVE = 0x80;
+/** What the last three bits of that byte say when the scale is in the next one. */
+const DECIMAL_SCALE_NEXT = 7;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -257,71 +261,45 @@ function leBytesToBigInt(bytes: Uint8Array, signed: boolean): bigint {
   return value;
 }
 
-/** Encode a decimal.js value into the 16-byte rust_decimal packed wire form. */
+/**
+ * Encode a decimal in its 2 to 18 value bytes: one of its sign, of how many bytes its digits take
+ * less one, and of its scale if that is below 7, which has a byte of its own otherwise; then the
+ * digits without the point, the lowest byte first. Zeros at the end are not kept.
+ */
 export function decimalToWireBytes(value: GqlDecimal): Uint8Array {
-  let text = value.toString();
-  let negative = false;
-  if (text.startsWith("-")) {
-    negative = true;
-    text = text.slice(1);
+  if (!value.isFinite()) throw new Error("Decimal must be finite");
+  if (value.e >= DECIMAL_DIGITS || value.decimalPlaces() > DECIMAL_DIGITS) {
+    throw new Error(`Decimal has more than ${DECIMAL_DIGITS} digits`);
   }
-  let exponent = 0;
-  const eMatch = /^([\d.]+)e([+-]\d+)$/i.exec(text);
-  if (eMatch) {
-    text = eMatch[1]!;
-    exponent = Number(eMatch[2]);
+  // decimal.js drops the zeros at the end itself.
+  const [whole = "", part = ""] = value.abs().toFixed().split(".");
+  let digits = BigInt(whole + part);
+  if (digits >= 10n ** BigInt(DECIMAL_DIGITS)) {
+    throw new Error(`Decimal has more than ${DECIMAL_DIGITS} digits`);
   }
-  const dot = text.indexOf(".");
-  const integer = dot === -1 ? text : text.slice(0, dot);
-  const fraction = dot === -1 ? "" : text.slice(dot + 1);
-  let digits = `${integer}${fraction}`;
-  let scale = fraction.length - exponent;
-  if (scale < 0) {
-    digits += "0".repeat(-scale);
-    scale = 0;
-  } else {
-    const trailing = /0+$/.exec(digits);
-    if (trailing && trailing[0].length > 0 && scale > 0) {
-      const trimmed = Math.min(trailing[0].length, scale);
-      digits = digits.slice(0, digits.length - trimmed);
-      scale -= trimmed;
-    }
-  }
-  const coefficient = BigInt(digits);
-  if (coefficient === 0n) {
-    negative = false;
-  }
-  if (scale > MAX_DECIMAL_SCALE || coefficient > NINETY_SIX_BIT_MAX) {
-    throw new Error("Decimal is outside the supported 96-bit / 28-scale range");
-  }
-  const bytes = new Uint8Array(16);
-  const view = new DataView(bytes.buffer);
-  const flags = (scale << 16) | (negative ? 0x8000_0000 : 0);
-  view.setUint32(0, flags >>> 0, true);
-  let rest = coefficient;
-  view.setUint32(4, Number(rest & 0xffffffffn), true);
-  rest >>= 32n;
-  view.setUint32(8, Number(rest & 0xffffffffn), true);
-  rest >>= 32n;
-  view.setUint32(12, Number(rest & 0xffffffffn), true);
-  return bytes;
+  const magnitude: number[] = [];
+  do {
+    magnitude.push(Number(digits & 0xffn));
+    digits >>= 8n;
+  } while (digits > 0n);
+  const sign = value.isNegative() && !value.isZero() ? DECIMAL_NEGATIVE : 0;
+  const scale = part.length;
+  const head = sign | ((magnitude.length - 1) << 3) | Math.min(scale, DECIMAL_SCALE_NEXT);
+  const scaleByte = scale < DECIMAL_SCALE_NEXT ? [] : [scale];
+  return Uint8Array.of(head, ...scaleByte, ...magnitude);
 }
 
-/** Decode the 16-byte rust_decimal packed wire form into a decimal.js value. */
+/** Decode the value bytes of a decimal. */
 export function decimalFromWireBytes(bytes: Uint8Array): GqlDecimal {
-  if (bytes.byteLength !== 16) {
-    throw new Error("Decimal wire form requires 16 bytes");
+  const [head = 0, next = 0] = bytes;
+  const near = head & DECIMAL_SCALE_NEXT;
+  const [scale, start] = near === DECIMAL_SCALE_NEXT ? [next, 2] : [near, 1];
+  const magnitude = bytes.subarray(start);
+  if (magnitude.byteLength !== ((head >> 3) & 0xf) + 1) {
+    throw new Error("Decimal wire form has another length than its first byte says");
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const flags = view.getUint32(0, true);
-  const scale = (flags >>> 16) & 0xff;
-  const negative = (flags & 0x8000_0000) !== 0;
-  const lo = view.getUint32(4, true);
-  const mid = view.getUint32(8, true);
-  const hi = view.getUint32(12, true);
-  const coefficient = (BigInt(hi) << 64n) | (BigInt(mid) << 32n) | BigInt(lo);
-  const sign = negative ? "-" : "";
-  return new GqlDecimal(`${sign}${coefficient}e-${scale}`);
+  const sign = head & DECIMAL_NEGATIVE ? "-" : "";
+  return new GqlDecimal(`${sign}${leBytesToBigInt(magnitude, false)}e-${scale}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -664,7 +642,7 @@ export function toApiValue(value: unknown, hint?: ApiValueHint): ApiValue {
   if (value instanceof GqlFloat256) {
     return { Float256: value.toBytes() };
   }
-  if (value instanceof GqlDecimal) {
+  if (GqlDecimal.isDecimal(value)) {
     return { Decimal: decimalToWireBytes(value) };
   }
   if (value instanceof Temporal.Instant) {

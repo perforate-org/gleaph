@@ -93,16 +93,16 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f43
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 # The GQL front end shared with Oleaph (perforate-org/leaph).
-leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b" }
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b" }
-leaph-gql-eval = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b" }
-leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b" }
-leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b", default-features = false }
-leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "db57eb6be59da11c82b0a4e539e75e86f28c424b" }
+leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399" }
+leaph-gql-eval = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399" }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "f1cf1c2e98ee807534be05c23a8445ffaef5b399" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-posting-lists = { path = "crates/posting-lists" }
@@ -164,7 +164,6 @@ reqwest = { version = "0.13", default-features = false, features = [
     "stream",
 ] }
 rkyv = "0.8.18"
-rust_decimal = "1.42"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yml = "0.0.13"
@@ -263,3 +262,11 @@ debug = "line-tables-only"
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# Lowering SQL and planning run once a statement, so both are built small: 0.65 MB less code in the
+# Router for about 1 µs a statement (ADR 0145). The size of a canister moves by some 0.4 MB with
+# the crates it is built beside, as inlining falls differently: keep the margin wider than that.
+[profile.release.package.leaph-sql]
+opt-level = "s"
+[profile.release.package.leaph-gql-planner]
+opt-level = "s"

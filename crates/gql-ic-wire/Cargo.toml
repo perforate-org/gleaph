@@ -14,7 +14,6 @@ leaph-gql = { workspace = true, default-features = false }
 leaph-gql-value.workspace = true
 half = { workspace = true, optional = true, features = ["serde"] }
 jiff = { workspace = true, optional = true }
-rust_decimal = { workspace = true, optional = true, features = ["serde"] }
 serde.workspace = true
 thiserror.workspace = true
 
@@ -27,7 +26,7 @@ default = ["i256", "u256", "f16", "decimal"]
 i256 = ["dep:ethnum", "leaph-gql/i256", "leaph-gql-value/i256"]
 u256 = ["dep:ethnum", "leaph-gql/u256", "leaph-gql-value/u256"]
 f16 = ["dep:half", "leaph-gql/f16", "leaph-gql-value/f16"]
-decimal = ["dep:rust_decimal", "leaph-gql/decimal", "leaph-gql-value/decimal"]
+decimal = ["leaph-gql/decimal", "leaph-gql-value/decimal"]
 jiff = ["dep:jiff"]
 chrono = ["dep:chrono"]
 nightly-f128 = ["leaph-gql/f128", "leaph-gql-value/f128"]

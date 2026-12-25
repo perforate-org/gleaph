@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use leaph_gql::Value;
 use leaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind};
+use leaph_gql::numeric_ops::eval_binary_numeric;
 use leaph_gql::value::cmp::compare_values;
 
 /// The column of a merged row that holds each aggregate a `HAVING` reads.
@@ -142,22 +143,10 @@ fn eval_numeric_binary(op: BinaryOp, left: Value, right: Value) -> Result<Value,
     if left == Value::Null || right == Value::Null {
         return Ok(Value::Null);
     }
-    let left = left
-        .as_f64()
-        .ok_or_else(|| format!("expected numeric HAVING operand, got {left:?}"))?;
-    let right = right
-        .as_f64()
-        .ok_or_else(|| format!("expected numeric HAVING operand, got {right:?}"))?;
-    let out = match op {
-        BinaryOp::Add => left + right,
-        BinaryOp::Sub => left - right,
-        other => return Err(format!("unsupported numeric HAVING op: {other:?}")),
-    };
-    Ok(if out.fract() == 0.0 {
-        Value::Int64(out as i64)
-    } else {
-        Value::Float64(out)
-    })
+    if !matches!(op, BinaryOp::Add | BinaryOp::Sub) {
+        return Err(format!("unsupported numeric HAVING op: {op:?}"));
+    }
+    eval_binary_numeric(left, op, right).map_err(|error| format!("numeric HAVING: {error:?}"))
 }
 
 #[cfg(test)]

@@ -1128,22 +1128,8 @@ version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "553c5d846a6ba5150c65e3b1b8ec073bcf1abc20f9b7220de384a4443ea4e20a"
 dependencies = [
- "borsh-derive",
  "bytes",
  "cfg_aliases",
-]
-
-[[package]]
-name = "borsh-derive"
-version = "1.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12cdfe656708a01f89b451a7d36466e6fe6c414de0aa18fc54f864f6f9ca9f56"
-dependencies = [
- "once_cell",
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.9",
 ]
 
 [[package]]
@@ -3602,7 +3588,6 @@ dependencies = [
  "ic-cdk",
  "ic_principal",
  "leaph-gql-value",
- "rust_decimal",
  "serde",
  "serde_json",
 ]
@@ -3730,7 +3715,6 @@ dependencies = [
  "ic-stable-structures",
  "leaph-gql",
  "rkyv",
- "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3748,7 +3732,6 @@ dependencies = [
  "jiff",
  "leaph-gql",
  "leaph-gql-value",
- "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3775,7 +3758,6 @@ dependencies = [
  "gleaph-gql-ic-wire",
  "half 2.7.1",
  "leaph-gql-value",
- "rust_decimal",
  "serde",
  "serde_json",
 ]
@@ -4128,7 +4110,6 @@ dependencies = [
  "gleaph-prepared-api",
  "half 2.7.1",
  "leaph-gql-value",
- "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6041,42 +6022,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "leaph-decimal"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
+
+[[package]]
 name = "leaph-gql"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
  "ethnum",
  "f256",
  "half 2.7.1",
+ "leaph-decimal",
  "leaph-gql-keywords",
  "leaph-gql-macros",
  "leaph-gql-value",
+ "libm",
  "num-bigint 0.5.1",
  "num-traits",
  "rapidhash",
  "rkyv",
- "rust_decimal",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "leaph-gql-eval"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
  "half 2.7.1",
+ "leaph-decimal",
  "leaph-gql",
 ]
 
 [[package]]
 name = "leaph-gql-keywords"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 
 [[package]]
 name = "leaph-gql-macros"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
  "leaph-gql-keywords",
  "proc-macro2",
@@ -6087,7 +6075,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql-planner"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
  "leaph-gql",
  "rapidhash",
@@ -6098,17 +6086,17 @@ dependencies = [
 [[package]]
 name = "leaph-gql-value"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
  "base64 0.23.1",
  "ethnum",
  "f256",
  "half 2.7.1",
  "jiff",
+ "leaph-decimal",
  "num-bigint 0.5.1",
  "num-traits",
  "rkyv",
- "rust_decimal",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -6116,8 +6104,9 @@ dependencies = [
 [[package]]
 name = "leaph-sql"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=db57eb6be59da11c82b0a4e539e75e86f28c424b#db57eb6be59da11c82b0a4e539e75e86f28c424b"
+source = "git+https://github.com/perforate-org/leaph?rev=f1cf1c2e98ee807534be05c23a8445ffaef5b399#f1cf1c2e98ee807534be05c23a8445ffaef5b399"
 dependencies = [
+ "leaph-decimal",
  "leaph-gql",
  "leaph-gql-planner",
  "thiserror 2.0.21",
@@ -9220,23 +9209,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust_decimal"
-version = "1.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
-dependencies = [
- "arrayvec 0.7.8",
- "borsh",
- "bytes",
- "num-traits",
- "rand 0.8.8",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11813,7 +11785,6 @@ dependencies = [
  "cfg-if",
  "once_cell",
  "rustversion",
- "serde",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
 ]

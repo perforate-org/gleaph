@@ -1083,7 +1083,12 @@ mod tests {
         ));
         assert!(matches!(
             GqlValue::from(
-                GqlDecimal::from("123.4500".parse::<rust_decimal::Decimal>().unwrap()).into_inner()
+                GqlDecimal::from(
+                    "123.4500"
+                        .parse::<leaph_gql_value::types::Decimal>()
+                        .unwrap()
+                )
+                .into_inner()
             ),
             GqlValue::Decimal(_)
         ));
@@ -1106,7 +1111,7 @@ mod tests {
         assert_eq!(json, "\"-42\"");
         assert_eq!(serde_json::from_str::<GqlInt256>(&json).unwrap(), value);
 
-        let value = GqlDecimal::from("1.25".parse::<rust_decimal::Decimal>().unwrap());
+        let value = GqlDecimal::from("1.25".parse::<leaph_gql_value::types::Decimal>().unwrap());
         let json = serde_json::to_string(&value).unwrap();
         assert_eq!(serde_json::from_str::<GqlDecimal>(&json).unwrap(), value);
 
@@ -1151,9 +1156,10 @@ mod tests {
                         "price".into(),
                         GqlWireValue::Decimal(
                             "123.45"
-                                .parse::<rust_decimal::Decimal>()
+                                .parse::<leaph_gql_value::types::Decimal>()
                                 .unwrap()
-                                .serialize()
+                                .to_bytes()
+                                .as_slice()
                                 .to_vec(),
                         ),
                     ),
@@ -1194,7 +1200,9 @@ mod tests {
                 name: "Ada".into(),
                 big: GqlInt256::from(ethnum::I256::from(42)),
                 wide: i128::from(i64::MAX),
-                price: GqlDecimal::from("123.45".parse::<rust_decimal::Decimal>().unwrap()),
+                price: GqlDecimal::from(
+                    "123.45".parse::<leaph_gql_value::types::Decimal>().unwrap()
+                ),
                 bits: GqlFloat16::from(half::f16::from_bits(0x3c00)),
                 raw: Float256::from_le_bytes([0xabu8; 32]),
                 data: vec![1, 2, 3],

@@ -1354,6 +1354,60 @@ fn assert_edge_result_spans_both_shards(
     );
 }
 
+/// A decimal of 34 digits keeps every one of them through the parameters, the property store, the
+/// sum across shards and the rows; and a number is found by its value, whatever its type.
+#[test]
+fn federated_decimals_are_exact() {
+    let env = install_federation();
+    let person = ensure_vertex_label(&env, INDEX_VERTEX_LABEL);
+    let age = ensure_property(&env, "age");
+    ensure_property(&env, "price");
+    create_vertex_property_index(
+        &env,
+        FEDERATED_VERTEX_LIFECYCLE_AGE,
+        FEDERATED_VERTEX_LIFECYCLE_LABEL,
+        "age",
+        "federated_decimals_create_age",
+    );
+    let decimal = |text: &str| Value::Decimal(text.parse().expect("a decimal"));
+    let prices = [
+        (
+            env.graph_source,
+            1,
+            decimal("99999999999999999999999999999999.10"),
+        ),
+        (env.graph_dest, 2, decimal("0.25")),
+        (env.graph_dest, 3, Value::Float64(0.1)),
+    ];
+    for (graph, number, price) in prices {
+        e2e_insert_vertex_with_label_and_property(&env, graph, person.raw(), age.raw(), number);
+        gql_mutate_with_params_as_admin(
+            &env,
+            &format!("MATCH (n:Person {{age: {number}}}) SET n.price = $price"),
+            vec![("price".to_string(), price)],
+            &format!("federated_decimals_set_{number}"),
+        );
+    }
+
+    let sum = gql_query_as_admin(
+        &env,
+        "MATCH (n:Person) WHERE n.age < 3 RETURN SUM(n.price) AS total",
+    );
+    assert_eq!(
+        decode_single_value_row(&sum).get("total"),
+        Some(&decimal("99999999999999999999999999999999.35")),
+    );
+
+    let found = gql_query_as_admin(
+        &env,
+        "MATCH (n:Person) WHERE n.price = CAST('0.10' AS DECIMAL) RETURN n.age AS age",
+    );
+    assert_eq!(
+        decode_single_value_row(&found).get("age"),
+        Some(&Value::Int64(3)),
+    );
+}
+
 /// Consolidated federated vertex-index lifecycle for the four former contracts:
 ///
 /// 1. `federated_gql_query_index_seeded_routes_to_hit_shard_only`

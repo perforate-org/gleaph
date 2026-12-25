@@ -198,7 +198,10 @@ pub enum GqlWireValue {
     Float128(Vec<u8>),
     /// IEEE 754 binary256 float as 32 little-endian bytes; decoding needs the `f256` feature.
     Float256(Vec<u8>),
-    /// Exact decimal in the packed 16-byte `rust_decimal` form; decoding needs `decimal`.
+    /// Exact decimal of up to 38 digits as its 2 to 18 value bytes ([`Decimal::to_bytes`]);
+    /// decoding needs `decimal`.
+    ///
+    /// [`Decimal::to_bytes`]: leaph_gql::types::Decimal::to_bytes
     Decimal(Vec<u8>),
     /// Character string.
     Text(String),
@@ -706,35 +709,35 @@ impl CandidType for GqlUint256 {
 /// Decimal row binding used by generated canister bindings.
 ///
 /// Serde and Candid both use the textual form (matching the JSON row projection); the Router
-/// wire form is the packed 16-byte form ([`GqlWireValue::Decimal`]).
+/// wire form is its value bytes ([`GqlWireValue::Decimal`]).
 #[cfg(feature = "decimal")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GqlDecimal(rust_decimal::Decimal);
+pub struct GqlDecimal(leaph_gql::types::Decimal);
 
 #[cfg(feature = "decimal")]
 impl GqlDecimal {
     /// Wrap an upstream decimal value.
     #[must_use]
-    pub const fn from_inner(value: rust_decimal::Decimal) -> Self {
+    pub const fn from_inner(value: leaph_gql::types::Decimal) -> Self {
         Self(value)
     }
 
     /// Return the wrapped upstream decimal value.
     #[must_use]
-    pub const fn into_inner(self) -> rust_decimal::Decimal {
+    pub const fn into_inner(self) -> leaph_gql::types::Decimal {
         self.0
     }
 }
 
 #[cfg(feature = "decimal")]
-impl From<rust_decimal::Decimal> for GqlDecimal {
-    fn from(value: rust_decimal::Decimal) -> Self {
+impl From<leaph_gql::types::Decimal> for GqlDecimal {
+    fn from(value: leaph_gql::types::Decimal) -> Self {
         Self(value)
     }
 }
 
 #[cfg(feature = "decimal")]
-impl From<GqlDecimal> for rust_decimal::Decimal {
+impl From<GqlDecimal> for leaph_gql::types::Decimal {
     fn from(value: GqlDecimal) -> Self {
         value.0
     }
@@ -746,7 +749,7 @@ impl Serialize for GqlDecimal {
     where
         S: serde::Serializer,
     {
-        Serialize::serialize(&self.0, serializer)
+        serializer.collect_str(&self.0)
     }
 }
 
@@ -756,7 +759,8 @@ impl<'de> Deserialize<'de> for GqlDecimal {
     where
         D: serde::Deserializer<'de>,
     {
-        <rust_decimal::Decimal as Deserialize>::deserialize(deserializer).map(Self)
+        let text = Cow::<'de, str>::deserialize(deserializer)?;
+        text.parse().map(Self).map_err(serde::de::Error::custom)
     }
 }
 
@@ -828,7 +832,7 @@ impl From<GqlUint256> for Value {
 #[cfg(feature = "decimal")]
 impl From<GqlDecimal> for Value {
     fn from(value: GqlDecimal) -> Self {
-        Value::Decimal(leaph_gql::types::Decimal(value.0))
+        Value::Decimal(value.0)
     }
 }
 
@@ -887,11 +891,11 @@ fn u256_from_le_bytes(bytes: &[u8]) -> Option<U256> {
     Some(U256::from_le_bytes(bytes))
 }
 
-/// Decode the canonical little-endian 16-byte packed form of a decimal.
+/// Decode a decimal from its value bytes, all of `bytes`.
 #[cfg(feature = "decimal")]
-fn decimal_from_le_bytes(bytes: &[u8]) -> Option<rust_decimal::Decimal> {
-    let bytes: [u8; 16] = bytes.try_into().ok()?;
-    Some(rust_decimal::Decimal::deserialize(bytes))
+fn decimal_from_bytes(bytes: &[u8]) -> Option<leaph_gql::types::Decimal> {
+    let (value, rest) = leaph_gql::types::Decimal::from_bytes(bytes)?;
+    rest.is_empty().then_some(value)
 }
 
 /// Error while decoding the Router rows blob.
@@ -1008,10 +1012,9 @@ impl GqlWireValue {
             Self::Float128(bytes) => float128_into_value(&bytes)?,
             Self::Float256(bytes) => float256_into_value(&bytes)?,
             #[cfg(feature = "decimal")]
-            Self::Decimal(value) => Value::Decimal(leaph_gql::types::Decimal(
-                decimal_from_le_bytes(&value)
-                    .ok_or(GqlWireDecodeError::InvalidNumeric("Decimal"))?,
-            )),
+            Self::Decimal(value) => Value::Decimal(
+                decimal_from_bytes(&value).ok_or(GqlWireDecodeError::InvalidNumeric("Decimal"))?,
+            ),
             #[cfg(not(feature = "decimal"))]
             Self::Decimal(_) => {
                 return Err(GqlWireDecodeError::UnsupportedValue("Decimal"));
@@ -1133,7 +1136,7 @@ impl GqlWireValue {
             #[cfg(feature = "f256")]
             Value::Float256(v) => Self::Float256(v.to_le_bytes().to_vec()),
             #[cfg(feature = "decimal")]
-            Value::Decimal(v) => Self::Decimal(v.0.serialize().to_vec()),
+            Value::Decimal(v) => Self::Decimal(v.to_bytes().as_slice().to_vec()),
             #[cfg(not(feature = "decimal"))]
             Value::Decimal(_) => {
                 return Err(GqlWireDecodeError::UnsupportedValue("Decimal"));
@@ -1180,6 +1183,8 @@ impl GqlWireValue {
                     .map(|(k, v)| Ok((k.clone(), Self::try_from_value(v)?)))
                     .collect::<Result<Vec<_>, GqlWireDecodeError>>()?,
             ),
+            Value::Uuid(_) => return Err(GqlWireDecodeError::UnsupportedValue("Uuid")),
+            Value::Json(_) => return Err(GqlWireDecodeError::UnsupportedValue("Json")),
             #[expect(
                 unreachable_patterns,
                 reason = "`leaph-gql`'s numeric variants are gated per crate, and feature unification can enable one here that this crate's own features do not (any consumer building gql with its default features does). Reject it explicitly instead of failing to compile."
@@ -1321,9 +1326,10 @@ mod tests {
         assert_eq!(
             GqlWireValue::Decimal(
                 "1.25"
-                    .parse::<rust_decimal::Decimal>()
+                    .parse::<leaph_gql::types::Decimal>()
                     .unwrap()
-                    .serialize()
+                    .to_bytes()
+                    .as_slice()
                     .to_vec()
             )
             .try_into_gql_value()

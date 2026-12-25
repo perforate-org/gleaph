@@ -265,7 +265,7 @@ fn hash_join_mix(bindings: &[PlanBinding]) -> u64 {
     hasher.finish()
 }
 
-fn hash_plan_binding_for_join(binding: &PlanBinding, hasher: &mut RapidHasher<'_>) {
+pub(super) fn hash_plan_binding_for_join(binding: &PlanBinding, hasher: &mut impl Hasher) {
     match binding {
         PlanBinding::Vertex(v) => {
             hasher.write_u8(1);
@@ -707,11 +707,9 @@ mod tests {
 
     #[test]
     fn hash_join_joins_equivalent_decimal_scales() {
-        use leaph_gql::types::Decimal;
-
         let lit_decimal = |s: &str| {
             Expr::new(ExprKind::Literal(Value::Decimal(
-                Decimal::parse(s).expect("decimal literal"),
+                s.parse().expect("decimal literal"),
             )))
         };
         let lit_text = |t: &str| Expr::new(ExprKind::Literal(Value::Text(t.into())));
@@ -757,7 +755,7 @@ mod tests {
         assert_eq!(row.get("right_tag"), Some(&Value::Text("R".into())));
         assert_eq!(
             row.get("k"),
-            Some(&Value::Decimal(Decimal::parse("1.0").expect("k")))
+            Some(&Value::Decimal("1.0".parse().expect("k")))
         );
     }
 

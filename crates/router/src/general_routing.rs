@@ -107,6 +107,8 @@ fn value_type_name(value_type: &ValueType) -> &'static str {
         ValueType::List { .. } | ValueType::Record { .. } | ValueType::ClosedDynamicUnion(_) => {
             "list"
         }
+        ValueType::Uuid => "uuid",
+        ValueType::Json => "json",
         ValueType::Path => "path",
         ValueType::Any
         | ValueType::AnyValue

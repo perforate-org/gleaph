@@ -10,7 +10,6 @@ candid.workspace = true
 f256.workspace = true
 half.workspace = true
 ethnum.workspace = true
-rust_decimal.workspace = true
 leaph-gql = { workspace = true, features = [
     "ast-rkyv-no-span",
     "f128",

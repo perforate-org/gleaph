@@ -4,12 +4,14 @@
 //! re-applies commutative aggregate functions (COUNT/COUNT(*)/SUM/MIN/MAX). Which plans merge this
 //! way, and how the rest is finished, is the Router's finish (ADR 0169).
 
-use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
-use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
-use leaph_gql::Value;
+use gleaph_gql_ic::GqlWireRows;
 use leaph_gql::ast::{AggregateFunc, Expr};
 use leaph_gql::value::cmp::compare_values;
+use leaph_gql::{GroupKey, Value};
+use leaph_gql_eval::aggregate::{Accumulator, AggregateError, Duplicates, Operands};
 
 /// How partial shard results should be merged on the router.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,7 +80,7 @@ fn merge_aggregate_value_rows(
     right: &[BTreeMap<String, Value>],
     spec: &FederatedAggregateMerge,
 ) -> Result<Vec<BTreeMap<String, Value>>, String> {
-    let mut groups: BTreeMap<Vec<u8>, MergedAggregateGroup> = BTreeMap::new();
+    let mut groups = HashMap::new();
     for row in left.iter().chain(right.iter()) {
         ingest_aggregate_row(&mut groups, row, spec)?;
     }
@@ -126,15 +128,14 @@ impl MergedAggregateGroup {
 }
 
 fn ingest_aggregate_row(
-    groups: &mut BTreeMap<Vec<u8>, MergedAggregateGroup>,
+    groups: &mut HashMap<Vec<GroupKey>, MergedAggregateGroup>,
     row: &BTreeMap<String, Value>,
     spec: &FederatedAggregateMerge,
 ) -> Result<(), String> {
-    let key = encode_group_key(row, spec)?;
-    if !groups.contains_key(&key) {
-        groups.insert(key.clone(), MergedAggregateGroup::new(spec, row)?);
-    }
-    let entry = groups.get_mut(&key).expect("group key inserted above");
+    let entry = match groups.entry(group_key(row, spec)?) {
+        Entry::Occupied(group) => group.into_mut(),
+        Entry::Vacant(place) => place.insert(MergedAggregateGroup::new(spec, row)?),
+    };
     for (idx, column) in spec.aggregate_columns.iter().enumerate() {
         let value = row
             .get(&column.name)
@@ -148,25 +149,19 @@ fn ingest_aggregate_row(
     Ok(())
 }
 
-fn encode_group_key(
+fn group_key(
     row: &BTreeMap<String, Value>,
     spec: &FederatedAggregateMerge,
-) -> Result<Vec<u8>, String> {
-    let key_values = spec
-        .group_key_columns
+) -> Result<Vec<GroupKey>, String> {
+    spec.group_key_columns
         .iter()
         .map(|column| {
             row.get(column)
                 .cloned()
+                .map(GroupKey::from)
                 .ok_or_else(|| format!("missing group key column `{column}`"))
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let wire_values = key_values
-        .iter()
-        .map(GqlWireValue::try_from_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    candid::encode_one(wire_values).map_err(|e| e.to_string())
+        .collect()
 }
 
 fn merge_metric_value(
@@ -186,36 +181,36 @@ fn merge_metric_value(
     }
 }
 
+/// The sum of two shards' sums, as exact as one shard's.
 fn merge_add_values(existing: Option<&Value>, incoming: &Value) -> Result<Value, String> {
-    if incoming == &Value::Null {
-        // A `NULL` partial means that shard contributed nothing to this group's metric - a grouped `SUM(x)` whose shard
-        // holds the group's rows but every `x` is NULL. It is not an error: the other partials still decide the value, and
-        // if every partial is NULL the group's metric is NULL, exactly as a single-shard execution would answer.
-        return Ok(existing.cloned().unwrap_or(Value::Null));
+    // A `NULL` partial means that shard contributed nothing to this group's metric - a grouped `SUM(x)` whose shard
+    // holds the group's rows but every `x` is NULL. It is not an error: the other partials still decide the value, and
+    // if every partial is NULL the group's metric is NULL, exactly as a single-shard execution would answer.
+    let mut sum = Accumulator::new(AggregateFunc::Sum, Duplicates::Keep, Vec::new())
+        .map_err(|error| error.to_string())?;
+    for partial in existing.into_iter().chain([incoming]) {
+        sum.update(&Partial(partial))
+            .map_err(|error| error.to_string())?;
     }
-    let incoming_numeric = incoming
-        .as_f64()
-        .ok_or_else(|| format!("expected numeric aggregate value, got {incoming:?}"))?;
-    match existing {
-        None => Ok(clone_numeric_as_value(incoming, incoming_numeric)),
-        Some(left) if left == &Value::Null => {
-            Ok(clone_numeric_as_value(incoming, incoming_numeric))
-        }
-        Some(left) => {
-            let left_numeric = left
-                .as_f64()
-                .ok_or_else(|| format!("expected numeric aggregate value, got {left:?}"))?;
-            let sum = left_numeric + incoming_numeric;
-            Ok(clone_numeric_as_value(left, sum))
-        }
-    }
+    sum.finish().map_err(|error| error.to_string())
 }
 
-fn clone_numeric_as_value(template: &Value, numeric: f64) -> Value {
-    if numeric.fract() == 0.0 && template.is_integer_like() {
-        Value::Int64(numeric as i64)
-    } else {
-        Value::Float64(numeric)
+/// One shard's sum, as the sum of all shards reads it.
+struct Partial<'a>(&'a Value);
+
+impl Operands for Partial<'_> {
+    type Error = AggregateError;
+
+    fn value(&self) -> Result<Value, AggregateError> {
+        Ok(self.0.clone())
+    }
+
+    fn fraction(&self) -> Result<Value, AggregateError> {
+        Ok(Value::Null)
+    }
+
+    fn sort_keys(&self) -> Result<Vec<Value>, AggregateError> {
+        Ok(Vec::new())
     }
 }
 
@@ -270,28 +265,6 @@ fn compare_output_rows(
         }
     }
     std::cmp::Ordering::Equal
-}
-
-trait IntegerLikeValue {
-    fn is_integer_like(&self) -> bool;
-}
-
-impl IntegerLikeValue for Value {
-    fn is_integer_like(&self) -> bool {
-        matches!(
-            self,
-            Value::Int8(_)
-                | Value::Int16(_)
-                | Value::Int32(_)
-                | Value::Int64(_)
-                | Value::Int128(_)
-                | Value::Uint8(_)
-                | Value::Uint16(_)
-                | Value::Uint32(_)
-                | Value::Uint64(_)
-                | Value::Uint128(_)
-        )
-    }
 }
 
 #[cfg(test)]
@@ -454,6 +427,33 @@ mod tests {
     /// That is not a merge error: the other shards still decide the group's value, and the group is present only because a
     /// row exists. Previously the first `NULL` partial failed the whole merge (`aggregate merge on null`), so a grouped
     /// `SUM(x)` could not run at all when one shard's values were all NULL.
+    #[test]
+    fn sums_of_shards_are_exact_and_group_by_the_rule_of_equality() {
+        let row = |key: Value, total: Value| {
+            BTreeMap::from([("country".to_owned(), key), ("total".to_owned(), total)])
+        };
+        let decimal = |text: &str| Value::Decimal(text.parse().expect("decimal"));
+        let big = 9_007_199_254_740_993_i64;
+        let left = rows_blob(vec![
+            row(Value::Int64(5), decimal("12345678901234567890.1")),
+            row(Value::Int64(6), Value::Int64(big)),
+        ]);
+        let right = rows_blob(vec![
+            row(Value::Float64(5.0), decimal("0.2")),
+            row(Value::Int64(6), Value::Int64(1)),
+        ]);
+        let merged = merge_aggregate_blobs(&left, &right, &sum_spec()).expect("merge");
+        let decoded = GqlWireRows::decode_blob(&merged)
+            .expect("decode")
+            .try_into_value_rows()
+            .expect("values");
+        let totals: Vec<_> = decoded.iter().map(|row| row["total"].clone()).collect();
+        assert_eq!(
+            totals,
+            [decimal("12345678901234567890.3"), Value::Int64(big + 1)]
+        );
+    }
+
     #[test]
     fn a_null_partial_contributes_nothing_to_a_sum() {
         let left = rows_blob(vec![null_metric_row(&[("country", "US")], "total")]);

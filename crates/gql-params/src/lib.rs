@@ -234,7 +234,7 @@ impl IntoGqlParam for Vec<u8> {
 }
 
 #[cfg(feature = "decimal")]
-impl IntoGqlParam for rust_decimal::Decimal {
+impl IntoGqlParam for leaph_gql_value::types::Decimal {
     fn into_gql_param(self) -> GqlValue {
         self.into()
     }

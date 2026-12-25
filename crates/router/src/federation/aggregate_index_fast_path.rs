@@ -218,16 +218,18 @@ pub fn try_aggregate_index_fast_path(
     })
 }
 
-/// Build a [`GqlQueryResult`] from index posting bucket counts.
+/// Build a [`GqlQueryResult`] from index posting bucket counts, or `None` where a key of the index
+/// does not give its value back: 5 and 5.0 have one key, so that of a number leaves its type open.
 pub fn gql_query_result_from_posting_counts(
     fast_path: &AggregateIndexFastPath,
     counts: Vec<ValuePostingCount>,
-) -> Result<GqlQueryResult, String> {
-    let mut rows: Vec<BTreeMap<String, Value>> = counts
+) -> Result<Option<GqlQueryResult>, String> {
+    let rows = counts
         .into_iter()
         .map(|entry| {
-            let group_value = index_key_bytes_to_value(&entry.encoded_value)
-                .unwrap_or(Value::Bytes(entry.encoded_value));
+            let Some(group_value) = index_key_bytes_to_value(&entry.encoded_value) else {
+                return Ok(None);
+            };
             let mut row = BTreeMap::new();
             row.insert(fast_path.group_key_column.clone(), group_value);
             row.insert(
@@ -237,9 +239,12 @@ pub fn gql_query_result_from_posting_counts(
                         .map_err(|_| format!("posting count overflow: {}", entry.count))?,
                 ),
             );
-            Ok(row)
+            Ok(Some(row))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Option<Vec<BTreeMap<String, Value>>>, String>>()?;
+    let Some(mut rows) = rows else {
+        return Ok(None);
+    };
     rows.sort_by(|left, right| compare_group_key_rows(left, right, &fast_path.group_key_column));
     let row_count = rows.len() as u64;
     let rows_blob = if rows.is_empty() {
@@ -252,7 +257,7 @@ pub fn gql_query_result_from_posting_counts(
                 .map_err(|e| e.to_string())?,
         )
     };
-    Ok(GqlQueryResult {
+    Ok(Some(GqlQueryResult {
         row_count,
         rows_blob,
         phase: None,
@@ -260,7 +265,7 @@ pub fn gql_query_result_from_posting_counts(
         truncated: None,
         search_chain_receipt: None,
         next_page: None,
-    })
+    }))
 }
 
 fn fast_path_aggregate_spec_matches(spec: &FederatedAggregateMerge) -> bool {
@@ -743,6 +748,28 @@ mod tests {
             &store, graph_id, 0, "region",
         );
         (store, graph_id)
+    }
+
+    #[test]
+    fn a_key_that_does_not_give_its_value_back_is_no_answer() {
+        let fast_path = AggregateIndexFastPath {
+            property_id: 1,
+            physical_index_id: PhysicalIndexId::new(1).expect("index id"),
+            group_key_column: "k".into(),
+            count_column: "cnt".into(),
+            min_count: 1,
+            index_anchors: Vec::new(),
+        };
+        let answer = |value: Value| {
+            let encoded_value = value_to_index_key_bytes(&value).unwrap().unwrap();
+            let counts = vec![ValuePostingCount {
+                encoded_value,
+                count: 2,
+            }];
+            gql_query_result_from_posting_counts(&fast_path, counts).unwrap()
+        };
+        assert!(answer(Value::Text("a".into())).is_some());
+        assert_eq!(answer(Value::Int64(5)), None);
     }
 
     #[test]

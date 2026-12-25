@@ -21,7 +21,6 @@ gleaph-gql-params = { workspace = true, features = [
 ] }
 leaph-gql-value.workspace = true
 half = { workspace = true, optional = true }
-rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
@@ -31,7 +30,6 @@ i256 = ["dep:ethnum", "leaph-gql-value/i256", "gleaph-gql-ic-wire/i256"]
 u256 = ["dep:ethnum", "leaph-gql-value/u256", "gleaph-gql-ic-wire/u256"]
 f16 = ["dep:half", "leaph-gql-value/f16", "gleaph-gql-ic-wire/f16"]
 decimal = [
-    "dep:rust_decimal",
     "leaph-gql-value/decimal",
     "gleaph-gql-ic-wire/decimal",
 ]

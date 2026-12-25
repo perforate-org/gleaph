@@ -92,7 +92,6 @@ pub fn encode_unique_value(value: &Value) -> UniqueKeyOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use leaph_gql::types::Decimal;
     use leaph_gql::value::ExtensionValue;
     use std::any::Any;
     use std::fmt;
@@ -130,7 +129,7 @@ mod tests {
     }
 
     fn decimal(text: &str) -> Value {
-        Value::Decimal(Decimal::parse(text).expect("decimal"))
+        Value::Decimal(text.parse().expect("decimal"))
     }
 
     #[test]
@@ -158,8 +157,10 @@ mod tests {
             claim(&Value::Text("a".into())),
             claim(&Value::Text("b".into()))
         );
-        // Exact decimal 0.1 and binary float 0.1 are not GQL-equal, so they must not collide.
-        assert_ne!(claim(&decimal("0.1")), claim(&Value::Float64(0.1)));
+        // A float is the shortest decimal that reads back as it: 0.1 is 0.1, but 0.1 + 0.2 is
+        // 0.30000000000000004.
+        assert_eq!(claim(&decimal("0.1")), claim(&Value::Float64(0.1)));
+        assert_ne!(claim(&decimal("0.3")), claim(&Value::Float64(0.1 + 0.2)));
     }
 
     #[test]

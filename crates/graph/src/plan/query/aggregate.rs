@@ -1,10 +1,12 @@
 //! `PlanOp::Aggregate` execution: grouping, accumulator state, and row slots for
 //! post-aggregate `Project` (`ExprKind::Aggregate` resolution).
 
+use std::collections::HashMap;
+
 use super::error::PlanQueryError;
 use super::executor::{PlanBinding, PlanRow};
-use leaph_gql::Value;
 use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+use leaph_gql::{GroupKey, Value};
 use leaph_gql_eval::aggregate::{Accumulator, Duplicates, Operands};
 use leaph_gql_eval::scalar::truthy;
 use leaph_gql_eval::sort_order::SortKey;
@@ -275,7 +277,6 @@ fn fold_row<E: PlanRowExprEval>(
 }
 
 struct GroupBucket {
-    key: Vec<Value>,
     rep_row: PlanRow,
     accumulators: Vec<Accumulator>,
 }
@@ -293,20 +294,21 @@ pub(crate) fn execute_aggregate<E: PlanRowExprEval>(
     }
 
     let mut groups: Vec<GroupBucket> = Vec::new();
+    let mut places: HashMap<Vec<GroupKey>, usize> = HashMap::new();
 
     for row in rows {
-        let key: Vec<Value> = group_by
+        let key = group_by
             .iter()
-            .map(|e| eval.eval_expr_for_row(&row, e))
+            .map(|e| eval.eval_expr_for_row(&row, e).map(GroupKey::from))
             .collect::<Result<Vec<_>, _>>()?;
+        let place = *places.entry(key).or_insert(groups.len());
 
-        if let Some(group) = groups.iter_mut().find(|group| group.key == key) {
+        if let Some(group) = groups.get_mut(place) {
             fold_row(&mut group.accumulators, aggregates, eval, &row)?;
         } else {
             let mut accumulators = accumulators(aggregates)?;
             fold_row(&mut accumulators, aggregates, eval, &row)?;
             groups.push(GroupBucket {
-                key,
                 rep_row: row,
                 accumulators,
             });
@@ -320,7 +322,6 @@ fn execute_aggregate_empty_global(
     aggregates: &[AggregateSpec],
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
     let row = finalize_aggregate_row(GroupBucket {
-        key: Vec::new(),
         rep_row: PlanRow::new(),
         accumulators: accumulators(aggregates)?,
     })?;
@@ -786,6 +787,45 @@ mod tests {
         assert_eq!(
             out[0].get(&aggregate_slot_key(0)),
             Some(&PlanBinding::Value(Value::Int64(2)))
+        );
+    }
+
+    #[test]
+    fn groups_go_by_the_rule_of_equality() {
+        let rows = [
+            Value::Int64(5),
+            Value::Float64(5.0),
+            Value::Null,
+            Value::Int64(6),
+            Value::Null,
+        ]
+        .map(|value| row_value("v", value));
+        let out = execute_aggregate(
+            rows.to_vec(),
+            &[Expr::var("v")],
+            &[spec(
+                AggregateFunc::CountStar,
+                None,
+                None,
+                false,
+                None,
+                None,
+            )],
+            &TestRowEval,
+        )
+        .expect("groups");
+        let groups: Vec<_> = out
+            .iter()
+            .map(|row| (row.get("v"), row.get(&aggregate_slot_key(0))))
+            .collect();
+        let value = |value| PlanBinding::Value(value);
+        assert_eq!(
+            groups,
+            [
+                (Some(&value(Value::Int64(5))), Some(&value(Value::Int64(2)))),
+                (Some(&value(Value::Null)), Some(&value(Value::Int64(2)))),
+                (Some(&value(Value::Int64(6))), Some(&value(Value::Int64(1)))),
+            ]
         );
     }
 

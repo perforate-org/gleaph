@@ -10,17 +10,17 @@
 //! hidden columns.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use gleaph_gql_ic::{GqlWireRow, GqlWireRows, GqlWireValue};
 use gleaph_gql_integration::column_name::project_column_name;
 use gleaph_graph_kernel::plan_exec::ExecutePlanResult;
-use leaph_gql::Value;
 use leaph_gql::ast::{
     AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause, SortDirection, SortItem,
 };
 use leaph_gql::numeric_ops::eval_binary_numeric;
 use leaph_gql::token::Span;
+use leaph_gql::{GroupKey, Value};
 use leaph_gql_eval::sort_order::{Incomparable, SortKey, try_sort_by};
 use leaph_gql_planner::expr_children::for_each_immediate_child_expr;
 use leaph_gql_planner::plan::{AggregateSpec, KeyOrder, PhysicalPlan, PlanOp, ProjectColumn};
@@ -712,7 +712,7 @@ impl Finish {
             rows = kept;
         }
         if self.distinct == Distinct::Distinct {
-            let mut seen = BTreeSet::new();
+            let mut seen = HashSet::new();
             let mut kept = Vec::with_capacity(rows.len());
             for row in rows {
                 if seen.insert(self.visible_key(&row)?) {
@@ -741,13 +741,18 @@ impl Finish {
         Ok(())
     }
 
-    fn visible_key(&self, row: &GqlWireRow) -> Result<Vec<u8>, String> {
-        let visible: Vec<&(String, GqlWireValue)> = row
-            .columns
+    fn visible_key(&self, row: &GqlWireRow) -> Result<Vec<(String, GroupKey)>, String> {
+        row.columns
             .iter()
             .filter(|(name, _)| !self.hidden.contains(name))
-            .collect();
-        candid::encode_one(visible).map_err(|error| error.to_string())
+            .map(|(name, value)| {
+                let value = value.try_into_gql_value_ref();
+                Ok((
+                    name.clone(),
+                    value.map_err(|error| error.to_string())?.into(),
+                ))
+            })
+            .collect()
     }
 
     fn sorted(&self, rows: Vec<GqlWireRow>) -> Result<Vec<GqlWireRow>, String> {

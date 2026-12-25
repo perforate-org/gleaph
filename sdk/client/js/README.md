@@ -15,7 +15,7 @@ wire conversions by hand.
 | Float32/64                    | `number`                                                  |
 | Float128                      | `GqlFloat128`                                             |
 | Float256                      | `GqlFloat256`                                             |
-| Decimal                       | `GqlDecimal` (decimal.js)                                 |
+| Decimal                       | `GqlDecimal` (decimal.js, 38 digits)                      |
 | Date                          | `Temporal.PlainDate`                                      |
 | Time / LocalTime              | `Temporal.PlainTime`                                      |
 | DateTime                      | `Temporal.Instant`                                        |

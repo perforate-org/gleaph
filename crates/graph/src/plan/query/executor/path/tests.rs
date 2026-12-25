@@ -346,19 +346,19 @@ mod path_test_helpers {
                     span: Span::DUMMY,
                     condition: Expr::new(ExprKind::Literal(Value::Float32(1.0))),
                     result: Expr::new(ExprKind::Literal(Value::Decimal(
-                        Decimal::parse("0.10").expect("decimal"),
+                        "0.10".parse().expect("decimal"),
                     ))),
                 },
                 WhenClause {
                     span: Span::DUMMY,
                     condition: Expr::new(ExprKind::Literal(Value::Float32(100.0))),
                     result: Expr::new(ExprKind::Literal(Value::Decimal(
-                        Decimal::parse("0.21").expect("decimal"),
+                        "0.21".parse().expect("decimal"),
                     ))),
                 },
             ],
             else_clause: Some(Box::new(Expr::new(ExprKind::Literal(Value::Decimal(
-                Decimal::from_i64(0),
+                Decimal::from(0_i64),
             ))))),
         })
     }

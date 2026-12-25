@@ -4,7 +4,7 @@
 //! walk the prefix before it dispatches the write, the Graph to refuse a walk it cannot finish.
 
 use leaph_gql::types::EdgeDirection;
-use leaph_gql_planner::plan::PlanOp;
+use leaph_gql_planner::plan::{MergeBy, PlanOp};
 
 /// Whether `op` changes the graph: the ops a write's tail starts with.
 #[must_use]
@@ -48,6 +48,7 @@ pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
 pub fn writes_after_walk(tail: &[PlanOp]) -> bool {
     tail.iter().enumerate().all(|(at, op)| match op {
         PlanOp::Merge {
+            by: MergeBy::Pattern,
             matcher,
             on_match,
             on_create,
@@ -176,6 +177,7 @@ pub fn merges_across(ops: &[PlanOp]) -> bool {
     let reads_no_graph = reads_no_graph(prefix);
     let Some((
         PlanOp::Merge {
+            by: MergeBy::Pattern,
             matcher,
             on_match,
             on_create,
@@ -202,7 +204,10 @@ pub fn merges_across(ops: &[PlanOp]) -> bool {
 #[must_use]
 pub fn merged_new_end(merge: &PlanOp) -> Option<&[PlanOp]> {
     let PlanOp::Merge {
-        matcher, on_create, ..
+        by: MergeBy::Pattern,
+        matcher,
+        on_create,
+        ..
     } = merge
     else {
         return None;

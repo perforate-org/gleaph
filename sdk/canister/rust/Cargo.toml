@@ -26,7 +26,6 @@ serde_json.workspace = true
 ethnum.workspace = true
 f256.workspace = true
 half.workspace = true
-rust_decimal.workspace = true
 
 [features]
 default = ["i256", "u256", "f16", "decimal", "temporal-jiff"]
