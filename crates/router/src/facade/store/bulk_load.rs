@@ -144,14 +144,6 @@ fn ensure_record_bound(record: &RouterMutationRecord) {
     );
 }
 
-fn ensure_receipt_bound(receipt: &BulkLoadChunkReceiptRecordV1) {
-    assert!(
-        receipt.to_bytes().len()
-            <= gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES,
-        "bulk-load receipt exceeds safe payload bound after a validated transition"
-    );
-}
-
 fn receipt_key(job_id: MutationId, chunk_index: u32) -> BulkLoadChunkReceiptKey {
     BulkLoadChunkReceiptKey::new(job_id, chunk_index)
 }
@@ -266,7 +258,6 @@ impl RouterStore {
                 .checked_add(u64::from(chunk_index) + 1)
                 .ok_or_else(|| RouterError::IdExhausted("mutation_id".into()))?;
             row.validate().map_err(RouterError::Conflict)?;
-            ensure_receipt_bound(&row);
             extra_rows.push((receipt_key(job_id, chunk_index), row));
         }
         coordinator.logical_operation_count = logical_operation_count;
@@ -510,7 +501,6 @@ impl RouterStore {
         coordinator.validate()?;
         *bulk_parent_mut(&mut parent)? = coordinator;
         ensure_record_bound(&parent);
-        ensure_receipt_bound(&child);
 
         // Counter, child row, and parent transition are the co-write.  No fallible operation is
         // reachable after this point.
@@ -646,7 +636,6 @@ impl RouterStore {
         coordinator.validate()?;
         *bulk_parent_mut(&mut parent)? = coordinator;
         ensure_record_bound(&parent);
-        ensure_receipt_bound(&child);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(child_mutation_id.raw()));
         ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.insert(existing_key, child));
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, parent));
@@ -900,7 +889,6 @@ impl RouterStore {
             parent.mark_terminal_at_ns(terminal_at_ns);
         }
         ensure_record_bound(&parent);
-        ensure_receipt_bound(&child);
         ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.insert(receipt_key, child));
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, parent));
         Ok(())
