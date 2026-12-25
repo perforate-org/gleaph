@@ -57,6 +57,16 @@ pub fn encode<T: Serialize>(value: &T, what: &str) -> Vec<u8> {
     out
 }
 
+/// The length of [`encode`]'s result, without building it: what a bound on a stored record is
+/// measured with. Candid's length is not that, and costs its whole type table. Panics as
+/// [`encode`] does.
+pub fn encoded_len<T: Serialize>(value: &T, what: &str) -> usize {
+    let mut body = bincode::enc::write::SizeWriter::default();
+    bincode::serde::encode_into_writer(value, &mut body, CONFIG)
+        .unwrap_or_else(|error| panic!("encode {what}: {error}"));
+    1 + body.bytes_written
+}
+
 /// The one `T` that `bytes` hold. Panics on another layout, malformed or trailing bytes: stable
 /// memory holds only values this module wrote, so each is corruption or a stale layout that
 /// needs fresh state.
@@ -124,6 +134,7 @@ mod tests {
         let bytes = encode(&probe(), "probe");
         assert_eq!(bytes.first(), Some(&(RecordLayout::CURRENT as u8)));
         assert_eq!(decode::<Probe>(&bytes, "probe"), probe());
+        assert_eq!(encoded_len(&probe(), "probe"), bytes.len());
     }
 
     #[test]

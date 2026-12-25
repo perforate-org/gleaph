@@ -1,7 +1,7 @@
 //! Router-owned label stats aggregates and client mutation records (ADR 0015).
 
 use crate::state::RouterError;
-use candid::{CandidType, Encode, Principal};
+use candid::{CandidType, Principal};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::plan_exec::{
@@ -13,6 +13,7 @@ use gleaph_graph_kernel::plan_exec::{
     ordered_edge_batch_graph_request_fingerprint, ordered_mixed_batch_graph_request_fingerprint,
     ordered_vertex_batch_graph_request_fingerprint,
 };
+use gleaph_graph_kernel::stable_record;
 use gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
 use ic_stable_structures::storable::{Bound, Storable};
 use serde::{Deserialize, Serialize};
@@ -666,10 +667,8 @@ impl BulkLoadCoordinatorV1 {
                 "bulk-load receipt GC cursor requires terminal lifecycle".into(),
             ));
         }
-        let encoded = Encode!(self).map_err(|error| {
-            RouterError::Internal(format!("bulk-load coordinator encode failed: {error}"))
-        })?;
-        if encoded.len() > MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES {
+        let stored = stable_record::encoded_len(self, "BulkLoadCoordinatorV1");
+        if stored > MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES {
             return Err(RouterError::InvalidArgument(
                 "bulk-load coordinator exceeds the safe stable payload bound".into(),
             ));

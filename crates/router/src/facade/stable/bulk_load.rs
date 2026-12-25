@@ -12,7 +12,7 @@
 )]
 
 use crate::types::{AtomicInsertReceiptV1, BulkLoadChunkV1, BulkLoadEdgeV1};
-use candid::{CandidType, Encode};
+use candid::CandidType;
 use gleaph_graph_kernel::plan_exec::{
     MutationId, OrderedEdgeBatchGraphRequest, OrderedVertexBatchGraphRequest,
     ordered_edge_batch_graph_request_fingerprint, ordered_vertex_batch_graph_request_fingerprint,
@@ -88,7 +88,7 @@ impl Storable for BulkLoadChunkReceiptKey {
 /// Durable progress for one child chunk.  `CanonicalPending` is the only state that permits a
 /// first client replay dispatch; maintenance recovery may advance the later states only after
 /// Graph evidence exists.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BulkLoadChunkProgressV1 {
     CanonicalPending,
     CanonicalCommitted,
@@ -109,7 +109,7 @@ impl BulkLoadChunkProgressV1 {
 
 /// One immutable child Graph request retained for exact replay.  The mutation id is kept beside
 /// the request in [`BulkLoadChunkReceiptRecordV1`] and is never embedded in this envelope.
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BulkLoadGraphRequestV1 {
     Vertex(gleaph_graph_kernel::plan_exec::OrderedVertexBatchGraphRequestV1),
     Edge(gleaph_graph_kernel::plan_exec::OrderedEdgeBatchGraphRequestV1),
@@ -157,7 +157,7 @@ impl BulkLoadGraphRequestV1 {
 }
 
 /// Graph's exact canonical receipt, retained until the Graph journal retirement call succeeds.
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BulkLoadGraphReceiptV1 {
     Vertex(gleaph_graph_kernel::plan_exec::GraphOrderedVertexBatchReceiptV1),
     Edge(gleaph_graph_kernel::plan_exec::GraphOrderedEdgeBatchReceiptV1),
@@ -249,7 +249,7 @@ impl BulkLoadChunkEnvelopeV1 {
 }
 
 /// Stable value for one `(job, chunk_index)` row.
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BulkLoadChunkReceiptRecordV1 {
     /// Router-owned fingerprint of the normalized incoming chunk. Retained as the resume
     /// idempotency key; the chunk envelope itself is not persisted (its only role was read-time
@@ -276,6 +276,9 @@ pub struct BulkLoadChunkReceiptRecordV1 {
 }
 
 impl BulkLoadChunkReceiptRecordV1 {
+    /// What the stable codec calls this record when it fails.
+    const RECORD: &str = "BulkLoadChunkReceiptRecordV1";
+
     /// Validate every cross-field invariant before a receipt-map write.  The parent store facade
     /// additionally checks job identity, target pinning, and active-child agreement.
     pub fn validate(&self) -> Result<(), String> {
@@ -400,9 +403,8 @@ impl BulkLoadChunkReceiptRecordV1 {
                 }
             }
         }
-        let encoded =
-            Encode!(self).map_err(|error| format!("bulk-load receipt encode failed: {error}"))?;
-        if encoded.len() > MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES {
+        let stored = stable_record::encoded_len(self, Self::RECORD);
+        if stored > MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES {
             return Err("bulk-load chunk receipt exceeds the safe payload bound".into());
         }
         Ok(())
@@ -453,15 +455,15 @@ impl Storable for BulkLoadChunkReceiptRecordV1 {
     // Rewritten on each progress step of a chunk, so it is stored as bincode, not Candid
     // (`bulk_load_update_progress_64_rows`: its Candid encode and decode were 79 % of a step).
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(stable_record::encode(self, "BulkLoadChunkReceiptRecordV1"))
+        Cow::Owned(stable_record::encode(self, Self::RECORD))
     }
 
     fn into_bytes(self) -> Vec<u8> {
-        stable_record::encode(&self, "BulkLoadChunkReceiptRecordV1")
+        stable_record::encode(&self, Self::RECORD)
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        let row: Self = stable_record::decode(bytes.as_ref(), "BulkLoadChunkReceiptRecordV1");
+        let row: Self = stable_record::decode(bytes.as_ref(), Self::RECORD);
         row.validate()
             .unwrap_or_else(|error| panic!("invalid durable bulk-load receipt: {error}"));
         row
@@ -601,6 +603,24 @@ mod tests {
     }
 
     #[test]
+    fn a_receipt_is_bounded_by_the_bytes_it_is_stored_in() {
+        let (_, mut row) = fixture_active_row();
+        row.graph_request = None;
+        row.graph_request_fingerprint = None;
+        row.updated_row_count = Some(0);
+        let fill = |row: &mut BulkLoadChunkReceiptRecordV1, bytes: usize| {
+            row.resolved_update_vertex_ids = Some(vec![vec![7; bytes]]);
+            row.to_bytes().len()
+        };
+        let limit = MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
+        let around = limit - (fill(&mut row, limit) - limit);
+        assert_eq!(fill(&mut row, around), limit);
+        assert_eq!(row.validate(), Ok(()));
+        assert_eq!(fill(&mut row, around + 1), limit + 1);
+        assert!(row.validate().is_err());
+    }
+
+    #[test]
     fn bulk_load_receipt_decode_revalidates_tampered_graph_request() {
         let (key, row) = fixture_active_row();
         let mut tampered = row;
@@ -609,7 +629,7 @@ mod tests {
             panic!("vertex fixture request");
         };
         request.items.push(request.items[0].clone());
-        let bytes = Encode!(&tampered).expect("encode tampered receipt");
+        let bytes = tampered.to_bytes().into_owned();
         let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             BulkLoadChunkReceiptRecordV1::from_bytes(Cow::Owned(bytes))
         }));
