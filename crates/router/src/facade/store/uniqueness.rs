@@ -17,6 +17,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gleaph_gql_ic::{UniqueKeyOutcome, UniqueKeyRejection, encode_unique_value};
+use gleaph_gql_integration::number_type::kept_as;
+use gleaph_graph_kernel::declared_number::{DeclaredNumber, DeclaringLabel};
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, MutationId, ResolvedLabelTable, ResolvedPropertyTable,
@@ -186,6 +188,17 @@ impl RouterStore {
                              computed expressions are not yet supported (ADR 0030)",
                             assignment.name
                         )));
+                    };
+                    // The shard keeps a number as the declared type, and its value is the key.
+                    let label_ids = labels.iter().filter_map(|label| {
+                        let mut resolved = resolved_labels.vertex.iter();
+                        let entry = resolved.find(|entry| entry.name == label.name.as_ref())?;
+                        Some(DeclaringLabel::Vertex(entry.id))
+                    });
+                    let declared = &resolved_properties.declared_numbers;
+                    let value = match DeclaredNumber::of(declared, property_id, label_ids) {
+                        Some(number) => kept_as(value, number),
+                        None => value,
                     };
                     match encode_unique_value(&value) {
                         // ADR 0030: route each claim by the constraint's frozen strategy.
@@ -823,6 +836,7 @@ mod tests {
                 name: "email".into(),
                 id: property_id,
             }],
+            declared_numbers: vec![],
         };
         (store, graph_id, resolved_labels, resolved_properties)
     }
@@ -843,6 +857,31 @@ mod tests {
             other => panic!("expected a claim, got {other:?}"),
         };
         assert_eq!(claims.federated[0].encoded_value, expected);
+    }
+
+    /// The shard rounds a number to its declared type, and the claim is for what it keeps.
+    #[test]
+    fn a_claim_is_for_the_number_that_the_shard_keeps() {
+        use gleaph_graph_kernel::declared_number::NumberType;
+        let (store, graph_id, labels, mut properties) = setup_user_email_constraint();
+        properties.declared_numbers.push(DeclaredNumber {
+            property: properties.properties[0].id,
+            label: DeclaringLabel::Vertex(labels.vertex[0].id),
+            number: NumberType::Decimal {
+                precision: Some(10),
+                scale: Some(2),
+            },
+        });
+        let claim = |gql: &str| {
+            let plans = plans_for(gql);
+            let claims =
+                store.plan_unique_claims(graph_id, &plans, &BTreeMap::new(), &labels, &properties);
+            claims.expect("admitted").federated[0].encoded_value.clone()
+        };
+        assert_eq!(
+            claim("INSERT (n:User {email: 2.505})"),
+            claim("INSERT (n:User {email: 2.51M})")
+        );
     }
 
     #[test]
@@ -925,7 +964,10 @@ mod tests {
             vertex: vec![],
             edge: vec![],
         };
-        let property_resolved = ResolvedPropertyTable { properties: vec![] };
+        let property_resolved = ResolvedPropertyTable {
+            properties: vec![],
+            declared_numbers: vec![],
+        };
         let plans = plans_for("INSERT (n:User {email: 'a@x'})");
         let claims = store
             .plan_unique_claims(

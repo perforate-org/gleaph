@@ -390,6 +390,7 @@ fn inline_cost_execution_context(
             name: "distance".to_string(),
             id: property_id,
         }],
+        declared_numbers: vec![],
     };
     GqlExecutionContext {
         resolved_labels: Some(
@@ -2883,6 +2884,7 @@ fn inline_read_execution_context(
             name: "distance".to_string(),
             id: property_id,
         }],
+        declared_numbers: vec![],
     };
     GqlExecutionContext {
         resolved_labels: Some(
@@ -3191,6 +3193,7 @@ fn inline_struct_read_execution_context(
             name: "stats".to_string(),
             id: property_id,
         }],
+        declared_numbers: vec![],
     };
     GqlExecutionContext {
         resolved_labels: Some(

@@ -12035,6 +12035,7 @@ mod tests {
                 name: "email".into(),
                 id: property_id,
             }],
+            declared_numbers: vec![],
         };
         store
             .record_router_mutation_shards(

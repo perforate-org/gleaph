@@ -4,6 +4,7 @@ use std::fmt;
 
 use candid::Principal;
 use gleaph_gql_ic::principal_to_value;
+use gleaph_graph_kernel::declared_number::DeclaredNumber;
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyProfile, EdgeLabelId, PropertyId, VertexLabelId,
 };
@@ -265,6 +266,14 @@ impl GqlExecutionContext {
         {
             None
         }
+    }
+
+    /// The number types that the graph type declares the properties of this write with.
+    #[must_use]
+    pub fn declared_numbers(&self) -> &[DeclaredNumber] {
+        self.resolved_properties
+            .as_ref()
+            .map_or(&[], PropertyIndex::declared_numbers)
     }
 
     /// How a shard names the labels and properties of the elements this execution hands over.

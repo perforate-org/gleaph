@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 candid.workspace = true
 leaph-gql = { workspace = true, features = ["f128", "f256"] }
+leaph-gql-eval.workspace = true
 leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-graph-kernel.workspace = true
 gleaph-message-sizing.workspace = true

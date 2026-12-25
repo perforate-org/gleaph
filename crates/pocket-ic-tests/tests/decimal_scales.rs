@@ -94,3 +94,43 @@ fn declared_columns_and_what_is_reckoned_from_them_name_their_digits() {
     let count = gql_query_as_admin(&env, "MATCH (i:Item) RETURN i.qty AS qty");
     assert_eq!(count.decimal_scales, None);
 }
+
+/// The literal `2.50` is a float: the declared type makes it a decimal, however it is written.
+#[test]
+fn a_write_keeps_its_numbers_as_the_declared_type() {
+    let env = install_single_shard_federation();
+    gql_mutate_as_admin(
+        &env,
+        "CREATE GRAPH TYPE IF NOT EXISTS shop_type { NODE Item LABEL Item \
+         { name STRING, price DECIMAL(10, 2) }, \
+         DIRECTED EDGE Sold LABEL Sold { price DECIMAL(10, 2) } CONNECTING (Item -> Item) } \
+         NEXT CREATE GRAPH IF NOT EXISTS gleaph.pocket_ic TYPED shop_type",
+        "kept_numbers_schema",
+    );
+    let price = || {
+        let read = "MATCH (i:Item)-[s:Sold]->(i) RETURN i.price, s.price AS sold";
+        texts(&gql_query_as_admin(&env, read))
+    };
+    let write = |gql: &str, id: &str| {
+        gql_mutate_as_admin(&env, gql, id);
+    };
+
+    write(
+        "INSERT (i:Item {name: 'pen', price: 2.50})-[:Sold {price: 0.1}]->(i)",
+        "kept_numbers_insert",
+    );
+    assert_eq!(price(), ["i.price=2.50", "sold=0.10"]);
+
+    // No label is named, so only the shard knows what the vertex declares.
+    write(
+        "MATCH (i {name: 'pen'})-[s]->() SET i.price = 3, s.price = 1.005",
+        "kept_numbers_set",
+    );
+    assert_eq!(price(), ["i.price=3.00", "sold=1.01"]);
+
+    write(
+        "MATCH (i:Item) SET i = {name: 'pen', price: 4.5}",
+        "kept_numbers_replace",
+    );
+    assert_eq!(price(), ["i.price=4.50", "sold=1.01"]);
+}

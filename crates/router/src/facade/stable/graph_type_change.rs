@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use gleaph_gql_integration::number_type::{kept_as, number_type};
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
 use leaph_gql::Value;
 use leaph_gql::ast::{
@@ -217,17 +218,19 @@ impl FillChanges {
                                 "its node type has more than one label",
                             ));
                         };
-                        let value = literal(default)
-                            .ok_or_else(|| {
-                                refuse_fill(&property.name, label, "its default is not a literal")
-                            })?
-                            .to_binary_bytes()
-                            .map_err(|error| {
-                                RouterError::InvalidArgument(format!(
-                                    "default of `{}` does not encode: {error}",
-                                    property.name
-                                ))
-                            })?;
+                        let written = literal(default).ok_or_else(|| {
+                            refuse_fill(&property.name, label, "its default is not a literal")
+                        })?;
+                        let kept = match number_type(&property.value_type) {
+                            Some(number) => kept_as(written, number),
+                            None => written,
+                        };
+                        let value = kept.to_binary_bytes().map_err(|error| {
+                            RouterError::InvalidArgument(format!(
+                                "default of `{}` does not encode: {error}",
+                                property.name
+                            ))
+                        })?;
                         self.start.push((
                             Declared {
                                 graph_id,

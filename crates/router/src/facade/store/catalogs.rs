@@ -23,13 +23,15 @@ use crate::facade::stable::reservation_catalog::ProofShard;
 use crate::state::RouterError;
 use crate::types::{EdgeLabelId, PropertyId, VertexLabelId};
 use candid::Principal;
+use gleaph_gql_integration::number_type::number_type;
+use gleaph_graph_kernel::declared_number::{DeclaredNumber, DeclaringLabel};
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, GraphId};
 use gleaph_graph_kernel::plan_exec::{
     EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel, ResolvedInlineSchema,
     ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable, ResolvedVertexColumn,
     ResolvedVertexLabel,
 };
-use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
+use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, KeyLabelSet, ValueType};
 use leaph_gql::type_check::{
     GraphTypePropertySchema, PropertySchema, collect_graph_type_vocabulary,
 };
@@ -111,16 +113,15 @@ fn flatten_inline_record_fields(
 }
 
 fn edge_schema_keys(edge: &EdgeTypeDef) -> Vec<String> {
-    let mut keys = edge
-        .label_set
-        .as_ref()
-        .map_or_default(|labels| labels.labels.clone());
-    if keys.is_empty()
-        && let Some(name) = &edge.name
-    {
-        keys.push(name.clone());
+    schema_labels(edge.label_set.as_ref(), edge.name.as_ref())
+}
+
+/// The labels an element of a type has: the ones it lists, else its type's name.
+fn schema_labels(label_set: Option<&KeyLabelSet>, name: Option<&String>) -> Vec<String> {
+    match label_set {
+        Some(set) if !set.labels.is_empty() => set.labels.clone(),
+        _ => name.cloned().into_iter().collect(),
     }
-    keys
 }
 
 fn inline_scalar_type(value_type: &ValueType) -> Result<InlineScalarType, RouterError> {
@@ -250,6 +251,7 @@ impl RouterStore {
             let id = self.lookup_property_id(graph_id, &name)?;
             properties.properties.push(ResolvedProperty { name, id });
         }
+        self.declare_numbers(graph_id, &mut properties)?;
         Ok((labels, properties))
     }
 
@@ -286,6 +288,7 @@ impl RouterStore {
                 name,
             });
         }
+        self.declare_numbers(graph_id, &mut properties)?;
         Ok((labels, properties))
     }
 
@@ -320,6 +323,7 @@ impl RouterStore {
                 name,
             });
         }
+        self.declare_numbers(graph_id, &mut properties)?;
         Ok((labels, properties))
     }
 
@@ -1381,7 +1385,72 @@ impl RouterStore {
                 }
             });
         }
+        if plans.iter().any(PhysicalPlan::has_dml) {
+            self.declare_numbers(graph_id, &mut out)?;
+        }
         Ok(out)
+    }
+
+    /// Gives `table`, the properties of a write, the number types that the graph's type declares
+    /// them with, label by label: the shard that writes knows which labels an element has
+    /// (ADR 0174). A graph without a type declares none.
+    ///
+    /// # Errors
+    ///
+    /// The error of reading the graph's type, or of looking up a label it names.
+    fn declare_numbers(
+        &self,
+        graph_id: GraphId,
+        table: &mut ResolvedPropertyTable,
+    ) -> Result<(), RouterError> {
+        if table.properties.is_empty() {
+            return Ok(());
+        }
+        let Some(definition) =
+            crate::facade::stable::graph_type_catalog::parsed_graph_type_definition_for_graph_id(
+                graph_id,
+            )?
+        else {
+            return Ok(());
+        };
+        for element in &definition.elements {
+            let (labels, properties) = match element {
+                GraphTypeElement::Node(node) => (
+                    schema_labels(node.label_set.as_ref(), node.name.as_ref()),
+                    &node.properties,
+                ),
+                GraphTypeElement::Edge(edge) => (edge_schema_keys(edge), &edge.properties),
+            };
+            for declared in properties {
+                let Some(number) = number_type(&declared.value_type) else {
+                    continue;
+                };
+                let Some(property) = table
+                    .properties
+                    .iter()
+                    .find(|entry| entry.name == declared.name)
+                    .map(|entry| entry.id)
+                else {
+                    continue;
+                };
+                for name in &labels {
+                    let label = match element {
+                        GraphTypeElement::Node(_) => {
+                            DeclaringLabel::Vertex(self.lookup_vertex_label_id(graph_id, name)?)
+                        }
+                        GraphTypeElement::Edge(_) => {
+                            DeclaringLabel::Edge(self.lookup_edge_label_id(graph_id, name)?)
+                        }
+                    };
+                    table.declared_numbers.push(DeclaredNumber {
+                        property,
+                        label,
+                        number,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The vertex columns of the resolved `properties` of a write, from the graph's type: a shard

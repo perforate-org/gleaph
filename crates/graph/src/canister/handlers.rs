@@ -9,6 +9,7 @@ use std::cell::Cell;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId, LocalVertexId};
 use gleaph_graph_kernel::page::{NOT_PAGEABLE_WIRE_PREFIX, PagePosition, PageRequest};
 
+use crate::declared_numbers::{keep_edge_values, keep_vertex_values};
 use crate::facade::mutation_executor::{insert_vertices_with, validate_vertex_insert_items};
 use crate::facade::{BatchEdgeInput, FederationRouting, GraphMetadata, GraphStore};
 use crate::gql_execution_context::{GqlExecutionContext, PageStart, ScanPosition};
@@ -436,7 +437,7 @@ async fn execute_ordered_edge_batch_impl(
         .items
         .iter()
         .map(|item| {
-            let initial_edge_properties = item
+            let mut initial_edge_properties = item
                 .resolved_initial_edge_properties
                 .iter()
                 .map(|property| {
@@ -449,6 +450,11 @@ async fn execute_ordered_edge_batch_impl(
                     Ok((property.property_id, value))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            keep_edge_values(
+                &request.resolved_properties.declared_numbers,
+                item.catalog_edge_label_id,
+                &mut initial_edge_properties,
+            );
             Ok(BatchEdgeInput {
                 source_vertex_id: item.source_local_vertex_id.into(),
                 target: item.target.into(),
@@ -536,7 +542,7 @@ async fn execute_ordered_edge_batch_resumable(
     }
     let mut edges = Vec::with_capacity(request.items.len());
     for item in &request.items {
-        let initial_edge_properties = item
+        let mut initial_edge_properties = item
             .resolved_initial_edge_properties
             .iter()
             .map(|property| {
@@ -549,6 +555,11 @@ async fn execute_ordered_edge_batch_resumable(
                 Ok((property.property_id, value))
             })
             .collect::<Result<Vec<_>, String>>()?;
+        keep_edge_values(
+            &request.resolved_properties.declared_numbers,
+            item.catalog_edge_label_id,
+            &mut initial_edge_properties,
+        );
         edges.push(BatchEdgeInput {
             source_vertex_id: item.source_local_vertex_id.into(),
             target: item.target.into(),
@@ -656,7 +667,7 @@ async fn execute_ordered_vertex_batch_impl(
                 .copied()
                 .map(gleaph_graph_kernel::entry::VertexLabelId::from_raw)
                 .collect();
-            let properties = item
+            let mut properties = item
                 .resolved_initial_properties
                 .iter()
                 .map(|property| {
@@ -669,6 +680,11 @@ async fn execute_ordered_vertex_batch_impl(
                     Ok((property.property_id, value))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            keep_vertex_values(
+                &request.resolved_properties.declared_numbers,
+                &labels,
+                &mut properties,
+            );
             Ok((labels, properties))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -805,7 +821,7 @@ async fn execute_ordered_vertex_batch_resumable(
             .copied()
             .map(gleaph_graph_kernel::entry::VertexLabelId::from_raw)
             .collect();
-        let properties = item
+        let mut properties = item
             .resolved_initial_properties
             .iter()
             .map(|property| {
@@ -818,6 +834,11 @@ async fn execute_ordered_vertex_batch_resumable(
                 Ok((property.property_id, value))
             })
             .collect::<Result<Vec<_>, String>>()?;
+        keep_vertex_values(
+            &request.resolved_properties.declared_numbers,
+            &labels,
+            &mut properties,
+        );
         decoded.push((labels, properties));
     }
     validate_vertex_insert_items(&decoded)
@@ -946,7 +967,7 @@ pub async fn execute_ordered_mixed_batch(
     for operation in &request.operations {
         match operation {
             OrderedMixedGraphOperationV1::Vertex(item) => {
-                let properties = item
+                let mut properties = item
                     .resolved_initial_properties
                     .iter()
                     .map(|property| {
@@ -970,10 +991,15 @@ pub async fn execute_ordered_mixed_batch(
                     .copied()
                     .map(gleaph_graph_kernel::entry::VertexLabelId::from_raw)
                     .collect();
+                keep_vertex_values(
+                    &request.resolved_properties.declared_numbers,
+                    &labels,
+                    &mut properties,
+                );
                 vertices.push((labels, properties));
             }
             OrderedMixedGraphOperationV1::Edge(item) => {
-                let properties = item
+                let mut properties = item
                     .resolved_initial_edge_properties
                     .iter()
                     .map(|property| {
@@ -991,6 +1017,11 @@ pub async fn execute_ordered_mixed_batch(
                         ))
                     })
                     .collect::<Result<Vec<_>, String>>()?;
+                keep_edge_values(
+                    &request.resolved_properties.declared_numbers,
+                    item.catalog_edge_label_id,
+                    &mut properties,
+                );
                 edge_properties.push(properties);
             }
         }
@@ -3382,6 +3413,7 @@ mod tests {
     use super::*;
     use candid::Principal;
     use gleaph_gql_ic::encode_gql_params_blob;
+    use gleaph_graph_kernel::declared_number::{DeclaredNumber, DeclaringLabel};
     use gleaph_graph_kernel::entry::VertexId;
     use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId};
     use gleaph_graph_kernel::federation::{BulkIngestFinalizeArgs, ElementIdEncodingKey, ShardId};
@@ -5132,6 +5164,162 @@ mod tests {
             store.mutation_journal_entry(mutation_id).is_some(),
             "fresh ordered execution must persist its journal"
         );
+    }
+
+    /// Every batch that a new element can come in keeps its numbers as the types that its labels
+    /// declare (ADR 0174), and leaves the numbers of other labels as they are.
+    #[test]
+    fn ordered_batches_keep_numbers_as_the_declared_types() {
+        use gleaph_graph_kernel::declared_number::NumberType;
+        use gleaph_graph_kernel::entry::VertexLabelId;
+        use gleaph_graph_kernel::plan_exec::{OrderedEdgeTargetV1, ResolvedOrderedEdgePropertyV1};
+
+        const LABEL: u16 = 7_174;
+        let price = PropertyId::from_raw(7_174);
+        let edge_label = EdgeLabelId::from_raw(LABEL);
+        let store = GraphStore::new();
+        let graph_id = GraphId::from_raw(74);
+        let target_graph_canister = Principal::management_canister();
+        let indexed_property_catalog =
+            gleaph_graph_kernel::index::IndexedPropertyCatalog::default();
+        let mut resolved_properties = ResolvedPropertyTable::default();
+        for label in [
+            DeclaringLabel::Vertex(VertexLabelId::from_raw(LABEL)),
+            DeclaringLabel::Edge(edge_label),
+        ] {
+            resolved_properties.declared_numbers.push(DeclaredNumber {
+                property: price,
+                label,
+                number: NumberType::Decimal {
+                    precision: Some(10),
+                    scale: Some(2),
+                },
+            });
+        }
+        let written = || {
+            vec![ResolvedOrderedEdgePropertyV1 {
+                property_id: price,
+                value: Value::Float64(2.5).to_binary_bytes().expect("encode"),
+            }]
+        };
+        let kept = Some(Value::Decimal("2.5".parse().expect("decimal")));
+        let vertex = |label| OrderedVertexBatchGraphItemV1 {
+            resolved_vertex_labels: vec![label],
+            resolved_initial_properties: written(),
+        };
+        let price_of = |id: LocalVertexId| store.vertex_property(id.into(), price);
+        let price_from = |id: LocalVertexId| {
+            let edges = store.directed_out_edges(id.into()).expect("edges");
+            let [edge] = edges.as_slice() else {
+                panic!("expected one edge");
+            };
+            let label = gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(edge.label_id);
+            let edge = crate::facade::EdgeHandle::of_row(id.into(), label, edge)
+                .occurrence(gleaph_graph_kernel::entry::EdgeOrientation::Forward);
+            store.edge_property(edge, price).expect("edge property")
+        };
+
+        let mut mutation_id = 74_000;
+        for execution_mode in [
+            OrderedBatchExecutionModeV1::Atomic,
+            OrderedBatchExecutionModeV1::Resumable,
+        ] {
+            let request = OrderedVertexBatchGraphRequest::V1(OrderedVertexBatchGraphRequestV1 {
+                graph_id,
+                target_shard_id: TEST_SHARD_ID,
+                target_graph_canister,
+                resolved_labels: ResolvedLabelTable::default(),
+                resolved_properties: resolved_properties.clone(),
+                items: vec![vertex(LABEL), vertex(LABEL + 1)],
+            });
+            mutation_id += 1;
+            let args = OrderedVertexBatchGraphArgs::V1(OrderedVertexBatchGraphArgsV1 {
+                mutation_id: mutation_id.into(),
+                graph_request_fingerprint: ordered_vertex_batch_graph_request_fingerprint(&request)
+                    .expect("fingerprint"),
+                execution_mode,
+                indexed_property_catalog: indexed_property_catalog.clone(),
+                request,
+            });
+            let GraphOrderedVertexBatchResult::V1(GraphOrderedVertexBatchResultV1::Completed(
+                receipt,
+            )) = pollster::block_on(execute_ordered_vertex_batch(args)).expect("vertex batch")
+            else {
+                panic!("expected a completed vertex receipt");
+            };
+            let [declared, other] = receipt.allocated_vertex_ids[..] else {
+                panic!("expected two vertices");
+            };
+            assert_eq!(price_of(declared), kept, "{execution_mode:?}");
+            assert_eq!(price_of(other), Some(Value::Float64(2.5)));
+
+            let request = OrderedEdgeBatchGraphRequest::V1(OrderedEdgeBatchGraphRequestV1 {
+                graph_id,
+                target_shard_id: TEST_SHARD_ID,
+                target_graph_canister,
+                resolved_labels: ResolvedLabelTable::default(),
+                resolved_properties: resolved_properties.clone(),
+                items: vec![OrderedEdgeBatchGraphItemV1 {
+                    source_local_vertex_id: declared,
+                    target: OrderedEdgeTargetV1::Local(other),
+                    directed: true,
+                    catalog_edge_label_id: Some(edge_label),
+                    inline_property_bytes: Vec::new(),
+                    resolved_initial_edge_properties: written(),
+                }],
+            });
+            mutation_id += 1;
+            let args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
+                mutation_id: mutation_id.into(),
+                graph_request_fingerprint: ordered_edge_batch_graph_request_fingerprint(&request)
+                    .expect("fingerprint"),
+                execution_mode,
+                indexed_property_catalog: indexed_property_catalog.clone(),
+                request,
+            });
+            pollster::block_on(execute_ordered_edge_batch(args)).expect("edge batch");
+            assert_eq!(price_from(declared), kept, "{execution_mode:?}");
+        }
+
+        let request = OrderedMixedBatchGraphRequest::V1(OrderedMixedBatchGraphRequestV1 {
+            graph_id,
+            target_shard_id: TEST_SHARD_ID,
+            target_graph_canister,
+            resolved_labels: ResolvedLabelTable::default(),
+            resolved_properties,
+            operations: vec![
+                OrderedMixedGraphOperationV1::Vertex(vertex(LABEL)),
+                OrderedMixedGraphOperationV1::Vertex(vertex(LABEL)),
+                OrderedMixedGraphOperationV1::Edge(OrderedMixedGraphEdgeItemV1 {
+                    source: OrderedMixedGraphEndpointV1::NewVertexOrdinal(0),
+                    target: OrderedMixedGraphEndpointV1::NewVertexOrdinal(1),
+                    directed: true,
+                    catalog_edge_label_id: Some(edge_label),
+                    inline_property_bytes: Vec::new(),
+                    resolved_initial_edge_properties: written(),
+                }),
+            ],
+        });
+        let args = OrderedMixedBatchGraphArgs::V1(OrderedMixedBatchGraphArgsV1 {
+            mutation_id: 74_100.into(),
+            graph_request_fingerprint: ordered_mixed_batch_graph_request_fingerprint(&request)
+                .expect("fingerprint"),
+            execution_mode: OrderedBatchExecutionModeV1::Atomic,
+            indexed_property_catalog,
+            request,
+        });
+        let GraphOrderedMixedBatchResult::V1(
+            gleaph_graph_kernel::plan_exec::GraphOrderedMixedBatchResultV1::Completed(receipt),
+        ) = pollster::block_on(execute_ordered_mixed_batch(args)).expect("mixed batch")
+        else {
+            panic!("expected a completed mixed receipt");
+        };
+        let [first, second] = receipt.allocated_vertex_ids[..] else {
+            panic!("expected two vertices");
+        };
+        assert_eq!(price_of(first), kept);
+        assert_eq!(price_of(second), kept);
+        assert_eq!(price_from(first), kept);
     }
 
     #[test]

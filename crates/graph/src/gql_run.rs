@@ -3462,6 +3462,7 @@ mod tests {
                     id: crate::test_labels::property_id_for_name(name),
                 })
                 .collect(),
+            declared_numbers: vec![],
         };
         let run = |gql: &str| {
             let context = GqlExecutionContext {
@@ -3745,6 +3746,7 @@ mod tests {
                             id: crate::test_labels::property_id_for_name(name),
                         })
                         .collect(),
+                    declared_numbers: vec![],
                 })
                 .expect("properties"),
             ),
