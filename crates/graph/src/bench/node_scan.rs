@@ -229,3 +229,28 @@ fn bench_graph_node_scan_range_filter_rows_10k() -> canbench_rs::BenchResult {
 fn bench_graph_node_scan_range_filter_column_10k() -> canbench_rs::BenchResult {
     run_aged_range(AgeHome::Column, "node_scan_range_filter_column_10k")
 }
+
+/// Rows of the multi-row edge insertion benches.
+const INSERTED_ROWS: u32 = 1_024;
+
+/// `INSERT` run once for each of [`INSERTED_ROWS`] matched rows, each adding one edge.
+fn bench_insert_edge_per_row(gql: &'static str) -> canbench_rs::BenchResult {
+    let store = GraphStore::new();
+    store
+        .insert_vertex_named(["BenchRowHub"], Vec::<(&str, Value)>::new())
+        .expect("insert hub");
+    for _ in 0..INSERTED_ROWS {
+        store
+            .insert_vertex_named(["BenchRowLeaf"], Vec::<(&str, Value)>::new())
+            .expect("insert leaf");
+    }
+    let plan = dml_plan(gql);
+    canbench_rs::bench_fn(|| run_canonical_segment(store, black_box(&plan)))
+}
+
+#[bench(raw)]
+fn bench_graph_insert_edge_per_row_1024() -> canbench_rs::BenchResult {
+    bench_insert_edge_per_row(
+        "MATCH (h:BenchRowHub), (l:BenchRowLeaf) INSERT (h)-[:BenchRowEdge]->(l)",
+    )
+}

@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId, VertexId};
+use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId, VertexId};
 use gleaph_graph_kernel::federation::GlobalVertexId;
 use gleaph_graph_kernel::plan_exec::OrderedEdgeTargetV1;
 use leaph_gql::{Value, ValueBinaryError};
 
 use super::GraphStore;
+use super::store::helpers::{edge_storage_label, lara_label};
+use super::topology::insert::{EdgeEnds, NewEdge};
 use crate::edge_inline_property_schema::lookup_edge_inline_property_profile;
 use crate::edge_inline_property_schema::resolved_edge_label_with;
 
@@ -29,6 +31,36 @@ pub struct BatchEdgeInput {
     pub inline_property_bytes: Vec<u8>,
     /// Initial non-inline edge properties owned by the canonical forward row.
     pub initial_edge_properties: Vec<(PropertyId, Value)>,
+}
+
+impl BatchEdgeInput {
+    /// The edge as the topology store takes it, without its properties, when both its ends are
+    /// here.
+    pub(crate) fn between_local(&self) -> Option<NewEdge<'_>> {
+        let BatchEdgeTarget::Local(target) = self.target else {
+            return None;
+        };
+        let source = self.source_vertex_id;
+        let (ends, directedness) = if self.directed {
+            (
+                EdgeEnds::Directed { source, target },
+                EdgeDirectedness::Directed,
+            )
+        } else {
+            (
+                EdgeEnds::Undirected {
+                    a: source,
+                    b: target,
+                },
+                EdgeDirectedness::Undirected,
+            )
+        };
+        Some(NewEdge {
+            ends,
+            label: lara_label(edge_storage_label(self.catalog_label, directedness)),
+            value: &self.inline_property_bytes,
+        })
+    }
 }
 
 /// The destination of a batch edge.
@@ -208,12 +240,13 @@ impl GraphStore {
 /// The bytes each label's inline values take. A batch's edges come in runs of one label, so the
 /// last label's answer is kept.
 #[derive(Default)]
-struct LabelWidths {
+pub(crate) struct LabelWidths {
     last: Option<(Option<EdgeLabelId>, usize)>,
 }
 
 impl LabelWidths {
-    fn of(&mut self, label: Option<EdgeLabelId>) -> Result<usize, BatchPlacementError> {
+    /// The width `label`'s values have.
+    pub(crate) fn of(&mut self, label: Option<EdgeLabelId>) -> Result<usize, BatchPlacementError> {
         if let Some((last, width)) = self.last
             && last == label
         {

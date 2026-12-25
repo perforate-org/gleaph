@@ -296,6 +296,7 @@ fn ordered_hot_forward_vertices(edges: &[BatchEdgeInput]) -> Vec<LocalVertexId> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facade::edge_run::EdgeRun;
     use crate::facade::stable::EDGE_PROPERTIES;
     use crate::facade::stable::edge_properties::PropertyEdge;
     use crate::index::catalog_context::{CatalogGuard, enter, enter_edge_indexed_with_label};
@@ -515,6 +516,62 @@ mod tests {
                 "edges of round {round}"
             );
         }
+    }
+
+    #[test]
+    fn edges_held_back_end_as_edges_written_one_at_a_time() {
+        let labels = Labels::install();
+        let _catalog = labels.catalog();
+        let store = GraphStore::new();
+        for (round, propertied) in [u64::MAX, 40, 12, 2].into_iter().enumerate() {
+            let seed = round as u64 + 1;
+            let (together, alone) = (vertices(&store), vertices(&store));
+            let edges = |first| drawn_edges(&mut Draws(seed), &labels, first, 200, propertied);
+
+            let mut run = EdgeRun::default();
+            for edge in edges(together) {
+                if let Some(edge) = run.hold(edge).expect("hold") {
+                    run.flush().expect("flush");
+                    store.execute_ordered_edge(&edge, 1.into());
+                }
+            }
+            run.flush().expect("flush");
+            let run_posted = posted(together);
+
+            for edge in &edges(alone) {
+                store.execute_ordered_edge(edge, 1.into());
+            }
+            assert_eq!(run_posted, posted(alone), "postings of round {round}");
+            assert_eq!(
+                seen(&store, together),
+                seen(&store, alone),
+                "edges of round {round}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_edge_that_cannot_be_written_is_given_back() {
+        let labels = Labels::install();
+        let store = GraphStore::new();
+        let first = vertices(&store);
+        let gone = store.insert_vertex().expect("vertex");
+        store.delete_vertex(gone).expect("delete");
+        let edge = |target, label, width| BatchEdgeInput {
+            source_vertex_id: first,
+            target: BatchEdgeTarget::Local(target),
+            catalog_label: Some(label),
+            directed: true,
+            inline_property_bytes: vec![1; width],
+            initial_edge_properties: Vec::new(),
+        };
+        let mut run = EdgeRun::default();
+        let mut held = |edge| run.hold(edge).expect("hold").is_none();
+        assert!(held(edge(first, labels.valued, 2)));
+        assert!(!held(edge(gone, labels.valued, 2)));
+        assert!(!held(edge(first, labels.valued, 1)));
+        run.flush().expect("flush");
+        assert_eq!(seen(&store, first)[0].len(), 1);
     }
 
     #[test]

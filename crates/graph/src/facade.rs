@@ -12,6 +12,7 @@ mod store_edge_insert;
 
 mod batch_placement;
 pub(crate) mod batch_write;
+pub(crate) mod edge_run;
 
 /// Mutation entry points that pair a canonical vertex or edge insert with its labels and properties.
 pub mod mutation_executor;

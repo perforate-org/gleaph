@@ -160,15 +160,22 @@ async fn execute_dml_plan_async(
     let mutation = match seed_rows {
         None => {
             // Bare INSERT: run the mutation tail once with no seed rows.
-            execute_mutation_tail_async(store, mutation_ops, &[], parameters, execution, None)
-                .await?
+            execute_mutation_tail_async(
+                store,
+                mutation_ops,
+                Vec::new(),
+                parameters,
+                execution,
+                None,
+            )
+            .await?
         }
         Some(rows) if rows.is_empty() => {
             // Read prefix produced zero matches; nothing to mutate.
             PlanMutationBindings::default()
         }
         Some(rows) => {
-            execute_mutation_tail_async(store, mutation_ops, &rows, parameters, execution, None)
+            execute_mutation_tail_async(store, mutation_ops, rows, parameters, execution, None)
                 .await?
         }
     };
@@ -1358,7 +1365,7 @@ fn hydrate_seed_row(
 /// sequence slots (same type) and the journal would record the range backwards.
 struct CanonicalMutationSegment<'a> {
     mutation_ops: &'a [PlanOp],
-    seed_rows: &'a [SeededMutationRow],
+    seed_rows: Vec<SeededMutationRow>,
     executed: CanonicalWriteCursors<'a>,
 }
 
@@ -1786,7 +1793,7 @@ async fn run_wire_plans_inner(
                         execution.clone(),
                         CanonicalMutationSegment {
                             mutation_ops,
-                            seed_rows: &[],
+                            seed_rows: Vec::new(),
                             executed: CanonicalWriteCursors {
                                 mutation_id,
                                 emitted_delta_first_seq: &mut emitted_delta_first_seq,
@@ -1808,7 +1815,7 @@ async fn run_wire_plans_inner(
                         execution.clone(),
                         CanonicalMutationSegment {
                             mutation_ops,
-                            seed_rows: &rows,
+                            seed_rows: rows,
                             executed: CanonicalWriteCursors {
                                 mutation_id,
                                 emitted_delta_first_seq: &mut emitted_delta_first_seq,
@@ -3572,6 +3579,77 @@ mod tests {
         assert_eq!(run("MATCH (a:Ig)-[r:IgL]->(b:Ih) RETURN r"), 1);
         run("FOR x IN [1, 2] MATCH (a:Ig), (b:Ih) MERGE (a)-[r:IgM]->(b) ON MATCH SET r.again = x");
         assert_eq!(run("MATCH (a)-[r:IgM]->(b) FILTER r.again = 2 RETURN r"), 1);
+    }
+
+    /// An `INSERT` of many rows holds its anonymous edges back to write them together: the
+    /// statement's later parts and the statements after it still find each of them.
+    #[test]
+    fn edges_inserted_per_row_are_there_for_whatever_reads_them_next() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            let mode = if gql.contains("INSERT") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+            .len()
+        };
+        let numbers = (0..12)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        run("INSERT (:HeA), (:HeB)");
+        // More rows than are written at once, with vertices made along the way.
+        run(&format!(
+            "FOR x IN [{numbers}] FOR y IN [{numbers}] MATCH (a:HeA) \
+             INSERT (a)-[:HeMany]->(:HeLeaf {{x: x, y: y}})"
+        ));
+        assert_eq!(run("MATCH (:HeA)-[r:HeMany]->(l:HeLeaf) RETURN r"), 144);
+        assert_eq!(
+            run("MATCH (:HeA)-[r:HeMany]->(l:HeLeaf {x: 7, y: 11}) RETURN r"),
+            1
+        );
+        // `MERGE` finds the edge its own row inserted.
+        run(
+            "FOR x IN [1, 2] MATCH (a:HeA), (b:HeB) INSERT (a)-[:HeM]->(b) \
+             MERGE (a)-[r:HeM]->(b) ON CREATE SET r.made = TRUE ON MATCH SET r.found = x",
+        );
+        assert_eq!(run("MATCH (:HeA)-[r:HeM]->(:HeB) RETURN r"), 2);
+        assert_eq!(
+            run("MATCH (:HeA)-[r:HeM]->(:HeB) FILTER r.made = TRUE RETURN r"),
+            0
+        );
+        assert_eq!(
+            run("MATCH (:HeA)-[r:HeM]->(:HeB) FILTER r.found = 2 RETURN r"),
+            2
+        );
+        // A named edge keeps its place among anonymous ones, in every direction.
+        run("FOR x IN [1, 2, 3] MATCH (a:HeA), (b:HeB) \
+             INSERT (a)-[:HeN]->(b), (b)<-[r:HeN]-(a), (a)~[:HeN]~(b), (b)-[:HeN]->(a) \
+             SET r.x = x");
+        assert_eq!(run("MATCH (:HeA)-[r:HeN]->(:HeB) RETURN r"), 6);
+        assert_eq!(
+            run("MATCH (:HeA)-[r:HeN]->(:HeB) FILTER r.x IS NOT NULL RETURN r"),
+            3
+        );
+        assert_eq!(run("MATCH (:HeA)~[r:HeN]~(:HeB) RETURN r"), 3);
+        assert_eq!(run("MATCH (:HeB)-[r:HeN]->(:HeA) RETURN r"), 3);
+        // Deleting a vertex takes the edge its row inserted along.
+        run("MATCH (a:HeA), (l:HeLeaf {x: 3}) INSERT (a)-[:HeD]->(l) DETACH DELETE l");
+        assert_eq!(run("MATCH (l:HeLeaf) RETURN l"), 132);
+        assert_eq!(run("MATCH (:HeA)-[r:HeD]->(l) RETURN r"), 0);
+        assert_eq!(run("MATCH (:HeA)-[r:HeMany]->(l) RETURN r"), 132);
     }
 
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
