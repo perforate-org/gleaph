@@ -5,10 +5,11 @@ use crate::declared_numbers::{keep_edge_values, keep_vertex_values};
 use crate::edge_inline_property_scalar_codec::encode_edge_inline_property_scalar;
 #[cfg(test)]
 use crate::facade::GraphStoreError;
+use crate::facade::edge_run::EdgeRun;
 use crate::facade::mutation_executor::{GraphMutationExecutor, insert_vertex_with_async};
 #[cfg(test)]
 use crate::facade::topology::CounterpartLookupError;
-use crate::facade::{EdgeHandle, GraphStore};
+use crate::facade::{BatchEdgeInput, BatchEdgeTarget, EdgeHandle, GraphStore};
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::validate_and_decode_inline_struct;
 use crate::property::{ensure_persistable, ensure_property_id};
@@ -195,29 +196,38 @@ fn execute_ops_with_bindings(
 /// hot-forward accounting. Read-prefix ops are skipped here: matched variables are bound in
 /// the read phase before this canonical segment and supplied via `bindings` (see
 /// [`execute_mutation_tail_async`]).
-pub(crate) async fn apply_mutation_ops_async(
+async fn apply_mutation_ops_async(
     store: &GraphStore,
     ops: &[PlanOp],
     parameters: &BTreeMap<String, Value>,
-    execution: GqlExecutionContext,
+    execution: &GqlExecutionContext,
     bindings: &mut PlanMutationBindings,
-    mutation_id: Option<MutationId>,
+    run: &mut EdgeRun,
+    mutation_id: MutationId,
 ) -> Result<(), PlanMutationError> {
-    let mutation_id = mutation_id.unwrap_or(0.into());
-    declare_vertex_columns(store, &execution)?;
     let evaluator = MutationPropertyExprEvaluator::new(parameters, execution.caller);
     for (at, op) in ops.iter().enumerate() {
+        // Only inserts leave the edges held back unread.
+        if !matches!(
+            op,
+            PlanOp::InsertVertex { .. } | PlanOp::InsertEdge { .. } | PlanOp::UseGraph { .. }
+        ) {
+            run.flush()?;
+        }
         match op {
             PlanOp::InsertVertex {
                 variable,
                 labels,
                 properties,
             } => {
+                if reads_edge(bindings, properties) {
+                    run.flush()?;
+                }
                 let properties =
-                    assignments_read(store, parameters, &execution, bindings, properties)?;
+                    assignments_read(store, parameters, execution, bindings, properties)?;
                 let properties = evaluator.resolve_assignments(&properties)?;
-                let label_ids = resolve_vertex_labels(&execution, labels)?;
-                let mut property_ids = resolve_mutation_properties(&execution, properties)?;
+                let label_ids = resolve_vertex_labels(execution, labels)?;
+                let mut property_ids = resolve_mutation_properties(execution, properties)?;
                 keep_vertex_values(execution.declared_numbers(), &label_ids, &mut property_ids);
                 let unique_labels = label_ids.iter().copied().collect::<BTreeSet<_>>();
                 let vertex_id =
@@ -240,18 +250,21 @@ pub(crate) async fn apply_mutation_ops_async(
             } => {
                 let src_end = edge_end(bindings, src)?;
                 let dst_end = edge_end(bindings, dst)?;
+                if reads_edge(bindings, properties) {
+                    run.flush()?;
+                }
                 let properties =
-                    assignments_read(store, parameters, &execution, bindings, properties)?;
+                    assignments_read(store, parameters, execution, bindings, properties)?;
                 let properties = evaluator.resolve_assignments(&properties)?;
-                let resolved_label = resolve_edge_label(&execution, labels.first())?;
-                let mut property_ids = resolve_mutation_properties(&execution, properties)?;
+                let resolved_label = resolve_edge_label(execution, labels.first())?;
+                let mut property_ids = resolve_mutation_properties(execution, properties)?;
                 keep_edge_values(
                     execution.declared_numbers(),
                     resolved_label,
                     &mut property_ids,
                 );
                 let (inline_property, sidecar_properties) =
-                    classify_edge_assignments(&execution, resolved_label, property_ids)?;
+                    classify_edge_assignments(execution, resolved_label, property_ids)?;
                 let (src_id, dst_id) = match (src_end, dst_end) {
                     (EdgeEnd::Local(src_id), EdgeEnd::Local(dst_id)) => (src_id, dst_id),
                     (src_end, dst_end) => {
@@ -263,9 +276,10 @@ pub(crate) async fn apply_mutation_ops_async(
                             }
                             other => return Err(PlanMutationError::UnsupportedDirection(*other)),
                         };
+                        run.flush()?;
                         let Some(handle) = insert_edge_across(
                             store,
-                            &execution,
+                            execution,
                             EdgeAcross {
                                 ends: (from, to),
                                 undirected: Directedness::of(*direction),
@@ -292,42 +306,33 @@ pub(crate) async fn apply_mutation_ops_async(
                     EdgeDirection::PointingRight | EdgeDirection::Undirected => (src_id, dst_id),
                     other => return Err(PlanMutationError::UnsupportedDirection(*other)),
                 };
-                check_edge_endpoints(store, &execution, resolved_label, from, to)?;
-                let handle = match direction {
-                    EdgeDirection::PointingRight => insert_directed_edge_with_inline(
-                        store,
-                        src_id,
-                        dst_id,
-                        resolved_label,
-                        inline_property.as_ref(),
-                        sidecar_properties,
-                        mutation_id,
-                    )?,
-                    EdgeDirection::PointingLeft => insert_directed_edge_with_inline(
-                        store,
-                        dst_id,
-                        src_id,
-                        resolved_label,
-                        inline_property.as_ref(),
-                        sidecar_properties,
-                        mutation_id,
-                    )?,
-                    EdgeDirection::Undirected => insert_undirected_edge_with_inline(
-                        store,
-                        src_id,
-                        dst_id,
-                        resolved_label,
-                        inline_property.as_ref(),
-                        sidecar_properties,
-                        mutation_id,
-                    )?,
-                    other => return Err(PlanMutationError::UnsupportedDirection(*other)),
+                check_edge_endpoints(store, execution, resolved_label, from, to)?;
+                let edge = BatchEdgeInput {
+                    source_vertex_id: from,
+                    target: BatchEdgeTarget::Local(to),
+                    catalog_label: resolved_label,
+                    directed: Directedness::of(*direction) == Directedness::Directed,
+                    inline_property_bytes: inline_property
+                        .map_or_else(Vec::new, |property| property.inline_property_bytes),
+                    initial_edge_properties: sidecar_properties,
                 };
+                let named = variable
+                    .as_ref()
+                    .filter(|variable| !leaph_gql_planner::is_made_up(variable));
+                // An edge the query can read is bound by its rank, so it is written now.
+                let alone = match named {
+                    Some(_) => Some(edge),
+                    None => run.hold(edge)?,
+                };
+                if let Some(edge) = alone {
+                    run.flush()?;
+                    let handle = insert_edge_alone(store, from, to, edge, mutation_id)?;
+                    if let Some(variable) = named {
+                        bindings.edges.insert(variable.to_string(), handle);
+                    }
+                }
                 if let Some(label_id) = resolved_label {
                     bindings.add_edge_label_delta(label_id, 1);
-                }
-                if let Some(variable) = variable {
-                    bindings.edges.insert(variable.to_string(), handle);
                 }
                 record_forward_edge_insert(
                     bindings,
@@ -343,23 +348,24 @@ pub(crate) async fn apply_mutation_ops_async(
                     store,
                     sub_plan,
                     parameters,
-                    execution.clone(),
+                    execution,
                     bindings,
-                    Some(mutation_id),
+                    run,
+                    mutation_id,
                 ))
                 .await?;
             }
             PlanOp::SetProperties { items } => {
                 let items = written_here(items, bindings, set_item_variable);
-                let items = &*set_items_read(store, parameters, &execution, bindings, &items)?;
+                let items = &*set_items_read(store, parameters, execution, bindings, &items)?;
                 let mut at = 0;
                 while at < items.len() {
-                    let end = set_property_run_end(items, at, &execution, bindings);
+                    let end = set_property_run_end(items, at, execution, bindings);
                     if end > at + 1 {
                         execute_set_property_run(
                             store,
                             &items[at..end],
-                            &execution,
+                            execution,
                             &evaluator,
                             bindings,
                             mutation_id,
@@ -369,7 +375,7 @@ pub(crate) async fn apply_mutation_ops_async(
                         execute_set_item(
                             store,
                             &items[at],
-                            &execution,
+                            execution,
                             &evaluator,
                             bindings,
                             mutation_id,
@@ -380,7 +386,7 @@ pub(crate) async fn apply_mutation_ops_async(
             }
             PlanOp::RemoveProperties { items } => {
                 for item in written_here(items, bindings, remove_item_variable).iter() {
-                    execute_remove_item(store, item, &execution, bindings, mutation_id)?;
+                    execute_remove_item(store, item, execution, bindings, mutation_id)?;
                 }
             }
             // ADR 0168: another shard deletes its own element of the row.
@@ -457,7 +463,7 @@ pub(crate) async fn apply_mutation_ops_async(
                 bindings,
             )?,
             PlanOp::Filter { condition } => {
-                let holds = row_reader(store, parameters, &execution, bindings)
+                let holds = row_reader(store, parameters, execution, bindings)
                     .and_then(|reader| reader.holds(condition))
                     .map_err(|err| PlanMutationError::Filter(Box::new(err)))?;
                 if !holds {
@@ -496,6 +502,7 @@ pub(crate) async fn apply_mutation_ops_async(
                     parameters,
                     execution,
                     bindings,
+                    run,
                     mutation_id,
                 ))
                 .await;
@@ -527,8 +534,9 @@ async fn apply_merge_async(
     store: &GraphStore,
     merge: MergeOps<'_>,
     parameters: &BTreeMap<String, Value>,
-    execution: GqlExecutionContext,
+    execution: &GqlExecutionContext,
     bindings: &mut PlanMutationBindings,
+    run: &mut EdgeRun,
     mutation_id: MutationId,
 ) -> Result<(), PlanMutationError> {
     let merge_error = |err| PlanMutationError::Merge(Box::new(err));
@@ -542,18 +550,19 @@ async fn apply_merge_async(
                 parameters,
                 execution,
                 bindings,
-                Some(mutation_id),
+                run,
+                mutation_id,
             ))
             .await;
         }
-        WalkedMatch::Unmatched => row_reader(store, parameters, &execution, bindings)
+        WalkedMatch::Unmatched => row_reader(store, parameters, execution, bindings)
             .map_err(merge_error)?
             .matches_here(merge.matcher, execution.clone())
             .await
             .map_err(merge_error)?,
         WalkedMatch::NotWalked => {
             let matcher = from_held_end(merge.matcher, bindings);
-            row_reader(store, parameters, &execution, bindings)
+            row_reader(store, parameters, execution, bindings)
                 .map_err(merge_error)?
                 .matches(&matcher, execution.clone())
                 .await
@@ -568,7 +577,8 @@ async fn apply_merge_async(
             parameters,
             execution,
             bindings,
-            Some(mutation_id),
+            run,
+            mutation_id,
         ))
         .await;
     }
@@ -591,9 +601,10 @@ async fn apply_merge_async(
             store,
             &tail,
             parameters,
-            execution.clone(),
+            execution,
             bindings,
-            Some(mutation_id),
+            run,
+            mutation_id,
         ))
         .await?;
     }
@@ -685,15 +696,19 @@ async fn execute_ops_with_bindings_async(
     bindings: &mut PlanMutationBindings,
     mutation_id: Option<MutationId>,
 ) -> Result<(), PlanMutationError> {
+    declare_vertex_columns(store, &execution)?;
+    let mut run = EdgeRun::default();
     Box::pin(apply_mutation_ops_async(
         store,
         ops,
         parameters,
-        execution,
+        &execution,
         bindings,
-        mutation_id,
+        &mut run,
+        mutation_id.unwrap_or_default(),
     ))
     .await?;
+    run.flush()?;
     finish_hot_forward_vertices(bindings);
     Ok(())
 }
@@ -896,8 +911,8 @@ impl SeededMutationRow {
 /// (with index access) in the read phase. An empty slice means the statement has no read
 /// prefix (e.g. a bare `INSERT`): the ops run once with no pre-bound variables. Variable
 /// bindings reset per row; label-stats and hot-forward accounting accumulate across the
-/// whole batch, which executes as a single shard-local segment with no inter-canister
-/// `await` between writes.
+/// whole batch, and edges that can be written together are held back across rows. The batch
+/// executes as a single shard-local segment with no inter-canister `await` between writes.
 ///
 /// # Errors
 ///
@@ -908,39 +923,44 @@ impl SeededMutationRow {
 pub async fn execute_mutation_tail_async(
     store: &GraphStore,
     mutation_ops: &[PlanOp],
-    seed_rows: &[SeededMutationRow],
+    seed_rows: Vec<SeededMutationRow>,
     parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
     mutation_id: Option<MutationId>,
 ) -> Result<PlanMutationBindings, PlanMutationError> {
     let mut bindings = PlanMutationBindings::default();
     if seed_rows.is_empty() {
-        Box::pin(apply_mutation_ops_async(
+        execute_ops_with_bindings_async(
             store,
             mutation_ops,
             parameters,
             execution,
             &mut bindings,
             mutation_id,
+        )
+        .await?;
+        return Ok(bindings);
+    }
+    let mutation_id = mutation_id.unwrap_or_default();
+    declare_vertex_columns(store, &execution)?;
+    let mut run = EdgeRun::default();
+    for row in seed_rows {
+        bindings.vertices = row.vertices;
+        bindings.edges = row.edges;
+        bindings.values = row.values;
+        bindings.carried = row.carried;
+        Box::pin(apply_mutation_ops_async(
+            store,
+            mutation_ops,
+            parameters,
+            &execution,
+            &mut bindings,
+            &mut run,
+            mutation_id,
         ))
         .await?;
-    } else {
-        for row in seed_rows {
-            bindings.vertices = row.vertices.clone();
-            bindings.edges = row.edges.clone();
-            bindings.values = row.values.clone();
-            bindings.carried = row.carried.clone();
-            Box::pin(apply_mutation_ops_async(
-                store,
-                mutation_ops,
-                parameters,
-                execution.clone(),
-                &mut bindings,
-                mutation_id,
-            ))
-            .await?;
-        }
     }
+    run.flush()?;
     finish_hot_forward_vertices(&mut bindings);
     Ok(bindings)
 }
@@ -2118,70 +2138,44 @@ fn prepare_edge_record_replacement(
     ))
 }
 
-fn insert_directed_edge_with_inline(
-    store: &GraphStore,
-    source: VertexId,
-    target: VertexId,
-    label: Option<EdgeLabelId>,
-    inline_property: Option<&InlineScalarProperty>,
-    sidecar_properties: Vec<(PropertyId, Value)>,
-    mutation_id: MutationId,
-) -> Result<EdgeHandle, PlanMutationError> {
-    if let Some(inline_property_bytes) = inline_property {
-        GraphMutationExecutor::insert_directed_edge_with_inline_property_bytes(
-            store,
-            source,
-            target,
-            label,
-            &inline_property_bytes.inline_property_bytes,
-            sidecar_properties,
-            mutation_id,
-        )
-        .map_err(PlanMutationError::from)
-    } else {
-        GraphMutationExecutor::insert_directed_edge_with(
-            store,
-            source,
-            target,
-            label,
-            sidecar_properties,
-            mutation_id,
-        )
-        .map_err(PlanMutationError::from)
-    }
+/// Whether a written value may read an edge of the row, which it finds by its rank.
+fn reads_edge(bindings: &PlanMutationBindings, properties: &[PropertyAssignment]) -> bool {
+    !bindings.edges.is_empty()
+        && properties
+            .iter()
+            .any(|assignment| reads_row(&assignment.value))
 }
 
-fn insert_undirected_edge_with_inline(
+/// Inserts `edge`, between `from` and `to`, by itself.
+fn insert_edge_alone(
     store: &GraphStore,
-    endpoint_a: VertexId,
-    endpoint_b: VertexId,
-    label: Option<EdgeLabelId>,
-    inline_property: Option<&InlineScalarProperty>,
-    sidecar_properties: Vec<(PropertyId, Value)>,
+    from: VertexId,
+    to: VertexId,
+    edge: BatchEdgeInput,
     mutation_id: MutationId,
 ) -> Result<EdgeHandle, PlanMutationError> {
-    if let Some(inline_property_bytes) = inline_property {
+    let inserted = if edge.directed {
+        GraphMutationExecutor::insert_directed_edge_with_inline_property_bytes(
+            store,
+            from,
+            to,
+            edge.catalog_label,
+            &edge.inline_property_bytes,
+            edge.initial_edge_properties,
+            mutation_id,
+        )
+    } else {
         GraphMutationExecutor::insert_undirected_edge_with_inline_property_bytes(
             store,
-            endpoint_a,
-            endpoint_b,
-            label,
-            &inline_property_bytes.inline_property_bytes,
-            sidecar_properties,
+            from,
+            to,
+            edge.catalog_label,
+            &edge.inline_property_bytes,
+            edge.initial_edge_properties,
             mutation_id,
         )
-        .map_err(PlanMutationError::from)
-    } else {
-        GraphMutationExecutor::insert_undirected_edge_with(
-            store,
-            endpoint_a,
-            endpoint_b,
-            label,
-            sidecar_properties,
-            mutation_id,
-        )
-        .map_err(PlanMutationError::from)
-    }
+    };
+    Ok(inserted?)
 }
 
 /// Gives each property the Router resolved as inline on vertices its column before anything is

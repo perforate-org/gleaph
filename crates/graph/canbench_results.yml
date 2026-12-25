@@ -113,23 +113,23 @@ benches:
   bench_graph_canonical_segment_insert_bundle_16:
     total:
       calls: 1
-      instructions: 584605
+      instructions: 584439
       heap_increase: 1
       stable_memory_increase: 5
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14745
+        instructions: 14773
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25227
+        instructions: 25373
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 171352
+        instructions: 171075
         heap_increase: 0
         stable_memory_increase: 1
       canonical_outbox_persist:
@@ -149,7 +149,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_16:
         calls: 1
-        instructions: 581093
+        instructions: 580927
         heap_increase: 1
         stable_memory_increase: 5
       canonical_uniqueness_bookkeeping:
@@ -174,7 +174,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 8865
+        instructions: 8893
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -189,18 +189,18 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13545
+        instructions: 13696
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5293
+        instructions: 5291
         heap_increase: 0
         stable_memory_increase: 1
   bench_graph_canonical_segment_insert_bundle_4:
     total:
       calls: 1
-      instructions: 286342
+      instructions: 286192
       heap_increase: 0
       stable_memory_increase: 5
     scopes:
@@ -211,12 +211,12 @@ benches:
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25076
+        instructions: 25120
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 77633
+        instructions: 77446
         heap_increase: 0
         stable_memory_increase: 1
       canonical_outbox_persist:
@@ -236,7 +236,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_4:
         calls: 1
-        instructions: 282697
+        instructions: 282590
         heap_increase: 0
         stable_memory_increase: 5
       canonical_uniqueness_bookkeeping:
@@ -271,41 +271,41 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_event_encode:
         calls: 1
-        instructions: 902
+        instructions: 882
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13376
+        instructions: 13324
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5296
+        instructions: 5325
         heap_increase: 0
         stable_memory_increase: 1
   bench_graph_canonical_segment_insert_edge:
     total:
       calls: 1
-      instructions: 343810
+      instructions: 335408
       heap_increase: 1
-      stable_memory_increase: 8
+      stable_memory_increase: 6
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 13752
+        instructions: 15247
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 26989
+        instructions: 26628
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 129270
+        instructions: 122128
         heap_increase: 1
-        stable_memory_increase: 4
+        stable_memory_increase: 2
       canonical_outbox_persist:
         calls: 1
         instructions: 775
@@ -323,9 +323,9 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_edge:
         calls: 1
-        instructions: 339010
+        instructions: 331896
         heap_increase: 1
-        stable_memory_increase: 8
+        stable_memory_increase: 6
       canonical_uniqueness_bookkeeping:
         calls: 1
         instructions: 310
@@ -338,7 +338,7 @@ benches:
         stable_memory_increase: 0
       journal_entry_encode:
         calls: 1
-        instructions: 916
+        instructions: 919
         heap_increase: 0
         stable_memory_increase: 0
       journal_gc_sweep:
@@ -348,7 +348,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 7549
+        instructions: 9234
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -363,33 +363,18 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 14550
+        instructions: 14430
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5296
+        instructions: 5325
         heap_increase: 0
         stable_memory_increase: 1
-      scalar_insert_lara:
-        calls: 1
-        instructions: 26009
-        heap_increase: 1
-        stable_memory_increase: 1
-      scalar_insert_preflight:
-        calls: 1
-        instructions: 707
-        heap_increase: 0
-        stable_memory_increase: 0
-      scalar_insert_sidecar:
-        calls: 1
-        instructions: 10581
-        heap_increase: 0
-        stable_memory_increase: 2
   bench_graph_canonical_segment_insert_vertex:
     total:
       calls: 1
-      instructions: 218222
+      instructions: 218517
       heap_increase: 0
       stable_memory_increase: 5
     scopes:
@@ -400,12 +385,12 @@ benches:
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25068
+        instructions: 25087
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 55740
+        instructions: 55821
         heap_increase: 0
         stable_memory_increase: 1
       canonical_outbox_persist:
@@ -425,7 +410,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex:
         calls: 1
-        instructions: 214577
+        instructions: 214872
         heap_increase: 0
         stable_memory_increase: 5
       canonical_uniqueness_bookkeeping:
@@ -460,39 +445,39 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_event_encode:
         calls: 1
-        instructions: 902
+        instructions: 882
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13376
+        instructions: 13392
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5296
+        instructions: 5294
         heap_increase: 0
         stable_memory_increase: 1
   bench_graph_canonical_segment_insert_vertex_with_large_property:
     total:
       calls: 1
-      instructions: 26688583
+      instructions: 26688007
       heap_increase: 152
       stable_memory_increase: 29
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 15119
+        instructions: 15077
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25478
+        instructions: 25391
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 7696938
+        instructions: 7696392
         heap_increase: 68
         stable_memory_increase: 25
       canonical_outbox_persist:
@@ -512,7 +497,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_large_property:
         calls: 1
-        instructions: 26685071
+        instructions: 26684495
         heap_increase: 152
         stable_memory_increase: 29
       canonical_uniqueness_bookkeeping:
@@ -537,7 +522,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 9239
+        instructions: 9197
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -552,34 +537,34 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13841
+        instructions: 13755
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5248
+        instructions: 5247
         heap_increase: 0
         stable_memory_increase: 1
   bench_graph_canonical_segment_insert_vertex_with_property:
     total:
       calls: 1
-      instructions: 256118
+      instructions: 255985
       heap_increase: 0
       stable_memory_increase: 8
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14473
+        instructions: 14522
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25068
+        instructions: 25033
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 81856
+        instructions: 81897
         heap_increase: 0
         stable_memory_increase: 4
       canonical_outbox_persist:
@@ -599,7 +584,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_property:
         calls: 1
-        instructions: 252473
+        instructions: 252340
         heap_increase: 0
         stable_memory_increase: 8
       canonical_uniqueness_bookkeeping:
@@ -614,7 +599,7 @@ benches:
         stable_memory_increase: 0
       journal_entry_encode:
         calls: 1
-        instructions: 916
+        instructions: 991
         heap_increase: 0
         stable_memory_increase: 0
       journal_gc_sweep:
@@ -624,7 +609,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 8578
+        instructions: 8627
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -634,17 +619,17 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_event_encode:
         calls: 1
-        instructions: 902
+        instructions: 882
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13376
+        instructions: 13385
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5296
+        instructions: 5244
         heap_increase: 0
         stable_memory_increase: 1
   bench_graph_delete_detached_vertex:
@@ -758,7 +743,7 @@ benches:
   bench_graph_exact_vertex_set_1024_decoys:
     total:
       calls: 1
-      instructions: 177414
+      instructions: 175547
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
@@ -769,7 +754,7 @@ benches:
         stable_memory_increase: 0
       canonical_mutation_tail:
         calls: 1
-        instructions: 23778
+        instructions: 22613
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -820,18 +805,18 @@ benches:
   bench_graph_exact_vertex_set_1_decoy:
     total:
       calls: 1
-      instructions: 165349
+      instructions: 163228
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14091
+        instructions: 13960
         heap_increase: 0
         stable_memory_increase: 0
       canonical_mutation_tail:
         calls: 1
-        instructions: 12057
+        instructions: 10783
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -871,7 +856,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 7824
+        instructions: 7693
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_execute_ops:
@@ -1802,6 +1787,93 @@ benches:
         instructions: 1736327
         heap_increase: 0
         stable_memory_increase: 0
+  bench_graph_insert_edge_per_row_1024:
+    total:
+      calls: 1
+      instructions: 15530507
+      heap_increase: 9
+      stable_memory_increase: 5
+    scopes:
+      canonical_journal_commit:
+        calls: 1
+        instructions: 15413
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_label_stats_delta_append:
+        calls: 1
+        instructions: 25743
+        heap_increase: 0
+        stable_memory_increase: 2
+      canonical_mutation_tail:
+        calls: 1
+        instructions: 8271003
+        heap_increase: 0
+        stable_memory_increase: 1
+      canonical_outbox_persist:
+        calls: 1
+        instructions: 775
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_plan_decode:
+        calls: 1
+        instructions: 67407
+        heap_increase: 0
+        stable_memory_increase: 0
+      canonical_read_phase_seed_rows:
+        calls: 1
+        instructions: 7029269
+        heap_increase: 8
+        stable_memory_increase: 0
+      canonical_uniqueness_bookkeeping:
+        calls: 1
+        instructions: 310
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_entry_build:
+        calls: 1
+        instructions: 276
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_entry_encode:
+        calls: 1
+        instructions: 999
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_gc_sweep:
+        calls: 1
+        instructions: 310
+        heap_increase: 0
+        stable_memory_increase: 0
+      journal_map_insert:
+        calls: 1
+        instructions: 8127
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_event_build:
+        calls: 1
+        instructions: 276
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_event_encode:
+        calls: 1
+        instructions: 903
+        heap_increase: 0
+        stable_memory_increase: 0
+      label_stats_delta_log_insert:
+        calls: 1
+        instructions: 13711
+        heap_increase: 0
+        stable_memory_increase: 1
+      label_stats_delta_seq_alloc:
+        calls: 1
+        instructions: 5293
+        heap_increase: 0
+        stable_memory_increase: 1
+      plan_query_execute_ops:
+        calls: 1
+        instructions: 5191042
+        heap_increase: 7
+        stable_memory_increase: 0
   bench_graph_journal_entry_encode_bulk_progress:
     total:
       calls: 1
@@ -1937,23 +2009,23 @@ benches:
   bench_graph_match1_insert_10k:
     total:
       calls: 1
-      instructions: 511002
+      instructions: 508825
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14493
+        instructions: 14389
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 25457
+        instructions: 25485
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 41552
+        instructions: 40492
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -1983,7 +2055,7 @@ benches:
         stable_memory_increase: 0
       journal_entry_encode:
         calls: 1
-        instructions: 919
+        instructions: 916
         heap_increase: 0
         stable_memory_increase: 0
       journal_gc_sweep:
@@ -1993,7 +2065,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 7505
+        instructions: 7527
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -2008,17 +2080,17 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13417
+        instructions: 13362
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5293
+        instructions: 5294
         heap_increase: 0
         stable_memory_increase: 1
       match1_insert_10k:
         calls: 1
-        instructions: 509023
+        instructions: 506979
         heap_increase: 1
         stable_memory_increase: 4
       plan_query_execute_ops:
@@ -2029,23 +2101,23 @@ benches:
   bench_graph_match2_insert_10k:
     total:
       calls: 1
-      instructions: 816387
+      instructions: 813827
       heap_increase: 1
       stable_memory_increase: 4
     scopes:
       canonical_journal_commit:
         calls: 1
-        instructions: 14502
+        instructions: 14370
         heap_increase: 0
         stable_memory_increase: 0
       canonical_label_stats_delta_append:
         calls: 1
-        instructions: 26041
+        instructions: 25961
         heap_increase: 0
         stable_memory_increase: 2
       canonical_mutation_tail:
         calls: 1
-        instructions: 41979
+        instructions: 40043
         heap_increase: 0
         stable_memory_increase: 0
       canonical_outbox_persist:
@@ -2075,7 +2147,7 @@ benches:
         stable_memory_increase: 0
       journal_entry_encode:
         calls: 1
-        instructions: 916
+        instructions: 917
         heap_increase: 0
         stable_memory_increase: 0
       journal_gc_sweep:
@@ -2085,7 +2157,7 @@ benches:
         stable_memory_increase: 0
       journal_map_insert:
         calls: 1
-        instructions: 7525
+        instructions: 7524
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_event_build:
@@ -2095,22 +2167,22 @@ benches:
         stable_memory_increase: 0
       label_stats_delta_event_encode:
         calls: 1
-        instructions: 1199
+        instructions: 1197
         heap_increase: 0
         stable_memory_increase: 0
       label_stats_delta_log_insert:
         calls: 1
-        instructions: 13803
+        instructions: 13799
         heap_increase: 0
         stable_memory_increase: 1
       label_stats_delta_seq_alloc:
         calls: 1
-        instructions: 5367
+        instructions: 5291
         heap_increase: 0
         stable_memory_increase: 1
       match2_insert_10k:
         calls: 1
-        instructions: 814541
+        instructions: 811981
         heap_increase: 1
         stable_memory_increase: 4
       plan_query_execute_ops:
@@ -2474,7 +2546,7 @@ benches:
   bench_graph_set_edge_4_properties_32:
     total:
       calls: 1
-      instructions: 2018380
+      instructions: 1997250
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -2931,7 +3003,7 @@ benches:
   bench_ordered_edge_resumable_fan_out_1024_w0:
     total:
       calls: 1
-      instructions: 10030042
+      instructions: 10027286
       heap_increase: 0
       stable_memory_increase: 6
     scopes:
@@ -2968,7 +3040,7 @@ benches:
   bench_ordered_edge_resumable_pairs_1024_w0:
     total:
       calls: 1
-      instructions: 11149053
+      instructions: 11146297
       heap_increase: 0
       stable_memory_increase: 5
     scopes:
@@ -3005,7 +3077,7 @@ benches:
   bench_ordered_edge_resumable_scattered_1024_w0:
     total:
       calls: 1
-      instructions: 11193105
+      instructions: 11190349
       heap_increase: 0
       stable_memory_increase: 5
     scopes:
@@ -3042,7 +3114,7 @@ benches:
   bench_ordered_edge_resumable_scattered_1024_w8:
     total:
       calls: 1
-      instructions: 13431999
+      instructions: 13429243
       heap_increase: 1
       stable_memory_increase: 7
     scopes:

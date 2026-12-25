@@ -4,11 +4,10 @@
 //! properties and its postings are keyed by it. An edge with neither, that also moves no such
 //! edge to another rank, can be inserted without learning its rank.
 
-use gleaph_graph_kernel::entry::{EdgeDirectedness, TaggedEdgeLabelId};
+use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use rapidhash::RapidHashMap;
 
-use super::helpers::{edge_storage_label, lara_label};
-use crate::facade::batch_placement::{BatchEdgeInput, BatchEdgeTarget};
+use crate::facade::batch_placement::BatchEdgeInput;
 use crate::facade::stable::EDGE_PROPERTIES;
 use crate::facade::stable::edge_properties::EdgePropertyStore;
 use crate::facade::topology::insert::{EdgeEnds, NewEdge, joined};
@@ -34,31 +33,13 @@ impl RankKeepers {
     /// The answer holds when the edges before it in the batch that are unranked too are not
     /// inserted yet: they have no properties a move would take along.
     pub(crate) fn unranked<'a>(&mut self, edge: &'a BatchEdgeInput) -> Option<NewEdge<'a>> {
-        let BatchEdgeTarget::Local(target) = edge.target else {
-            return None;
-        };
         if !edge.initial_edge_properties.is_empty() {
             return None;
         }
-        let source = edge.source_vertex_id;
-        let (ends, directedness) = if edge.directed {
-            (
-                EdgeEnds::Directed { source, target },
-                EdgeDirectedness::Directed,
-            )
-        } else {
-            (
-                EdgeEnds::Undirected {
-                    a: source,
-                    b: target,
-                },
-                EdgeDirectedness::Undirected,
-            )
-        };
-        let label = lara_label(edge_storage_label(edge.catalog_label, directedness));
-        let value = edge.inline_property_bytes.as_slice();
-        let kept = self.posting(label) == Posting::EachEdge || moves_properties(ends, label, value);
-        (!kept).then_some(NewEdge { ends, label, value })
+        let new = edge.between_local()?;
+        let kept = self.posting(new.label) == Posting::EachEdge
+            || moves_properties(new.ends, new.label, new.value);
+        (!kept).then_some(new)
     }
 
     fn posting(&mut self, label: TaggedEdgeLabelId) -> Posting {

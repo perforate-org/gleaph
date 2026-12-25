@@ -12,6 +12,7 @@ use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId, Loca
 use gleaph_graph_kernel::page::{NOT_PAGEABLE_WIRE_PREFIX, PagePosition, PageRequest};
 
 use crate::declared_numbers::{keep_edge_values, keep_vertex_values};
+use crate::facade::edge_run::EDGES_TOGETHER;
 use crate::facade::mutation_executor::{insert_vertices_with, validate_vertex_insert_items};
 use crate::facade::{BatchEdgeInput, FederationRouting, GraphMetadata, GraphStore};
 use crate::gql_execution_context::{GqlExecutionContext, PageStart, ScanPosition};
@@ -292,10 +293,6 @@ const BATCH_DRAIN_BUDGET_ESTIMATE: u64 = 500_000_000;
 /// Conservative next-operation cost used by the plan-batch cutoff before any
 /// operation in the batch has been measured.
 const MIN_OP_INSTRUCTION_ESTIMATE: u64 = 50_000_000;
-
-/// The most edges a `Resumable` batch writes at once: 64 together cost as little each as 1,024
-/// do.
-const EDGE_PORTION: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
 fn ensure_execute_plan_result_payload(
     result: &ExecutePlanResult,
@@ -578,7 +575,7 @@ async fn execute_ordered_edge_batch_resumable(
         .map_err(|error| format!("ordered Graph batch validation failed: {error}"))?;
     let committed = resumable_prefix_len(
         request.items.len(),
-        EDGE_PORTION,
+        EDGES_TOGETHER,
         instruction_source,
         |portion| store.execute_ordered_edges(&edges[portion], args.mutation_id),
     );
