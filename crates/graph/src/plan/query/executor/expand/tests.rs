@@ -1,9 +1,10 @@
 use super::super::test_support::*;
 use super::execute_var_len_expand;
 use super::predicates::{PreparedEdgeInlinePropertyPredicate, PreparedEdgeInlineVectorThreshold};
+use crate::facade::topology::FarEnds;
 use crate::federation::{TraversalExpandSource, resolve_traversal_expand_source};
 use crate::plan::time::current_datetime_value;
-use gleaph_graph_kernel::entry::EdgeOrientation;
+use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeOrientation};
 use gleaph_graph_kernel::federation::{
     ElementIdEncodingKey, GlobalVertexId, LocalVertexId, ShardId,
 };
@@ -2511,6 +2512,7 @@ fn ascending_forward_fixed_label_candidates_use_batched_edge_inline_propertys() 
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -2563,6 +2565,7 @@ fn ascending_reverse_fixed_label_candidates_use_batched_edge_inline_propertys() 
             execution: &GqlExecutionContext::default(),
             src_id: c,
             direction: EdgeDirection::PointingLeft,
+            far_ends: FarEnds::Any,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -2625,9 +2628,13 @@ fn forward_fixed_label_edge_inline_property_predicate_uses_batch_kernel() {
     .expect("equality");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_inline_property_into(
-        &store,
-        a,
-        EdgeDirection::PointingRight,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: a,
+            direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &equality,
         &mut out,
@@ -2752,9 +2759,13 @@ fn reverse_fixed_label_edge_inline_property_predicate_uses_batch_kernel() {
     .expect("equality");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_inline_property_into(
-        &store,
-        c,
-        EdgeDirection::PointingLeft,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: c,
+            direction: EdgeDirection::PointingLeft,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &equality,
         &mut out,
@@ -2821,9 +2832,13 @@ fn overflow_hub_edge_inline_property_predicate_skips_dense_inline_property_probe
     .expect("equality");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_inline_property_into(
-        &store,
-        hub,
-        EdgeDirection::PointingRight,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: hub,
+            direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &equality,
         &mut out,
@@ -2896,9 +2911,13 @@ fn incoming_overflow_hub_edge_inline_property_predicate_selects_exact_reverse_ed
     .expect("equality");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_inline_property_into(
-        &store,
-        hub,
-        EdgeDirection::PointingLeft,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: hub,
+            direction: EdgeDirection::PointingLeft,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &equality,
         &mut out,
@@ -2974,9 +2993,13 @@ fn forward_fixed_label_edge_vector_threshold_uses_batch_kernel() {
     .expect("predicate");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_vector_threshold_into(
-        &store,
-        a,
-        EdgeDirection::PointingRight,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: a,
+            direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &predicate,
         &mut out,
@@ -3042,9 +3065,13 @@ fn reverse_fixed_label_edge_vector_threshold_uses_batch_kernel() {
     .expect("predicate");
     let mut out = Vec::new();
     super::candidates::expand_candidates_matching_edge_vector_threshold_into(
-        &store,
-        c,
-        EdgeDirection::PointingLeft,
+        super::candidates::CandidateScan {
+            store: &store,
+            execution: &GqlExecutionContext::default(),
+            src_id: c,
+            direction: EdgeDirection::PointingLeft,
+            far_ends: FarEnds::Any,
+        },
         label_id,
         &predicate,
         &mut out,
@@ -3081,6 +3108,7 @@ fn ascending_forward_fixed_label_without_edge_inline_propertys_keeps_scalar_scan
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -3226,6 +3254,7 @@ fn expand_candidates_skip_pending_purge_neighbor() {
             execution: &GqlExecutionContext::default(),
             src_id: a,
             direction: EdgeDirection::PointingRight,
+            far_ends: FarEnds::Any,
         },
         super::candidates::CandidateFilters {
             indexed_edge_equality: None,
@@ -3474,4 +3503,246 @@ fn expand_to_a_proxy_yields_the_remote_vertex_it_stands_for() {
         .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
         .expect("expand across a proxy");
     assert_eq!(result.rows.len(), 1, "the proxy is no vertex of its own");
+}
+
+/// The candidates of `scan` under `filters`, with one label, a label expression or neither.
+fn candidates_of(
+    scan: super::candidates::CandidateScan<'_>,
+    filters: super::candidates::CandidateFilters<'_>,
+    label: Option<EdgeLabelId>,
+    label_expr: Option<&LabelExpr>,
+) -> Vec<super::candidates::ExpandCandidate> {
+    let mut out = Vec::new();
+    super::expand_candidates_for_expand_op_into(scan, filters, label, label_expr, &mut out)
+        .expect("expand candidates");
+    out
+}
+
+/// A scan for the edges to one vertex yields what the scan of every edge yields for that vertex,
+/// in the same order: in each direction, with and without a label, under each inline predicate,
+/// for parallel edges, a self-loop, an undirected edge and a vertex with no edge.
+#[test]
+fn a_scan_to_one_far_end_yields_the_full_scans_candidates_for_it() {
+    use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
+    let store = GraphStore::new();
+    let source = store.insert_vertex().expect("source");
+    let ends: Vec<VertexId> = (0..4)
+        .map(|_| store.insert_vertex().expect("end"))
+        .chain([source])
+        .collect();
+    let valued = crate::test_labels::edge_label_id_for_name("FarEndValued");
+    crate::test_labels::install_test_edge_inline_property_profile(
+        valued,
+        EdgeInlinePropertyProfile {
+            byte_width: 2,
+            encoding: EdgeInlinePropertyEncoding::RawU16,
+        },
+    );
+    let plain = crate::test_labels::edge_label_id_for_name("FarEndPlain");
+    // The last of `ends` but the source itself keeps no edge.
+    for (position, &end) in ends.iter().enumerate().filter(|(at, _)| *at != 3) {
+        let base = u16::try_from(position).expect("position");
+        for value in [base + 7, 7, base + 1] {
+            let bytes = value.to_le_bytes();
+            for (from, to) in [(source, end), (end, source)] {
+                store
+                    .insert_directed_edge_with_inline_property_bytes(from, to, Some(valued), &bytes)
+                    .expect("valued edge");
+            }
+            store
+                .insert_undirected_edge_with_inline_property_bytes(
+                    source,
+                    end,
+                    Some(valued),
+                    &bytes,
+                )
+                .expect("undirected valued edge");
+        }
+        for (from, to) in [(source, end), (end, source)] {
+            store
+                .insert_directed_edge(from, to, Some(plain))
+                .expect("plain edge");
+        }
+    }
+
+    let seven = EdgeInlinePropertyPredicate {
+        op: CmpOp::Eq,
+        value: ScanValue::Literal(Value::Uint16(7)),
+    };
+    let execution = GqlExecutionContext::default();
+    let parameters = params();
+    let mut compared = 0;
+    for direction in [
+        EdgeDirection::PointingRight,
+        EdgeDirection::PointingLeft,
+        EdgeDirection::Undirected,
+        EdgeDirection::LeftOrRight,
+        EdgeDirection::LeftOrUndirected,
+        EdgeDirection::UndirectedOrRight,
+        EdgeDirection::AnyDirection,
+    ] {
+        for (label, predicate) in [
+            (Some(valued), None),
+            (Some(plain), None),
+            (None, None),
+            (Some(valued), Some(&seven)),
+        ] {
+            // An inline predicate reads directed buckets only.
+            if predicate.is_some()
+                && !matches!(
+                    direction,
+                    EdgeDirection::PointingRight
+                        | EdgeDirection::PointingLeft
+                        | EdgeDirection::LeftOrRight
+                )
+            {
+                continue;
+            }
+            let read = |far_ends| {
+                candidates_of(
+                    super::candidates::CandidateScan {
+                        store: &store,
+                        execution: &execution,
+                        src_id: source,
+                        direction,
+                        far_ends,
+                    },
+                    super::candidates::CandidateFilters {
+                        indexed_edge_equality: None,
+                        edge_inline_property_predicate: predicate,
+                        edge_inline_vector_predicate: None,
+                        parameters: &parameters,
+                    },
+                    label,
+                    None,
+                )
+            };
+            let every = read(FarEnds::Any);
+            for &end in &ends {
+                let expected: Vec<_> = every
+                    .iter()
+                    .filter(|(dst, _)| *dst == ExpandDst::Local(end))
+                    .cloned()
+                    .collect();
+                compared += expected.len();
+                assert_eq!(
+                    read(FarEnds::Only(end)),
+                    expected,
+                    "{direction:?} {label:?} {predicate:?} to {end:?}"
+                );
+            }
+        }
+    }
+    assert!(compared > 0, "the full scans found edges to compare");
+}
+
+/// The same for a vector threshold, and the pending-purge gate still hides the one far end.
+#[test]
+fn a_vector_scan_to_one_far_end_keeps_the_threshold_and_the_purge_gate() {
+    use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
+    let store = GraphStore::new();
+    let source = store.insert_vertex().expect("source");
+    let near = store.insert_vertex().expect("near");
+    let far = store.insert_vertex().expect("far");
+    let label_id = crate::test_labels::edge_label_id_for_name("FarEndVector");
+    crate::test_labels::install_test_edge_inline_property_profile(
+        label_id,
+        EdgeInlinePropertyProfile {
+            byte_width: 16,
+            encoding: EdgeInlinePropertyEncoding::VectorF32 { dims: 4 },
+        },
+    );
+    for (end, coordinate) in [(near, 1.0), (far, 9.0), (near, 8.0)] {
+        store
+            .insert_directed_edge_with_inline_property_bytes(
+                source,
+                end,
+                Some(label_id),
+                &f32_vector_bytes(&[coordinate; 4]),
+            )
+            .expect("edge");
+    }
+    let predicate = EdgeInlineVectorPredicate {
+        metric: EdgeVectorMetric::L2Squared,
+        query: ScanValue::Literal(Value::List(vec![Value::Float32(1.0); 4])),
+        op: CmpOp::Le,
+        threshold: ScanValue::Literal(Value::Float32(4.0)),
+    };
+    let execution = GqlExecutionContext::default();
+    let parameters = params();
+    let read = |end| {
+        candidates_of(
+            super::candidates::CandidateScan {
+                store: &store,
+                execution: &execution,
+                src_id: source,
+                direction: EdgeDirection::PointingRight,
+                far_ends: FarEnds::Only(end),
+            },
+            super::candidates::CandidateFilters {
+                indexed_edge_equality: None,
+                edge_inline_property_predicate: None,
+                edge_inline_vector_predicate: Some(&predicate),
+                parameters: &parameters,
+            },
+            Some(label_id),
+            None,
+        )
+    };
+    let found = read(near);
+    assert_eq!(found.len(), 1, "one of the two parallel edges is near");
+    assert_eq!(
+        found[0].1.inline_property_bytes_slice(),
+        f32_vector_bytes(&[1.0; 4]).as_slice()
+    );
+    assert!(
+        read(far).is_empty(),
+        "the edge to `far` is past the threshold"
+    );
+
+    crate::facade::topology::change::begin_vertex_delete(near).expect("begin delete");
+    assert!(read(near).is_empty(), "a detaching far end is hidden");
+}
+
+/// `(a)-[e]->(b)` with both ends bound keeps every parallel edge between them and nothing else.
+#[test]
+fn an_expand_between_two_bound_vertices_binds_each_parallel_edge() {
+    let store = GraphStore::new();
+    let a = store
+        .insert_vertex_named(["BoundEndsA"], Vec::<(&str, Value)>::new())
+        .expect("a");
+    let b = store
+        .insert_vertex_named(["BoundEndsB"], Vec::<(&str, Value)>::new())
+        .expect("b");
+    let other = store
+        .insert_vertex_named(["BoundEndsOther"], Vec::<(&str, Value)>::new())
+        .expect("other");
+    for (end, weight) in [(b, 1i64), (other, 2), (b, 3)] {
+        store
+            .insert_directed_edge_named(a, end, Some("BoundEndsRel"), [("w", Value::Int64(weight))])
+            .expect("edge");
+    }
+    for (pattern, expected) in [
+        ("(a)-[e:BoundEndsRel]->(b)", vec![1, 3]),
+        ("(b)<-[e:BoundEndsRel]-(a)", vec![1, 3]),
+        ("(a)-[e]-(b)", vec![1, 3]),
+        ("(b)-[e:BoundEndsRel]->(a)", vec![]),
+    ] {
+        let plan = plan_gql(&format!(
+            "MATCH (a:BoundEndsA), (b:BoundEndsB) MATCH {pattern} RETURN e.w AS w"
+        ));
+        let result = store
+            .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
+            .expect("bound ends");
+        let mut weights: Vec<i64> = result
+            .rows
+            .iter()
+            .map(|row| match row.get("w") {
+                Some(Value::Int64(weight)) => *weight,
+                value => panic!("weight {value:?}"),
+            })
+            .collect();
+        weights.sort_unstable();
+        assert_eq!(weights, expected, "{pattern}");
+    }
 }

@@ -109,6 +109,7 @@ pub(crate) async fn execute_expand(
                         execution,
                         src_id,
                         direction,
+                        far_ends: row.far_ends(dst.as_ref()),
                     },
                     super::candidates::CandidateFilters {
                         indexed_edge_equality,

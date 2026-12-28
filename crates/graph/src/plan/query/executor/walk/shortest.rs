@@ -493,6 +493,7 @@ fn search_from(
                 execution: &ctx.execution,
                 src_id: current,
                 direction: search.direction,
+                far_ends: crate::facade::topology::FarEnds::Any,
             },
             CandidateFilters {
                 indexed_edge_equality: None,

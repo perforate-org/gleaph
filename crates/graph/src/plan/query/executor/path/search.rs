@@ -187,6 +187,7 @@ pub(crate) fn shortest_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
+                        far_ends: crate::facade::topology::FarEnds::Any,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
@@ -337,6 +338,7 @@ fn shortest_k_hop_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
+                        far_ends: crate::facade::topology::FarEnds::Any,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,

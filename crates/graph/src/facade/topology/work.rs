@@ -19,7 +19,7 @@ use lara_graph::low_level::{LowLevel, LowLevelMut, Progress};
 use lara_graph::{Direction, NodeId};
 
 use super::change::{self, RemovedEdge};
-use super::parallel::{self, Source};
+use super::parallel::{self, Ends, Source};
 use super::{Half, TopologyError, node, vertex_of, with_graph_mut};
 use crate::facade::stable::memory::{self, Memory};
 
@@ -155,24 +155,26 @@ fn next_groups(graph: &super::Store, vertex: NodeId) -> Vec<Half> {
         for label_edges in &found {
             let source = Source::Found {
                 graph,
+                owner: vertex,
                 edges: label_edges,
                 direction,
             };
             let bucket = source.bucket();
-            let full = parallel::visit_groups(source, NodeId::new(0), |other, group| {
-                halves.push(Half {
-                    owner: vertex,
-                    bucket,
-                    other,
-                    rank: 0,
+            let full =
+                parallel::visit_groups(source, Ends::From(NodeId::new(0)), |other, group| {
+                    halves.push(Half {
+                        owner: vertex,
+                        bucket,
+                        other,
+                        rank: 0,
+                    });
+                    edges = edges.saturating_add(group.len());
+                    if edges >= DETACH_STEP_EDGES {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
                 });
-                edges = edges.saturating_add(group.len());
-                if edges >= DETACH_STEP_EDGES {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            });
             if full.is_some() {
                 return halves;
             }

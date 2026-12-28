@@ -595,6 +595,7 @@ pub(crate) fn weighted_shortest_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
+                        far_ends: crate::facade::topology::FarEnds::Any,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
@@ -777,6 +778,7 @@ fn weighted_shortest_k_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
+                        far_ends: crate::facade::topology::FarEnds::Any,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,

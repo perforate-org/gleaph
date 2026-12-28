@@ -3,6 +3,7 @@
 //! Run from `crates/graph`: `canbench` (see `canbench.yml`).
 
 mod batch_placement;
+mod bound_end;
 #[cfg(feature = "canbench_large")]
 mod capacity;
 mod doc_pages;

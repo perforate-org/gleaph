@@ -7,7 +7,7 @@ use std::sync::Arc;
 use leaph_gql::Value;
 
 use crate::facade::topology::EdgeInlinePropertyBatch;
-use crate::facade::topology::EdgeInlinePropertyBatchScratch;
+use crate::facade::topology::{EdgeInlinePropertyBatchScratch, FarEnds};
 use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
@@ -576,6 +576,7 @@ impl ShortestFixedLabelExpand {
                     .visit_out_edge_inline_property_batches_for_label(
                         current,
                         storage_label,
+                        FarEnds::Any,
                         EdgeOrder::Ascending,
                         scratch,
                         |batch| {
@@ -604,6 +605,7 @@ impl ShortestFixedLabelExpand {
                     .visit_in_edge_inline_property_batches_for_label(
                         current,
                         storage_label,
+                        FarEnds::Any,
                         EdgeOrder::Ascending,
                         scratch,
                         |batch| {

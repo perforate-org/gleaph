@@ -1,11 +1,12 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::facade::topology::EdgeInlinePropertyBatchScratch;
+use crate::facade::topology::read::AllEdges;
+use crate::facade::topology::{EdgeInlinePropertyBatchScratch, FarEnds};
 use candid::Principal;
-use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
+use gleaph_graph_kernel::entry::{EdgeOrder, EdgeOrientation};
 use leaph_gql::Value;
 use leaph_gql::ast::Expr;
 use leaph_gql::types::{EdgeDirection, LabelExpr};
@@ -34,9 +35,7 @@ use crate::plan::query::row::{Bound, PlanRow};
 pub(crate) type ExpandCandidate = (ExpandDst, EdgeBinding);
 
 pub(crate) fn expand_candidates_matching_edge_inline_property_into(
-    store: &GraphStore,
-    src_id: VertexId,
-    direction: EdgeDirection,
+    scan: CandidateScan<'_>,
     edge_label_id: EdgeLabelId,
     predicate: &PreparedEdgeInlinePropertyPredicate,
     out: &mut Vec<ExpandCandidate>,
@@ -45,9 +44,7 @@ pub(crate) fn expand_candidates_matching_edge_inline_property_into(
         TaggedEdgeLabelId::from_raw(edge_label_id.pack(EdgeDirectedness::Directed).raw());
     let order = EdgeOrder::Ascending;
     expand_matching_edge_inline_property_inline_property_bytes_first(
-        store,
-        src_id,
-        direction,
+        scan,
         storage_label,
         order,
         predicate,
@@ -58,14 +55,19 @@ pub(crate) fn expand_candidates_matching_edge_inline_property_into(
 /// Reads the bucket's edges with their inline values in batches and keeps those whose value
 /// matches the predicate. A label without values yields nothing.
 fn expand_matching_edge_inline_property_inline_property_bytes_first(
-    store: &GraphStore,
-    src_id: VertexId,
-    direction: EdgeDirection,
+    scan: CandidateScan<'_>,
     storage_label: TaggedEdgeLabelId,
     order: EdgeOrder,
     predicate: &PreparedEdgeInlinePropertyPredicate,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
+    let CandidateScan {
+        store,
+        src_id,
+        direction,
+        far_ends,
+        ..
+    } = scan;
     let mut scratch = EdgeInlinePropertyBatchScratch::default();
     let mut matches = Vec::new();
     let mut error = None;
@@ -106,6 +108,7 @@ fn expand_matching_edge_inline_property_inline_property_bytes_first(
             .visit_out_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 &mut scratch,
                 &mut visit_batch,
@@ -115,6 +118,7 @@ fn expand_matching_edge_inline_property_inline_property_bytes_first(
             .visit_in_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 &mut scratch,
                 &mut visit_batch,
@@ -129,9 +133,7 @@ fn expand_matching_edge_inline_property_inline_property_bytes_first(
 }
 
 pub(crate) fn expand_candidates_matching_edge_vector_threshold_into(
-    store: &GraphStore,
-    src_id: VertexId,
-    direction: EdgeDirection,
+    scan: CandidateScan<'_>,
     edge_label_id: EdgeLabelId,
     predicate: &PreparedEdgeInlineVectorThreshold,
     out: &mut Vec<ExpandCandidate>,
@@ -139,26 +141,23 @@ pub(crate) fn expand_candidates_matching_edge_vector_threshold_into(
     let storage_label =
         TaggedEdgeLabelId::from_raw(edge_label_id.pack(EdgeDirectedness::Directed).raw());
     let order = EdgeOrder::Ascending;
-    expand_matching_edge_vector_threshold_combined_batch(
-        store,
-        src_id,
-        direction,
-        storage_label,
-        order,
-        predicate,
-        out,
-    )
+    expand_matching_edge_vector_threshold_combined_batch(scan, storage_label, order, predicate, out)
 }
 
 fn expand_matching_edge_vector_threshold_combined_batch(
-    store: &GraphStore,
-    src_id: VertexId,
-    direction: EdgeDirection,
+    scan: CandidateScan<'_>,
     storage_label: TaggedEdgeLabelId,
     order: EdgeOrder,
     predicate: &PreparedEdgeInlineVectorThreshold,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
+    let CandidateScan {
+        store,
+        src_id,
+        direction,
+        far_ends,
+        ..
+    } = scan;
     let mut scratch = EdgeInlinePropertyBatchScratch::default();
     let mut matches = Vec::new();
     let mut error = None;
@@ -202,6 +201,7 @@ fn expand_matching_edge_vector_threshold_combined_batch(
             .visit_out_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 &mut scratch,
                 &mut visit_batch,
@@ -211,6 +211,7 @@ fn expand_matching_edge_vector_threshold_combined_batch(
             .visit_in_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 &mut scratch,
                 &mut visit_batch,
@@ -348,6 +349,7 @@ fn expand_vector_dst_only_rows_combined_batch(
         matches,
     } = sink;
     let store = ctx.store();
+    let far_ends = ctx.row.far_ends(ctx.dst.as_ref());
     let mut error = None;
     let mut visit_batch = |batch: crate::facade::topology::EdgeInlinePropertyBatch<'_>| {
         if error.is_some() {
@@ -377,6 +379,7 @@ fn expand_vector_dst_only_rows_combined_batch(
             .visit_out_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 scratch,
                 &mut visit_batch,
@@ -386,6 +389,7 @@ fn expand_vector_dst_only_rows_combined_batch(
             .visit_in_edge_inline_property_batches_for_label(
                 src_id,
                 storage_label,
+                far_ends,
                 order,
                 scratch,
                 &mut visit_batch,
@@ -399,16 +403,19 @@ fn expand_vector_dst_only_rows_combined_batch(
     Ok(())
 }
 
-/// One candidate scan: the store and execution it reads, the source vertex it expands from, and the order it walks edges in.
+/// One candidate scan: the store and execution it reads, the source vertex it expands from, the direction it follows, and which
+/// far ends it keeps.
 ///
-/// Five values that opened every candidate entry, so each of them repeated the same five arguments before saying anything about what it
-/// was looking for.
+/// Every candidate entry opens with these, so each of them would repeat the same arguments before saying anything about what it is
+/// looking for.
 #[derive(Clone, Copy)]
 pub(crate) struct CandidateScan<'a> {
     pub(crate) store: &'a GraphStore,
     pub(crate) execution: &'a GqlExecutionContext,
     pub(crate) src_id: VertexId,
     pub(crate) direction: EdgeDirection,
+    /// A hop whose destination is already bound reads the edges to it alone.
+    pub(crate) far_ends: FarEnds,
 }
 
 /// The narrowing a candidate scan applies: an indexed equality probe, the two inline predicates and the parameter map they read.
@@ -433,12 +440,7 @@ pub(crate) fn expand_candidates_with_label_expr_fusion_into(
     label_expr: &LabelExpr,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<bool, PlanQueryError> {
-    let CandidateScan {
-        store,
-        execution,
-        src_id,
-        direction,
-    } = scan;
+    let CandidateScan { execution, .. } = scan;
     let CandidateFilters {
         indexed_edge_equality,
         edge_inline_property_predicate,
@@ -458,12 +460,7 @@ pub(crate) fn expand_candidates_with_label_expr_fusion_into(
     }
     for label_id in label_ids {
         expand_candidates_into(
-            CandidateScan {
-                store,
-                execution,
-                src_id,
-                direction,
-            },
+            scan,
             CandidateFilters {
                 indexed_edge_equality,
                 edge_inline_property_predicate,
@@ -484,12 +481,7 @@ pub(crate) fn expand_candidates_for_expand_op_into(
     label_expr: Option<&LabelExpr>,
     out: &mut Vec<ExpandCandidate>,
 ) -> Result<(), PlanQueryError> {
-    let CandidateScan {
-        store,
-        execution,
-        src_id,
-        direction,
-    } = scan;
+    let CandidateScan { direction, .. } = scan;
     let CandidateFilters {
         indexed_edge_equality,
         edge_inline_property_predicate,
@@ -519,10 +511,8 @@ pub(crate) fn expand_candidates_for_expand_op_into(
         for direction in directions {
             expand_candidates_for_expand_op_into(
                 CandidateScan {
-                    store,
-                    execution,
-                    src_id,
                     direction: *direction,
+                    ..scan
                 },
                 CandidateFilters {
                     indexed_edge_equality,
@@ -540,12 +530,7 @@ pub(crate) fn expand_candidates_for_expand_op_into(
     if edge_label_id.is_none()
         && let Some(expr) = label_expr
         && expand_candidates_with_label_expr_fusion_into(
-            CandidateScan {
-                store,
-                execution,
-                src_id,
-                direction,
-            },
+            scan,
             CandidateFilters {
                 indexed_edge_equality,
                 edge_inline_property_predicate,
@@ -559,12 +544,7 @@ pub(crate) fn expand_candidates_for_expand_op_into(
         return Ok(());
     }
     expand_candidates_into(
-        CandidateScan {
-            store,
-            execution,
-            src_id,
-            direction,
-        },
+        scan,
         CandidateFilters {
             indexed_edge_equality,
             edge_inline_property_predicate,
@@ -587,6 +567,7 @@ pub(crate) fn expand_candidates_into(
         execution,
         src_id,
         direction,
+        ..
     } = scan;
     let CandidateFilters {
         indexed_edge_equality,
@@ -597,12 +578,7 @@ pub(crate) fn expand_candidates_into(
     let indexed = indexed_edge_equality.map(|(property, value)| (property.as_ref(), value));
     if let Some((property, scan_value)) = indexed
         && expand_candidates_via_equality_index(
-            CandidateScan {
-                store,
-                execution,
-                src_id,
-                direction,
-            },
+            scan,
             edge_label_id,
             property,
             scan_value,
@@ -625,14 +601,7 @@ pub(crate) fn expand_candidates_into(
         else {
             return Ok(());
         };
-        expand_candidates_matching_edge_inline_property_into(
-            store,
-            src_id,
-            direction,
-            edge_label_id,
-            &predicate,
-            out,
-        )?;
+        expand_candidates_matching_edge_inline_property_into(scan, edge_label_id, &predicate, out)?;
         return Ok(());
     }
     if let Some(edge_inline_vector_predicate) = edge_inline_vector_predicate {
@@ -649,9 +618,7 @@ pub(crate) fn expand_candidates_into(
             return Ok(());
         };
         expand_candidates_matching_edge_vector_threshold_into(
-            store,
-            src_id,
-            direction,
+            scan,
             edge_label_id,
             &predicate,
             out,
@@ -663,7 +630,7 @@ pub(crate) fn expand_candidates_into(
     // the bound, so a missing parameter only fails an expansion that has something to filter.
     let mut equality: Option<Option<PreparedEdgeEquality>> = None;
     let mut error = None;
-    for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+    for_each_csr_expand_edge(scan, edge_label_id, |edge| {
         if error.is_some() {
             return;
         }
@@ -703,15 +670,30 @@ pub(crate) fn expand_candidates_into(
 }
 
 fn for_each_csr_expand_edge<F>(
-    store: &GraphStore,
-    src_id: VertexId,
-    direction: EdgeDirection,
+    scan: CandidateScan<'_>,
     edge_label_id: Option<EdgeLabelId>,
     visit: F,
 ) -> Result<(), PlanQueryError>
 where
     F: FnMut(Edge),
 {
+    let CandidateScan {
+        store,
+        src_id,
+        direction,
+        far_ends,
+        ..
+    } = scan;
+    if let FarEnds::Only(dst_id) = far_ends {
+        let edges = match direction {
+            EdgeDirection::PointingRight => AllEdges::Directed(EdgeOrientation::Forward),
+            EdgeDirection::PointingLeft => AllEdges::Directed(EdgeOrientation::Reverse),
+            EdgeDirection::Undirected => AllEdges::Undirected,
+            other => return Err(PlanQueryError::UnsupportedDirection(other)),
+        };
+        store.for_each_edge_to(src_id, edges, edge_label_id, dst_id, visit)?;
+        return Ok(());
+    }
     let order = EdgeOrder::Ascending;
     match direction {
         EdgeDirection::PointingRight => {
@@ -761,6 +743,7 @@ fn expand_candidates_via_equality_index(
         execution,
         src_id,
         direction,
+        ..
     } = scan;
     let Some(property_id) = execution.resolved_property_id(property) else {
         return Ok(false);
@@ -817,7 +800,7 @@ fn expand_candidates_via_equality_index(
                     })
                 })
                 .collect();
-            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+            for_each_csr_expand_edge(scan, edge_label_id, |edge| {
                 if error.is_some() {
                     return;
                 }
@@ -836,7 +819,7 @@ fn expand_candidates_via_equality_index(
         // Postings record forward-owner slots; reverse/undirected expand still needs a full
         // adjacency scan plus canonical handle matching to locate incoming edges at `src_id`.
         EdgeDirection::PointingLeft => {
-            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+            for_each_csr_expand_edge(scan, edge_label_id, |edge| {
                 if error.is_some() {
                     return;
                 }
@@ -857,7 +840,7 @@ fn expand_candidates_via_equality_index(
             })?;
         }
         EdgeDirection::Undirected => {
-            for_each_csr_expand_edge(store, src_id, direction, edge_label_id, |edge| {
+            for_each_csr_expand_edge(scan, edge_label_id, |edge| {
                 if error.is_some() {
                     return;
                 }

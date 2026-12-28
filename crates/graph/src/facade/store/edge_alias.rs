@@ -34,6 +34,7 @@ impl GraphStore {
             owner_vertex_id,
             EdgeOrientation::Forward,
             expected_label,
+            crate::facade::topology::FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(
                 gleaph_graph_kernel::entry::EdgeOrder::Ascending,
             ),
@@ -61,6 +62,7 @@ impl GraphStore {
             row_vertex_id,
             EdgeOrientation::Reverse,
             expected_label,
+            crate::facade::topology::FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(
                 gleaph_graph_kernel::entry::EdgeOrder::Ascending,
             ),
