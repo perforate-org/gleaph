@@ -6,6 +6,7 @@ use std::sync::Arc;
 use leaph_gql_planner::{BindingLayout, PhysicalPlan};
 
 use super::executor::{ExpandDst, PlanBinding};
+use crate::facade::topology::FarEnds;
 
 /// A row with no bindings, using `plan`'s binding layout when it has one (a map row otherwise).
 #[must_use]
@@ -294,6 +295,16 @@ impl PlanRow {
     pub(crate) fn admits_vertex(&self, name: &str, vertex: ExpandDst) -> bool {
         self.get(name)
             .is_none_or(|existing| existing.vertex_ref() == Some(vertex))
+    }
+
+    /// The far ends an expansion to `name` can bind: the vertex `name` is bound to, or any vertex.
+    /// It narrows the read only; [`Self::admits_vertex`] still decides, and a remote vertex reads
+    /// every edge, since an edge names its proxy rather than the vertex.
+    pub(crate) fn far_ends(&self, name: &str) -> FarEnds {
+        match self.get(name).and_then(PlanBinding::vertex_ref) {
+            Some(ExpandDst::Local(vertex_id)) => FarEnds::Only(vertex_id),
+            Some(ExpandDst::Remote(_)) | None => FarEnds::Any,
+        }
     }
 
     fn unify_all<'a>(&mut self, updates: impl IntoIterator<Item = (&'a str, Bound)>) -> bool {

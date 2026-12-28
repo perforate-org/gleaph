@@ -10,7 +10,7 @@ use gleaph_graph_kernel::entry::{Edge, EdgeOrder, EdgeOrientation, TaggedEdgeLab
 use lara_graph::low_level::LowLevel;
 use lara_graph::{Direction, NodeId};
 
-use super::parallel::{self, Group, Source};
+use super::parallel::{self, Ends, Group, Source};
 use super::{
     Bucket, CanonicalEdgeOccurrence, Half, Store, TopologyError, edge_of, end, node, proxy,
     vertex_of, with_graph,
@@ -28,18 +28,38 @@ const fn directed(side: EdgeOrientation) -> Direction {
     }
 }
 
-/// Calls `f` with the other end, rank and value of each edge of `source`'s bucket, in `order`,
-/// until it breaks; returns the break value. The one walk every bucket read takes.
+/// Which of a vertex's edges a read visits, by the vertex at their other end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FarEnds {
+    /// Every edge, whatever its other end.
+    Any,
+    /// The edges to this vertex alone, found by a search rather than a walk of the vertex's
+    /// edges.
+    Only(VertexId),
+}
+
+impl FarEnds {
+    fn ends(self) -> Ends {
+        match self {
+            Self::Any => Ends::From(NodeId::new(0)),
+            Self::Only(other) => Ends::Only(node(other)),
+        }
+    }
+}
+
+/// Calls `f` with the other end, rank and value of each edge of `source`'s bucket to `far_ends`,
+/// in `order`, until it breaks; returns the break value. The one walk every bucket read takes.
 fn each_edge<B>(
     source: Source<'_, '_>,
+    far_ends: FarEnds,
     order: EdgeOrder,
     mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
 ) -> Option<B> {
     match order {
-        EdgeOrder::Ascending => parallel::visit_ranked(source, NodeId::new(0), f),
+        EdgeOrder::Ascending => parallel::visit_ranked(source, far_ends.ends(), f),
         EdgeOrder::Descending => {
             let mut groups: Vec<(NodeId, Group)> = Vec::new();
-            parallel::visit_groups::<()>(source, NodeId::new(0), |other, group| {
+            parallel::visit_groups::<()>(source, far_ends.ends(), |other, group| {
                 groups.push((other, group.clone()));
                 ControlFlow::Continue(())
             });
@@ -62,11 +82,12 @@ pub(crate) enum BucketRead {
     Topology(EdgeOrder),
 }
 
-/// Calls `visit` with each edge of `vertex_id`'s `label` bucket on `side`.
+/// Calls `visit` with each edge of `vertex_id`'s `label` bucket on `side` to `far_ends`.
 pub(crate) fn visit_bucket(
     vertex_id: VertexId,
     side: EdgeOrientation,
     label: TaggedEdgeLabelId,
+    far_ends: FarEnds,
     read: BucketRead,
     mut visit: impl FnMut(Edge),
 ) -> Result<(), TopologyError> {
@@ -82,6 +103,7 @@ pub(crate) fn visit_bucket(
                 owner: node(vertex_id),
                 bucket,
             },
+            far_ends,
             order,
             |other, rank, value| {
                 visit(edge_of(
@@ -159,11 +181,12 @@ pub(crate) struct EdgeInlinePropertyBatch<'a> {
 }
 
 /// Calls `visit` with batches of the edges and inline values of `vertex_id`'s `label` bucket on
-/// `side`, in `order`, reusing `scratch`. A label without inline values gives no batch.
+/// `side` to `far_ends`, in `edge_order`, reusing `scratch`. A label without inline values gives no batch.
 pub(crate) fn visit_edge_value_batches<Visit>(
     vertex_id: VertexId,
     side: EdgeOrientation,
     label: TaggedEdgeLabelId,
+    far_ends: FarEnds,
     edge_order: EdgeOrder,
     scratch: &mut EdgeInlinePropertyBatchScratch,
     mut visit: Visit,
@@ -195,6 +218,7 @@ where
                     owner: node(vertex_id),
                     bucket,
                 },
+                far_ends,
                 edge_order,
                 |other, rank, value| {
                     scratch.edges.push(edge_of(label, other, rank, &[]));
@@ -212,7 +236,7 @@ where
                     owner: node(vertex_id),
                     bucket,
                 },
-                NodeId::new(0),
+                far_ends.ends(),
                 |other, group| {
                     scratch.push_group(label, other, group, &mut emit);
                     ControlFlow::Continue(())
@@ -243,11 +267,12 @@ pub(crate) enum AllEdges {
     Undirected,
 }
 
-/// Calls `visit` with each of `vertex_id`'s `edges`, with their inline values, labels and
+/// Calls `visit` with each of `vertex_id`'s `edges` to `far_ends`, with their inline values, labels and
 /// edges in `order`.
 pub(crate) fn visit_all(
     vertex_id: VertexId,
     edges: AllEdges,
+    far_ends: FarEnds,
     edge_order: EdgeOrder,
     mut visit: impl FnMut(Edge),
 ) -> Result<(), TopologyError> {
@@ -266,11 +291,12 @@ pub(crate) fn visit_all(
         for edges in &found {
             let source = Source::Found {
                 graph,
+                owner: vertex,
                 edges,
                 direction,
             };
             let (label, _) = source.bucket().tagged();
-            each_edge::<()>(source, edge_order, |other, rank, value| {
+            each_edge::<()>(source, far_ends, edge_order, |other, rank, value| {
                 visit(edge_of(label, other, rank, value));
                 ControlFlow::Continue(())
             });
@@ -324,7 +350,7 @@ pub(crate) fn visit_forward_window(
                 owner: node(vertex_id),
                 bucket,
             },
-            from,
+            Ends::From(from),
             |other, rank, value| {
                 if other == from && rank < start.rank {
                     return ControlFlow::Continue(());

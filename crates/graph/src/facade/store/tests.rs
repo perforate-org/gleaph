@@ -368,6 +368,7 @@ fn graph_store_visits_fixed_label_edge_inline_property_batches() {
         .visit_out_edge_inline_property_batches_for_label(
             source,
             lara_label(label_id.pack(EdgeDirectedness::Directed)),
+            crate::facade::topology::FarEnds::Any,
             EdgeOrder::Ascending,
             &mut scratch,
             |batch| {
@@ -414,6 +415,7 @@ fn graph_store_visits_fixed_label_in_edge_inline_property_batches() {
         .visit_in_edge_inline_property_batches_for_label(
             target,
             lara_label(label_id.pack(EdgeDirectedness::Directed)),
+            crate::facade::topology::FarEnds::Any,
             EdgeOrder::Ascending,
             &mut scratch,
             |batch| {

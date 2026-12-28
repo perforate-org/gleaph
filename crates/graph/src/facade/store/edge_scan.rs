@@ -1,7 +1,7 @@
 //! `GraphStore` `edge_scan` implementation.
-use crate::facade::topology::read::EdgeCursor;
+use crate::facade::topology::read::{AllEdges, EdgeCursor};
 use crate::facade::topology::{
-    EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch, TopologyError,
+    EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch, FarEnds, TopologyError,
 };
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
@@ -60,6 +60,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Forward,
             label,
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(EdgeOrder::Ascending),
             visit,
         )
@@ -79,6 +80,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Forward,
             label,
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(order),
             visit,
         )
@@ -99,6 +101,7 @@ impl GraphStore {
         self.visit_out_edge_inline_property_batches_for_label(
             vertex_id,
             TaggedEdgeLabelId::from_raw(label.pack(EdgeDirectedness::Directed).raw()),
+            FarEnds::Any,
             order,
             scratch,
             visit,
@@ -110,6 +113,7 @@ impl GraphStore {
         &self,
         vertex_id: VertexId,
         label: TaggedEdgeLabelId,
+        far_ends: FarEnds,
         order: EdgeOrder,
         scratch: &mut EdgeInlinePropertyBatchScratch,
         visit: Visit,
@@ -121,6 +125,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Forward,
             label,
+            far_ends,
             order,
             scratch,
             visit,
@@ -131,6 +136,7 @@ impl GraphStore {
         &self,
         vertex_id: VertexId,
         label: TaggedEdgeLabelId,
+        far_ends: FarEnds,
         order: EdgeOrder,
         scratch: &mut EdgeInlinePropertyBatchScratch,
         visit: Visit,
@@ -142,6 +148,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Reverse,
             label,
+            far_ends,
             order,
             scratch,
             visit,
@@ -190,6 +197,7 @@ impl GraphStore {
             self.visit_out_edge_inline_property_batches_for_label(
                 vertex_id,
                 storage_label,
+                FarEnds::Any,
                 order,
                 scratch,
                 |batch| {
@@ -247,6 +255,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Forward,
             wire_catalog_label(Some(label), EdgeDirectedness::Directed),
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::Topology(order),
             visit,
         )
@@ -267,6 +276,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Reverse,
             wire_catalog_label(Some(label), EdgeDirectedness::Directed),
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::Topology(order),
             visit,
         )
@@ -315,6 +325,7 @@ impl GraphStore {
             self.visit_in_edge_inline_property_batches_for_label(
                 vertex_id,
                 storage_label,
+                FarEnds::Any,
                 order,
                 scratch,
                 |batch| {
@@ -371,6 +382,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Reverse,
             label,
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(EdgeOrder::Ascending),
             visit,
         )
@@ -390,6 +402,7 @@ impl GraphStore {
             vertex_id,
             EdgeOrientation::Reverse,
             label,
+            FarEnds::Any,
             crate::facade::topology::read::BucketRead::WithValues(order),
             visit,
         )
@@ -483,7 +496,8 @@ impl GraphStore {
     {
         crate::facade::topology::read::visit_all(
             vertex_id,
-            crate::facade::topology::read::AllEdges::Directed(EdgeOrientation::Forward),
+            AllEdges::Directed(EdgeOrientation::Forward),
+            FarEnds::Any,
             order,
             visit,
         )
@@ -506,7 +520,8 @@ impl GraphStore {
     {
         crate::facade::topology::read::visit_all(
             vertex_id,
-            crate::facade::topology::read::AllEdges::Directed(EdgeOrientation::Reverse),
+            AllEdges::Directed(EdgeOrientation::Reverse),
+            FarEnds::Any,
             order,
             visit,
         )
@@ -529,8 +544,42 @@ impl GraphStore {
     {
         crate::facade::topology::read::visit_all(
             vertex_id,
-            crate::facade::topology::read::AllEdges::Undirected,
+            AllEdges::Undirected,
+            FarEnds::Any,
             order,
+            visit,
+        )
+        .map_err(GraphStoreError::from)
+    }
+
+    /// Visit those of `vertex_id`'s `edges` whose other end is `to`, with catalog `label` or every
+    /// label, with their inline values, ascending within each bucket.
+    pub(crate) fn for_each_edge_to(
+        &self,
+        vertex_id: VertexId,
+        edges: AllEdges,
+        label: Option<EdgeLabelId>,
+        to: VertexId,
+        visit: impl FnMut(Edge),
+    ) -> Result<(), GraphStoreError> {
+        let far_ends = FarEnds::Only(to);
+        let order = EdgeOrder::Ascending;
+        let Some(label) = label else {
+            return crate::facade::topology::read::visit_all(
+                vertex_id, edges, far_ends, order, visit,
+            )
+            .map_err(GraphStoreError::from);
+        };
+        let (side, directedness) = match edges {
+            AllEdges::Directed(side) => (side, EdgeDirectedness::Directed),
+            AllEdges::Undirected => (EdgeOrientation::Forward, EdgeDirectedness::Undirected),
+        };
+        crate::facade::topology::read::visit_bucket(
+            vertex_id,
+            side,
+            wire_catalog_label(Some(label), directedness),
+            far_ends,
+            crate::facade::topology::read::BucketRead::WithValues(order),
             visit,
         )
         .map_err(GraphStoreError::from)

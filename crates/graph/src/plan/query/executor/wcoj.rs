@@ -4,6 +4,8 @@ use gleaph_graph_kernel::entry::EdgeLabelId;
 use gleaph_graph_kernel::entry::VertexId;
 use leaph_gql_planner::plan::{Str, WcojEdge};
 
+use crate::facade::topology::FarEnds;
+
 use super::bindings::{EdgeBinding, hop_aux_scalar};
 use super::context::ExecuteCtx;
 use super::expand::{
@@ -60,6 +62,7 @@ fn single_hop_candidates(
             execution: &ctx.execution,
             src_id,
             direction: edge.direction,
+            far_ends: required_dst.map_or_else(|| row.far_ends(edge.dst.as_ref()), FarEnds::Only),
         },
         crate::plan::query::executor::expand::CandidateFilters {
             indexed_edge_equality: edge.indexed_edge_equality.as_ref(),
@@ -302,5 +305,59 @@ mod tests {
             "rows={:?}",
             result.rows
         );
+    }
+
+    /// The closing hop binds each parallel edge back to the anchor, and only those: the closing
+    /// vertex's edges elsewhere close nothing.
+    #[test]
+    fn wcoj_closing_hop_binds_every_parallel_edge_to_the_anchor() {
+        let store = GraphStore::new();
+        let (a, _, c) = install_wcoj_triangle(&store, &3u16.to_le_bytes());
+        let label_id = crate::test_labels::edge_label_id_for_name("WcojTriRel");
+        store
+            .insert_directed_edge_with_inline_property_bytes(
+                c,
+                a,
+                Some(label_id),
+                &1u16.to_le_bytes(),
+            )
+            .expect("parallel c-a");
+        for _ in 0..3 {
+            let elsewhere = store
+                .insert_vertex_named(["WcojTriNode"], Vec::<(&str, Value)>::new())
+                .expect("elsewhere");
+            store
+                .insert_directed_edge_with_inline_property_bytes(
+                    c,
+                    elsewhere,
+                    Some(label_id),
+                    &5u16.to_le_bytes(),
+                )
+                .expect("c-elsewhere");
+        }
+        let plan = plan_gql(
+            "MATCH (a:WcojTriNode)-[e1:WcojTriRel]->(b:WcojTriNode)-[e2:WcojTriRel]->(c:WcojTriNode)-[e3:WcojTriRel]->(a) \
+             RETURN e3__hop_aux AS aux",
+        );
+        assert!(
+            plan.ops()
+                .iter()
+                .any(|op| matches!(op, PlanOp::WorstCaseOptimalJoin { .. }))
+        );
+        let result = store
+            .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
+            .expect("wcoj parallel closing edges");
+        // Each of the two triangles is found from each of its three corners, so `e3` is each
+        // parallel edge once and a shared edge (value 3) four times.
+        let mut closing: Vec<_> = result
+            .rows
+            .iter()
+            .map(|row| match row.get("aux") {
+                Some(Value::Bytes(bytes)) => u16::from_le_bytes([bytes[0], bytes[1]]),
+                value => panic!("aux {value:?}"),
+            })
+            .collect();
+        closing.sort_unstable();
+        assert_eq!(closing, vec![1, 3, 3, 3, 3, 3]);
     }
 }

@@ -682,6 +682,7 @@ fn stream_expand(
             execution,
             src_id,
             direction,
+            far_ends: row.far_ends(dst.as_ref()),
         },
         crate::plan::query::executor::expand::CandidateFilters {
             indexed_edge_equality,

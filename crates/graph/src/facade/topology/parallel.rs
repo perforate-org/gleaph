@@ -22,6 +22,7 @@ pub(super) enum Source<'a, 'g> {
     /// A bucket a walk of its owner's labels already found in `graph`, in `direction`.
     Found {
         graph: &'a Store,
+        owner: NodeId,
         edges: &'a LabelEdges<'g, Memory>,
         direction: Direction,
     },
@@ -49,6 +50,12 @@ impl Source<'_, '_> {
         width(graph, self.bucket())
     }
 
+    /// The bucket's edges to `other` alone.
+    fn group(self, other: NodeId) -> Group {
+        let (Self::Lookup { graph, owner, .. } | Self::Found { graph, owner, .. }) = self;
+        Group::read(graph, owner, self.bucket(), other)
+    }
+
     /// Calls `f` with each other end from `from` on, ascending, and each edge's value, until it
     /// breaks; returns the break value.
     fn ascend<B>(self, from: NodeId, f: impl FnMut(NodeId, &[u8]) -> ControlFlow<B>) -> Option<B> {
@@ -68,6 +75,15 @@ impl Source<'_, '_> {
             Self::Found { edges, .. } => edges.visit_ascending(from, f),
         }
     }
+}
+
+/// Which of a bucket's groups a ranked read visits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ends {
+    /// The groups of every other end from this one on, in a walk of the bucket.
+    From(NodeId),
+    /// The group of this other end alone, found by a search of the bucket.
+    Only(NodeId),
 }
 
 /// The parallel edges of one bucket to one other end, ascending by value.
@@ -300,13 +316,22 @@ pub(super) fn width(graph: &Store, bucket: Bucket) -> usize {
     usize::from(LowLevel::new(graph).width(bucket.label).bytes())
 }
 
-/// Calls `f` with each other end of `source`'s bucket from `from` on, ascending, and its group,
+/// Calls `f` with each other end of `source`'s bucket among `ends`, ascending, and its group,
 /// until it breaks; returns the break value.
 pub(super) fn visit_groups<B>(
     source: Source<'_, '_>,
-    from: NodeId,
+    ends: Ends,
     mut f: impl FnMut(NodeId, &Group) -> ControlFlow<B>,
 ) -> Option<B> {
+    let from = match ends {
+        Ends::From(from) => from,
+        Ends::Only(other) => {
+            let group = source.group(other);
+            return (group.len() > 0)
+                .then(|| f(other, &group).break_value())
+                .flatten();
+        }
+    };
     let mut group = Group {
         width: source.width(),
         ..Group::default()
@@ -334,14 +359,18 @@ pub(super) fn visit_groups<B>(
     f(at, &group).break_value()
 }
 
-/// Calls `f` with each other end of `source`'s bucket from `from` on, ascending, and each of
-/// its edges' rank and value, ascending, until it breaks; returns the break value. The per-edge
+/// Calls `f` with each other end of `source`'s bucket among `ends`, ascending, and each of its
+/// edges' rank and value, ascending, until it breaks; returns the break value. The per-edge
 /// form of [`visit_groups`], with no call per group.
 pub(super) fn visit_ranked<B>(
     source: Source<'_, '_>,
-    from: NodeId,
+    ends: Ends,
     mut f: impl FnMut(NodeId, u32, &[u8]) -> ControlFlow<B>,
 ) -> Option<B> {
+    let from = match ends {
+        Ends::From(from) => from,
+        Ends::Only(other) => return source.group(other).emit(other, &mut f).break_value(),
+    };
     let mut group = Group {
         width: source.width(),
         ..Group::default()

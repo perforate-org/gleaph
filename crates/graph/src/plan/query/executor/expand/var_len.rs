@@ -335,6 +335,7 @@ pub(crate) fn collect_var_len_expand_rows(
                 execution,
                 src_id: current,
                 direction,
+                far_ends: crate::facade::topology::FarEnds::Any,
             },
             super::candidates::CandidateFilters {
                 indexed_edge_equality,

@@ -38,7 +38,7 @@ use lara_graph::{Direction, EdgeLabel, Graph, NodeId};
 use super::stable::memory::{self, Memory};
 
 pub(crate) use error::{CounterpartLookupError, TopologyError};
-pub(crate) use read::{EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch};
+pub(crate) use read::{EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch, FarEnds};
 
 /// One half of an edge: the side and bucket it is in, its other end and its rank there. The
 /// canonical half is the edge's handle (Decision 4).
