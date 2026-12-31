@@ -49,20 +49,16 @@ env:
   # gleaph-pocket-ic-tests build script would build every canister wasm in release mode first.
   POCKET_IC_SKIP_FEDERATION_WASM: "1"
 
+permissions:
+  contents: read
+
 jobs:
   static:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-
-      # The workspace depends on the private perforate-org/glev repository through Cargo's
-      # git source. GITHUB_TOKEN is scoped to this repository, so use the existing release PAT.
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # rust-toolchain.toml is the only toolchain definition: it names the channel and the
       # components (rustfmt, clippy) that the steps below need.
@@ -91,14 +87,9 @@ jobs:
         gleaph-console gleaph-graph-explorer gleaph-result-table gleaph-theme gpui-graph
         graph-view-core graph-view-rune graph-view-web
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain from rust-toolchain.toml
         run: |
@@ -107,7 +98,7 @@ jobs:
 
       # Pull requests restore main's cache but do not write their own: saving takes a while and a
       # pull request's cache is visible only to that pull request.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.scope }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -129,21 +120,16 @@ jobs:
   features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup toolchain install
           cargo clippy --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -170,14 +156,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain from rust-toolchain.toml
         run: |
@@ -190,7 +171,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libfontconfig-dev libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -210,14 +191,9 @@ jobs:
         gleaph-vector-canister text-canister gleaph-routing-canister
         gleaph-example-rust-canister-app
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # rust-toolchain.toml also lists the wasm32-unknown-unknown target.
       - name: Install the toolchain from rust-toolchain.toml
@@ -225,7 +201,7 @@ jobs:
           rustup toolchain install
           cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -252,3 +228,31 @@ jobs:
             if grep -q -- '--features canbench' "$config"; then features=(--features canbench); fi
             (cd "$dir" && cargo clippy --target wasm32-unknown-unknown "${features[@]}")
           done
+
+  # Oleaph keeps the workflow, for all our repositories.
+  signed-off:
+    name: sign-off of outside commits
+    if: github.event_name == 'pull_request'
+    uses: perforate-org/oleaph/.github/workflows/signed-off.yml@main
+
+  # The one check that the rules of `main` name, whatever jobs there are.
+  all:
+    name: all checks
+    if: always()
+    needs:
+      - static
+      - clippy
+      - features
+      - test
+      - wasm
+      - signed-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          [ "$FAILED" = false ]

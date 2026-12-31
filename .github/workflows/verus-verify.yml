@@ -18,21 +18,18 @@ on:
       - "scripts/verus-0.2026.10.18"
       - ".github/workflows/verus-verify.yml"
 
+permissions:
+  contents: read
+
 jobs:
   verify:
-    # The crates need only public dependencies, but resolving the workspace fetches the private
-    # perforate-org/glev git dependency, as in rust-check.yml.
     runs-on: ubuntu-latest
     env:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
-      - uses: actions/checkout@v7
-      - name: Authenticate the private Cargo git dependency
-        env:
-          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
-        run: |
-          test -n "$GLEV_RELEASE_TOKEN"
-          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install the pinned Verus stack
         run: bash scripts/setup-verus-stack.sh
       - name: Plain host tests
