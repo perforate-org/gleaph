@@ -1,6 +1,7 @@
 # Contributing
 
-Bug reports, fixes and ideas are welcome.
+Bug reports, fixes and ideas are welcome. Everyone who takes part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## Before you write code
 
