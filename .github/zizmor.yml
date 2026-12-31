@@ -1,0 +1,7 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Ours: it changes for all our repositories at once.
+        "perforate-org/*": ref-pin
+        "*": hash-pin
