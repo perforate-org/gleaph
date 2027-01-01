@@ -4,6 +4,12 @@
   <img src="assets/gleaph_logo_icon.webp" alt="Gleaph" width="720">
 </p>
 
+> [!IMPORTANT]
+> Development of Gleaph is paused. Its successor is
+> [Oleaph](https://github.com/perforate-org/oleaph), a distributed platform whose database has the
+> graph, GQL, SQL and Cypher, full-text search and vector search. Oleaph runs on servers of your
+> own, not on the Internet Computer. This repository stays public, but gets no new features.
+
 **Gleaph** is a unified graph database engine designed to run on the
 [Internet Computer](https://internetcomputer.org/).
 

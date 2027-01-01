@@ -6,6 +6,7 @@ import type { IconName } from '../lib/icons';
 const REPO = 'https://github.com/perforate-org/gleaph';
 
 const links = {
+  successor: 'https://github.com/perforate-org/oleaph',
   repo: REPO,
   readme: `${REPO}#readme`,
   quickstart: `${REPO}/tree/main/demo/knowledge`,
@@ -477,6 +478,12 @@ const faq: FaqItem[] = [
     a: 'A graph database engine for the Internet Computer. One GQL query plan answers graph traversal, full text search and vector retrieval, with the caller grants enforced inside the plan.',
   },
   {
+    q: 'Is Gleaph still developed?',
+    a: 'No. Development is paused, and its successor is Oleaph, a distributed platform whose database has the graph, GQL, SQL and Cypher, full text search and vector search. Oleaph runs on servers of your own, not on the Internet Computer. The Gleaph repository stays public, but gets no new features.',
+    url: links.successor,
+    linkLabel: 'Oleaph on GitHub',
+  },
+  {
     q: 'What is the Internet Computer?',
     a: 'A public blockchain network where applications run as canisters. A canister is a smart contract that holds both code and data, so the database engine and your graph live on the chain instead of on a server you rent. Gleaph is built for it and runs there as canisters.',
     url: 'https://internetcomputer.org/',
@@ -592,6 +599,15 @@ const faqJsonLd = JSON.stringify({
     <main class="page home" id="main">
       <div class="hero-split">
         <section class="hero" aria-labelledby="hero-title">
+          <p class="hero-status title-4">
+            Development is paused. The successor is&#32;<a
+              class="inline-link"
+              href={links.successor}
+              target="_blank"
+              rel="noreferrer">Oleaph</a
+            >.
+          </p>
+
           <h1 class="hero-title heading-1" id="hero-title">
             The sovereign<br />&#32;semantic query engine
           </h1>

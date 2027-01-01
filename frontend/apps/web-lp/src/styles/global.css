@@ -627,6 +627,11 @@ body.menu-open {
   max-width: 640px;
 }
 
+.hero-status {
+  margin-bottom: 24px;
+  color: var(--fg-2);
+}
+
 .hero-title {
   color: var(--fg);
 }
